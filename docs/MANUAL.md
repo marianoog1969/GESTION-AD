@@ -17,6 +17,12 @@ Este manual también está dentro de la aplicación: pulsa **F1** o entra en **M
 Al arrancar verás una pantalla de inicio mientras la consola se conecta a un controlador de dominio. Cuando
 termina, se abre **Inicio**.
 
+## Tour guiado
+
+La primera vez que entras, un tour de seis pasos señala las partes clave: tu ámbito, las secciones, el
+buscador, las consultas rápidas, la lista y la ayuda. Avanza con **Siguiente** (o →), vuelve con **Atrás** (o ←)
+y ciérralo con **Esc**. Para verlo otra vez: botón **Ver el tour guiado** en este manual o en la lista de atajos (**?**).
+
 ## La pantalla
 
 - **Barra lateral** (izquierda): el recuadro «Administras» (pulsa para cambiar de OU), las secciones, el **árbol

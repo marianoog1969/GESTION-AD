@@ -395,3 +395,8 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
 .wz-tpl.on{border-color:var(--acc);box-shadow:0 0 0 2px var(--accs)}
 .wz-del{position:absolute;top:6px;right:6px;opacity:.5;padding:2px;border-radius:5px}
 .wz-del:hover{opacity:1;background:var(--soft)}
+/* 0.7.1: tour guiado */
+.tourlay{position:fixed;inset:0;z-index:200}
+.tour-hole{position:fixed;border-radius:10px;box-shadow:0 0 0 9999px rgba(8,12,24,.6);outline:2px solid var(--acc);transition:all .25s ease;pointer-events:none}
+.tour-card{position:fixed;width:360px;max-width:calc(100vw - 16px);padding:16px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow);transition:left .25s ease,top .25s ease}
+.tour-card h3{padding:0;border:0;font-size:calc(15px*var(--k,1))}
