@@ -65,7 +65,9 @@ export function render() {
     root.replaceChildren(renderWizard({ onDone: ouChanged, onCancel: () => { S.view = S.prevView || 'list'; render(); }, toggleTheme }));
     return;
   }
-  root.replaceChildren(h('div', { class: 'shell' }, sidebar(), h('main', null, topbar(), body())));
+  // Las ventanas abiertas (diálogos, contraseñas generadas…) sobreviven al repintado.
+  const keep = [...root.querySelectorAll(':scope > .overlay')];
+  root.replaceChildren(h('div', { class: 'shell' }, sidebar(), h('main', null, topbar(), body())), ...keep);
 }
 onChange(() => render());
 

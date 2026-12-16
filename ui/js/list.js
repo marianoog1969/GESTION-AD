@@ -4,6 +4,7 @@ import { h, icon, chip, toast, errText, spinner, fmtDate, askText } from './dom.
 import { S, KINDS, listState, visibleColumns, changed, extraOus, scopeName } from './state.js';
 import { pickOu } from './oupicker.js';
 import { openDetail } from './detail.js';
+import { createButton } from './create.js';
 
 const PAGE = 200;
 
@@ -100,7 +101,8 @@ export function renderList(kind) {
     presets.length ? presets.map(p => h('button', { class: 'pill' + (ls.presetId === p.id ? ' on' : ''), onclick: () => runPreset(kind, p) },
       p.id.endsWith('inactivos') ? `${p.label} +${S.cfg.inactiveDays} días` : p.label))
       : h('button', { class: 'pill' + (!ls.spec.conditions.length ? ' on' : ''), onclick: () => runPreset(kind, null) }, 'Todas'),
-    ls.savedName ? chip(`Consulta guardada: ${ls.savedName}`, 'neu') : null));
+    ls.savedName ? chip(`Consulta guardada: ${ls.savedName}`, 'neu') : null,
+    h('span', { class: 'grow' }), createButton(kind)));
   wrap.append(filterCard(kind));
   wrap.append(resultsBlock(kind));
   return wrap;

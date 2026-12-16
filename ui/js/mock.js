@@ -202,7 +202,7 @@ const hostResult = c => { const r = mockSessions(c) || { err: 'deshabilitado' };
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.2.3' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.2.4' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -366,6 +366,25 @@ const handlers = {
     for (let k = 0; k < pcs.length; k++) { await wait(70); out.push(hostResult(pcs[k])); emit('sessions-progress', [k + 1, pcs.length]); }
     logAudit('consultar sesiones', `${out.length} equipos`, `${out.filter(r => !r.error).length} respondieron`);
     return out;
+  },
+  admin_create_user: async ({ user }) => {
+    await wait(400);
+    if (!inScope(user.parent)) throw 'Permiso denegado: el objeto está fuera de tu ámbito: solo lectura';
+    if (users.some(u => u.sam === user.sam.toLowerCase())) throw `la cuenta ${user.sam} ya existe`;
+    const name = user.displayName || `${user.givenName} ${user.surname}`.trim();
+    const o = { kind: 'user', dn: `CN=${name},${user.parent}`, name, sam: user.sam, mail: user.mail || `${user.sam}@corp.local`, dept: user.department, title: user.title, disabled: !user.enabled, locked: false, neverExp: false, pwdDays: 0, last: null, created: Date.now(), groups: [] };
+    users.push(o); ALL.push(o); logAudit('crear usuario', o.dn, `cuenta ${user.sam}`);
+    return { dn: o.dn, generated: user.password ? null : 'Hx4!qT9zKm2#pW7r', warning: null };
+  },
+  admin_create_computer: async ({ computer }) => {
+    await wait(300);
+    const name = computer.name.toUpperCase();
+    if (!/^[A-Z0-9-]{1,15}$/.test(name)) throw 'usa solo letras, cifras y guiones (hasta 15)';
+    if (computers.some(c => c.name === name)) throw `ya existe un equipo ${name} en el dominio`;
+    if (!inScope(computer.parent)) throw 'Permiso denegado: el objeto está fuera de tu ámbito: solo lectura';
+    const o = { kind: 'computer', dn: `CN=${name},${computer.parent}`, name, sam: name + '$', os: '', ver: '', dns: '', disabled: false, last: null, created: Date.now(), groups: [], laps: null };
+    computers.push(o); ALL.push(o); logAudit('crear equipo', o.dn);
+    return { dn: o.dn, generated: null, warning: null };
   },
   saved_list: () => saved,
   saved_save: ({ name, spec }) => { saved = saved.filter(s => s.name !== name); saved.push({ id: saved.length + 1, name, spec, created: new Date().toISOString() }); return saved.length; },
