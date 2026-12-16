@@ -15,7 +15,7 @@ export async function scanSessions() {
   const stop = await listen('sessions-progress', ([done, total]) => { v.progress = { done, total }; changed(); });
   try { v.data = await call('sessions_scan', { scope: v.scope }); v.at = new Date(); } catch (e) { v.error = errText(e); }
   stop?.();
-  v.loading = false; v.progress = null; changed();
+  v.loading = false; v.progress = null; v.cancelling = false; changed();
 }
 
 const userLink = u => u.dn
@@ -30,7 +30,8 @@ function progressBox(v) {
   return h('div', { class: 'card', style: { padding: '16px', display: 'flex', flexDirection: 'column', gap: '8px' } },
     h('div', { class: 'row' }, spinner(), p.total ? `Preguntando a los equipos… ${p.done} de ${p.total}` : 'Buscando equipos del ámbito…'),
     h('div', { class: 'bar' }, h('span', { style: { width: `${pct}%` } })),
-    h('div', { class: 'small muted' }, 'Los equipos apagados se descartan en 1,5 s; los que no responden, en 12 s.'));
+    h('div', { class: 'row' }, h('span', { class: 'small muted grow' }, 'Los equipos apagados se descartan en 1,5 s; los que no responden, en 12 s.'),
+      h('button', { class: 'btn sm', disabled: !!v.cancelling, onclick: () => { v.cancelling = true; call('cancel_running').catch(() => {}); changed(); } }, v.cancelling ? 'Cancelando…' : 'Cancelar')));
 }
 
 export function renderSessions() {

@@ -81,7 +81,7 @@ async function run(v) {
     resetLists();
   } catch (e) { v.error = errText(e); }
   stop?.();
-  v.busy = false; v.progress = null; changed();
+  v.busy = false; v.progress = null; v.cancelling = false; changed();
 }
 
 const STATE = {
@@ -208,7 +208,10 @@ export function renderBulk() {
   if (v.busy && v.progress) {
     const p = v.progress, pct = p.total ? Math.round(p.done * 100 / p.total) : 0;
     wrap.append(h('div', { class: 'card', style: { padding: '16px', display: 'flex', flexDirection: 'column', gap: '8px' } },
-      h('div', { class: 'row' }, spinner(), `Aplicando… ${p.done} de ${p.total}`), h('div', { class: 'bar' }, h('span', { style: { width: `${pct}%` } }))));
+      h('div', { class: 'row' }, spinner(), h('span', { class: 'grow' }, v.cancelling ? `Cancelando… ${p.done} de ${p.total}` : `Aplicando… ${p.done} de ${p.total}`),
+        h('button', { class: 'btn', disabled: !!v.cancelling, onclick: () => { v.cancelling = true; call('cancel_running').catch(() => {}); changed(); } }, 'Cancelar')),
+      h('div', { class: 'bar' }, h('span', { style: { width: `${pct}%` } })),
+      h('div', { class: 'small muted' }, 'Cancelar termina la línea en curso y no aplica las demás (quedan como «Sin cambios»).')));
     return wrap;
   }
   if (v.phase !== 'done') wrap.append(sourceCard(v));

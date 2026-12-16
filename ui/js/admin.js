@@ -1,6 +1,13 @@
 // Acciones de administración en la ficha: desbloquear, restablecer contraseña, habilitar/deshabilitar y editar campos.
 import { call } from './api.js';
-import { h, icon, toast, errText, askConfirm, secretBox, spinner } from './dom.js';
+import { h, icon, toast, errText, askConfirm, secretBox, spinner, confirmList, progressDialog } from './dom.js';
+
+/** «usuarios», «equipos», «grupos» u «objetos» según lo que haya en la lista. */
+function nounOf(items) {
+  const kinds = new Set(items.map(o => o.kind));
+  if (kinds.size === 1) return { user: 'usuarios', computer: 'equipos', group: 'grupos', ou: 'unidades organizativas' }[[...kinds][0]] || 'objetos';
+  return 'objetos';
+}
 import { S, changed } from './state.js';
 
 /** Vuelve a leer la ficha abierta sin perder la pestaña ni el historial, y marca listados y resumen como desfasados. */
@@ -47,17 +54,27 @@ function errSummary(errs) {
 export async function bulkAction(items, action) {
   if (!items.length) return;
   const n = items.length;
-  if (action === 'disable' && !(await askConfirm(`¿Deshabilitar ${n} cuenta${n === 1 ? '' : 's'}? No podrán iniciar sesión hasta que se vuelvan a habilitar.`, `Deshabilitar ${n}`))) return;
+  const verbInf = { unlock: 'desbloquear', enable: 'habilitar', disable: 'deshabilitar' }[action];
+  if (n === 1 && action === 'disable' && !(await askConfirm(`¿Deshabilitar ${items[0].name}? No podrá iniciar sesión hasta que se vuelva a habilitar.`, 'Deshabilitar'))) return;
+  if (n > 1 && !(await confirmList({
+    title: `Vas a ${verbInf} ${n} ${nounOf(items)}`,
+    items: items.map(o => o.name),
+    note: action === 'disable' ? 'No podrán iniciar sesión hasta que se vuelvan a habilitar. Podrás deshacerlo desde el aviso.' : action === 'enable' ? 'Podrás deshacerlo desde el aviso.' : 'El desbloqueo no se puede deshacer.',
+    okLabel: `${verbInf[0].toUpperCase()}${verbInf.slice(1)} ${n}`, danger: action === 'disable',
+  }))) return;
   const done = [], errs = [];
   const { pool } = await import('./table.js');
+  const prog = n > 1 ? progressDialog(`${verbInf[0].toUpperCase()}${verbInf.slice(1)}`, { total: n }) : null;
   await pool(items, 4, async o => {
+    if (prog?.cancelled) return;
     try {
       if (action === 'unlock') { await call('admin_unlock', { dn: o.dn }); done.push(o); }
       else { const ch = await call('admin_set_enabled', { dn: o.dn, enabled: action === 'enable' }); if (ch !== false) done.push(o); }
     } catch (e) { errs.push([o, errText(e)]); }
-  });
+  }, (d, t) => prog?.step(d, t));
+  prog?.close();
   const verb = { unlock: 'desbloqueadas', enable: 'habilitadas', disable: 'deshabilitadas' }[action];
-  const msg = `${done.length} de ${n} ${verb}${errs.length ? ' · ' + errSummary(errs) : ''}`;
+  const msg = `${done.length} de ${n} ${verb}${prog?.cancelled ? ' · cancelado' : ''}${errs.length ? ' · ' + errSummary(errs) : ''}`;
   const undo = action !== 'unlock' && done.length ? async () => {
     const { pool } = await import('./table.js');
     await pool(done, 4, o => call('admin_set_enabled', { dn: o.dn, enabled: action !== 'enable' }));
@@ -75,20 +92,11 @@ export function adminCard(o) {
     card.append(h('div', { class: 'small muted', style: { padding: '12px 16px' } }, 'Este objeto está fuera de tu ámbito: solo lectura.'));
     return card;
   }
+  // Desbloquear, contraseña, habilitar y grupos están arriba, en el resumen de la ficha.
   const btns = [];
-  const isUser = o.kind === 'user';
-  if (isUser) btns.push(h('button', { class: 'btn' + (a.locked ? ' pri' : ''), disabled: !a.locked || !a.canUnlock,
-    title: !a.locked ? 'La cuenta no está bloqueada' : a.canUnlock ? null : 'Tus permisos no permiten desbloquear esta cuenta',
-    onclick: () => unlockObj(o) }, icon('unlock', 14), 'Desbloquear'));
-  if (isUser) btns.push(h('button', { class: 'btn', disabled: !a.canReset, title: a.canReset ? null : 'Tus permisos no permiten restablecer la contraseña', onclick: () => resetModal(o) }, icon('key', 14), 'Restablecer contraseña'));
-  if (o.kind === 'user' || o.kind === 'computer') {
-    btns.push(h('button', { class: 'btn', disabled: !a.canEnable, title: a.canEnable ? null : 'Tus permisos no permiten cambiar el estado de la cuenta',
-      onclick: () => setEnabledObj(o, a.disabled) }, icon('power', 14), a.disabled ? 'Habilitar' : 'Deshabilitar'));
-  }
   const editable = a.fields.filter(f => f.writable);
-  if (o.kind !== 'group') btns.push(h('button', { class: 'btn', title: 'Abre un buscador para elegir el grupo', onclick: () => import('./ctxmenu.js').then(m => m.addToGroup([{ dn: o.dn, name: o.name, kind: o.kind, inManaged: o.inManaged }])) }, icon('group', 14), 'Añadir a un grupo…'));
-  else btns.push(h('button', { class: 'btn', onclick: () => import('./ctxmenu.js').then(m => m.addMembers({ dn: o.dn, name: o.name })) }, icon('plus', 14), 'Añadir miembros…'));
   btns.push(h('button', { class: 'btn', disabled: !editable.length, title: editable.length ? null : 'No tienes permiso para editar campos de este objeto', onclick: () => editModal(o) }, icon('edit', 14), 'Editar campos'));
+  btns.push(h('button', { class: 'btn', onclick: () => import('./ctxmenu.js').then(m => m.moveTo([{ dn: o.dn, name: o.name, kind: o.kind, inManaged: o.inManaged }])) }, icon('move', 14), 'Mover a otra OU…'));
   card.append(h('div', { class: 'actions' }, btns),
     h('div', { class: 'small muted', style: { padding: '0 16px 12px' } }, 'Cada cambio queda en el Registro. Si AD lo rechaza verás el motivo.'));
   return card;
@@ -185,17 +193,22 @@ export function editModal(o) {
 export async function moveObjects(items, ou) {
   if (!items.length) return;
   const n = items.length;
-  const what = n === 1 ? `«${items[0].name}»` : `${n} objetos`;
-  if (!(await askConfirm(`¿Mover ${what} a la OU «${ou.name}»? Puede cambiar qué directivas de grupo se les aplican.`, 'Mover'))) return;
+  const ok = n === 1
+    ? await askConfirm(`¿Mover «${items[0].name}» a la OU «${ou.name}»? Puede cambiar qué directivas de grupo se le aplican.`, 'Mover')
+    : await confirmList({ title: `Vas a mover ${n} ${nounOf(items)} a «${ou.name}»`, items: items.map(o => o.name), note: 'Puede cambiar qué directivas de grupo se les aplican. Podrás deshacerlo desde el aviso.', okLabel: `Mover ${n}` });
+  if (!ok) return;
   const { pool } = await import('./table.js');
   const { renameDn } = await import('./prefs.js');
   const moved = [], errs = [];
+  const prog = n > 1 ? progressDialog(`Moviendo a ${ou.name}`, { total: n }) : null;
   await pool(items, 3, async o => {
+    if (prog?.cancelled) return;
     try {
       const r = await call('admin_move', { dn: o.dn, target: ou.dn });
       if (r.dn.toLowerCase() !== o.dn.toLowerCase()) { moved.push({ ...o, newDn: r.dn, from: r.from }); renameDn(o.dn, r.dn); }
     } catch (e) { errs.push([o, errText(e)]); }
-  });
+  }, (d, t) => prog?.step(d, t));
+  prog?.close();
   if (S.detail) { const m = moved.find(x => x.dn === S.detail.dn); if (m) S.detail.dn = m.newDn; }
   for (const ls of Object.values(S.lists)) ls.multi?.clear?.();
   const undo = moved.length ? async () => {
@@ -204,20 +217,28 @@ export async function moveObjects(items, ou) {
     if (S.detail) { const m = moved.find(x => x.newDn === S.detail.dn); if (m) S.detail.dn = m.dn; }
     await reload();
   } : null;
-  toast(`${moved.length === 1 && n === 1 ? `${items[0].name} movido` : `${moved.length} de ${n} movidos`} a ${ou.name}${errs.length ? ' · ' + errSummary(errs) : ''}`, { bad: !moved.length && errs.length > 0, undo });
+  toast(`${moved.length === 1 && n === 1 ? `${items[0].name} movido` : `${moved.length} de ${n} movidos`} a ${ou.name}${prog?.cancelled ? ' · cancelado' : ''}${errs.length ? ' · ' + errSummary(errs) : ''}`, { bad: !moved.length && errs.length > 0, undo });
   await reload();
 }
 
 /** Añade (o quita) objetos de un grupo, con botón para deshacer. `group`: { dn, name }. */
 export async function groupMembers(items, group, add = true) {
   if (!items.length) return;
+  const n = items.length;
+  if (n > 1 && !(await confirmList({
+    title: add ? `Vas a añadir ${n} ${nounOf(items)} al grupo «${group.name}»` : `Vas a quitar ${n} ${nounOf(items)} del grupo «${group.name}»`,
+    items: items.map(o => o.name), note: 'Podrás deshacerlo desde el aviso.', okLabel: add ? `Añadir ${n}` : `Quitar ${n}`, danger: !add,
+  }))) return;
   const { pool } = await import('./table.js');
   const changedList = [], errs = [];
+  const prog = n > 1 ? progressDialog(add ? `Añadiendo a ${group.name}` : `Quitando de ${group.name}`, { total: n }) : null;
   await pool(items.filter(o => o.dn.toLowerCase() !== group.dn.toLowerCase()), 4, async o => {
+    if (prog?.cancelled) return;
     try { if (await call('admin_group_member', { group: group.dn, member: o.dn, add })) changedList.push(o); }
     catch (e) { errs.push([o, errText(e)]); }
-  });
-  const same = items.length - changedList.length - errs.length;
+  }, (d, t) => prog?.step(d, t));
+  prog?.close();
+  const same = prog?.cancelled ? 0 : items.length - changedList.length - errs.length;
   const undo = changedList.length ? async () => {
     const { pool } = await import('./table.js');
     await pool(changedList, 4, o => call('admin_group_member', { group: group.dn, member: o.dn, add: !add }));
@@ -226,7 +247,7 @@ export async function groupMembers(items, group, add = true) {
   const verb = add ? 'añadido' : 'quitado';
   const msg = items.length === 1
     ? (changedList.length ? `${items[0].name} ${verb} ${add ? 'a' : 'de'} ${group.name}` : errs.length ? `${items[0].name}: ${errs[0][1]}` : `${items[0].name} ${add ? 'ya era' : 'no era'} miembro de ${group.name}`)
-    : `${changedList.length} de ${items.length} ${verb}s ${add ? 'a' : 'de'} ${group.name}${same > 0 ? ` · ${same} ${add ? 'ya eran' : 'no eran'} miembros` : ''}${errs.length ? ' · ' + errSummary(errs) : ''}`;
+    : `${changedList.length} de ${items.length} ${verb}s ${add ? 'a' : 'de'} ${group.name}${prog?.cancelled ? ' · cancelado' : ''}${same > 0 ? ` · ${same} ${add ? 'ya eran' : 'no eran'} miembros` : ''}${errs.length ? ' · ' + errSummary(errs) : ''}`;
   toast(msg, { bad: !changedList.length && errs.length > 0, undo });
   await reload();
 }

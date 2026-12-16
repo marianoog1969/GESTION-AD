@@ -958,13 +958,13 @@ impl AdClient {
             return Err(AdError::Query("solo se pueden consultar sesiones de equipos".into()));
         }
         let host = e.first("dNSHostName").unwrap_or("").to_string();
-        let mut r = sessions::scan(vec![(dn.to_string(), e.first("cn").unwrap_or("").to_string(), host)], 1, |_, _| {}).await;
+        let mut r = sessions::scan(vec![(dn.to_string(), e.first("cn").unwrap_or("").to_string(), host)], 1, None, |_, _| {}).await;
         self.resolve_session_users(&mut r).await;
         r.pop().ok_or_else(|| AdError::Other("sin resultado".into()))
     }
 
     /// Sesiones en todos los equipos habilitados del ámbito.
-    pub async fn sessions_scan<F>(&self, scope: &Scope, managed: &[String], progress: F) -> Result<Vec<HostSessions>>
+    pub async fn sessions_scan<F>(&self, scope: &Scope, managed: &[String], cancel: Option<crate::Cancel>, progress: F) -> Result<Vec<HostSessions>>
     where
         F: Fn(usize, usize) + Send + Sync + 'static,
     {
@@ -975,7 +975,7 @@ impl AdClient {
             .iter()
             .map(|e| (e.dn.clone(), e.first("cn").map(str::to_string).unwrap_or_else(|| decode::rdn_value(&e.dn)), e.first("dNSHostName").unwrap_or("").to_string()))
             .collect();
-        let mut r = sessions::scan(hosts, 32, progress).await;
+        let mut r = sessions::scan(hosts, 32, cancel, progress).await;
         self.resolve_session_users(&mut r).await;
         Ok(r)
     }
@@ -1255,10 +1255,16 @@ impl AdClient {
 
     /// Último inicio real para todos los objetos de una consulta: se repite la búsqueda en cada DC
     /// pidiendo sólo lastLogon y se queda con el valor más reciente.
-    pub async fn real_last_logon_bulk(&self, spec: &QuerySpec, managed: &[String]) -> Result<HashMap<String, Cell>> {
+    /// `progress(hechos, total)` avisa por cada DC que responde; `cancel` corta la espera y devuelve error.
+    pub async fn real_last_logon_bulk<F>(&self, spec: &QuerySpec, managed: &[String], cancel: Option<crate::Cancel>, progress: F) -> Result<HashMap<String, Cell>>
+    where
+        F: Fn(usize, usize),
+    {
         let filter = spec.build_filter()?;
         let bases = self.bases_for(&spec.scope, managed)?;
         let dcs = self.domain_controllers().await?;
+        let total = dcs.len();
+        progress(0, total);
         let mut set = tokio::task::JoinSet::new();
         for dc in dcs {
             let me = self.clone();
@@ -1271,7 +1277,21 @@ impl AdClient {
         }
         let mut best: HashMap<String, (i64, String)> = HashMap::new();
         let mut ok = 0;
-        while let Some(joined) = set.join_next().await {
+        let mut seen = 0;
+        loop {
+            let joined = tokio::select! {
+                j = set.join_next() => j,
+                _ = tokio::time::sleep(Duration::from_millis(200)) => {
+                    if cancel.as_ref().is_some_and(crate::cancelled) {
+                        set.abort_all();
+                        return Err(AdError::Other("cancelado".into()));
+                    }
+                    continue;
+                }
+            };
+            let Some(joined) = joined else { break };
+            seen += 1;
+            progress(seen, total);
             if let Ok(Ok((dc, entries))) = joined {
                 ok += 1;
                 for e in entries {

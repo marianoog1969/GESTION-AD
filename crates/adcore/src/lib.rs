@@ -24,4 +24,12 @@ pub mod sessions;
 pub mod store;
 
 pub use client::AdClient;
+
+/// Señal para cancelar una operación larga (último inicio real, sesiones, acciones masivas).
+pub type Cancel = std::sync::Arc<std::sync::atomic::AtomicBool>;
+
+/// ¿Se ha pedido cancelar?
+pub fn cancelled(c: &Cancel) -> bool {
+    c.load(std::sync::atomic::Ordering::Relaxed)
+}
 pub use error::{AdError, Result};

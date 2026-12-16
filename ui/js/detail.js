@@ -8,7 +8,7 @@ import { adminCard } from './admin.js';
 import { computerSessionsTab, userComputersTab } from './sessions.js';
 import { pushHistory, isFavorite, toggleFavorite } from './prefs.js';
 import { dropTarget } from './dnd.js';
-import { groupMembers } from './admin.js';
+import { groupMembers, unlockObj, resetModal, setEnabledObj } from './admin.js';
 import { askConfirm } from './dom.js';
 
 /**
@@ -64,6 +64,54 @@ function back() {
   changed();
 }
 
+/** Datos clave de un vistazo y las acciones más usadas como botones grandes. */
+function summaryStrip(o, d) {
+  const val = label => { for (const sec of o.sections) for (const it of sec.items) if (it.label === label) return it.value; return null; };
+  const tiles = [];
+  const tile = (label, value, tone = null, hint = null) => value && tiles.push(h('div', { class: 'stile' + (tone ? ' ' + tone : ''), title: hint || null },
+    h('div', { class: 'small muted' }, label), h('div', { class: 'sv' }, value)));
+  if (o.kind === 'user') {
+    tile('Estado', o.status?.t, o.status?.tone);
+    tile('Último inicio', val('Último inicio (replicado)') || 'Nunca', null, 'Dato replicado: puede llevar hasta 14 días de retraso. Mira «Último inicio real».');
+    const never = val('Contraseña no caduca') === 'Sí';
+    tile('Contraseña', never ? 'No caduca' : (val('Caducidad contraseña') ? `Caduca ${val('Caducidad contraseña')}` : `Cambiada ${val('Contraseña cambiada') || '—'}`), never ? 'warn' : null);
+    tile('Cuenta caduca', val('Caducidad cuenta') || 'Nunca');
+    tile('Grupos', String(o.memberOf.length));
+  } else if (o.kind === 'computer') {
+    tile('Estado', o.status?.t, o.status?.tone);
+    tile('Último inicio', val('Último inicio (replicado)') || 'Nunca');
+    tile('Sistema', val('Sistema operativo'));
+    tile('Contraseña de equipo', val('Contraseña de equipo cambiada'));
+  } else if (o.kind === 'group') {
+    tile('Tipo', val('Tipo'));
+    tile('Miembros', `${o.members.length}${o.membersTruncated ? '+' : ''}`);
+    tile('Miembro de', String(o.memberOf.length));
+    tile('Responsable', val('Administrado por') || 'Sin responsable', val('Administrado por') ? null : 'warn');
+  }
+  const a = o.admin;
+  const me = { dn: o.dn, name: o.name, kind: o.kind, inManaged: o.inManaged };
+  const big = (ic, label, onclick, opts = {}) => h('button', { class: 'bigbtn' + (opts.pri ? ' pri' : ''), disabled: !!opts.disabled, title: opts.title || null, onclick }, icon(ic, 18), h('span', null, label));
+  const acts = [];
+  if (a && o.inManaged) {
+    if (o.kind === 'user') {
+      if (a.locked) acts.push(big('unlock', 'Desbloquear', () => unlockObj(o), { pri: true, disabled: !a.canUnlock, title: a.canUnlock ? null : 'Tus permisos no permiten desbloquear esta cuenta' }));
+      acts.push(big('key', 'Restablecer contraseña', () => resetModal(o), { disabled: !a.canReset, title: a.canReset ? null : 'Tus permisos no permiten restablecer la contraseña' }));
+    }
+    if (o.kind === 'user' || o.kind === 'computer')
+      acts.push(big('power', a.disabled ? 'Habilitar' : 'Deshabilitar', () => setEnabledObj(o, a.disabled), { disabled: !a.canEnable, title: a.canEnable ? null : 'Tus permisos no permiten cambiar el estado' }));
+  }
+  if (o.kind === 'computer') {
+    acts.push(big('laps', 'Ver LAPS', () => { d.tab = 'laps'; changed(); }));
+    acts.push(big('lock', 'BitLocker', () => { d.tab = 'bitlocker'; changed(); }));
+  }
+  if (o.kind === 'user' || o.kind === 'computer') acts.push(big('group', 'Añadir a un grupo…', () => import('./ctxmenu.js').then(m => m.addToGroup([me]))));
+  if (o.kind === 'group' && o.inManaged) acts.push(big('plus', 'Añadir miembros…', () => import('./ctxmenu.js').then(m => m.addMembers({ dn: o.dn, name: o.name }))));
+  if (!tiles.length && !acts.length) return null;
+  return h('div', { class: 'summary' },
+    tiles.length ? h('div', { class: 'stiles' }, tiles) : null,
+    acts.length ? h('div', { class: 'bigacts' }, acts) : null);
+}
+
 export function renderDetail() {
   const d = S.detail;
   const top = d?.panel
@@ -100,6 +148,7 @@ export function renderDetail() {
         o.inManaged
           ? chip(writable ? `En tu OU · ${o.writableAttrs.length} atributos modificables` : 'En tu OU · sin permisos de escritura', writable ? 'ok' : 'neu')
           : h('span', { class: 'chip neu' }, icon('lock', 12), 'Fuera de tu OU: solo lectura'))),
+    summaryStrip(o, d),
     h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([id, label]) => h('button', { role: 'tab', 'aria-selected': d.tab === id ? 'true' : 'false', class: d.tab === id ? 'on' : '', onclick: () => { d.tab = id; changed(); } }, label))));
 
   let bodyEl;

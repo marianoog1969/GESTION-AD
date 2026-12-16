@@ -2,7 +2,7 @@ import { call, isDemo } from './api.js';
 import { h, icon, chip, toast, undoLast, initials, errText, spinner, debounce, fmtDate, askConfirm } from './dom.js';
 import { S, KINDS, onChange, changed, listState, resetLists, extraOus, scopeName } from './state.js';
 import { renderWizard } from './wizard.js';
-import { renderList, runPreset, addScopeOu } from './list.js';
+import { renderList, runPreset, addScopeOu, openView } from './list.js';
 import { renderDetail, openDetail, closePanel } from './detail.js';
 import { renderHome } from './home.js';
 import { renderOuTree } from './outree.js';
@@ -11,7 +11,7 @@ import { renderTabs, newTab, closeTab, cycleTab, resetAllTabs } from './tabs.js'
 import { renderCompare } from './compare.js';
 import { renderManual } from './manual.js';
 import { bellButton, startNotify, resetNotify } from './notify.js';
-import { prefs, setPref, applyLook } from './prefs.js';
+import { prefs, setPref, applyLook, views, deleteView, saveView } from './prefs.js';
 import { splash, splashVersion, hideSplash } from './splash.js';
 import { renderLaps } from './laps.js';
 import { renderBitlocker } from './bitlocker.js';
@@ -99,7 +99,8 @@ export function render() {
   const scrolls = [...root.querySelectorAll('.side, .otree, .tbl-wrap, .dpanel')].map(el => [el.className.split(' ')[0], el.scrollTop, el.scrollLeft, el.dataset.dn || null]);
   const winY = scrollY;
   const act = document.activeElement;
-  const focusSel = act?.dataset?.dn ? `tr[data-dn="${CSS.escape(act.dataset.dn)}"]` : act?.dataset?.key ? `.ol[data-key="${CSS.escape(act.dataset.key)}"]` : null;
+  const caret = act?.selectionStart ?? null;
+  const focusSel = act?.dataset?.colf ? `input[data-colf="${CSS.escape(act.dataset.colf)}"]` : act?.dataset?.dn ? `tr[data-dn="${CSS.escape(act.dataset.dn)}"]` : act?.dataset?.key ? `.ol[data-key="${CSS.escape(act.dataset.key)}"]` : null;
   // Las ventanas abiertas (diálogos, contraseñas generadas…) sobreviven al repintado.
   const keep = [...root.querySelectorAll(':scope > .overlay')];
   const panel = S.view !== 'detail' && S.detail?.panel ? h('aside', { class: 'dpanel', 'aria-label': 'Ficha', 'data-dn': S.detail.dn }, renderDetail()) : null;
@@ -117,7 +118,11 @@ export function render() {
   if (sameView) window.scrollTo(0, winY);
   // Mover una ventana abierta al repintar le quita el foco: se le devuelve al mismo control.
   if (act && keep.some(o => o.contains(act))) act.focus({ preventScroll: true });
-  else if (focusSel) root.querySelector(focusSel)?.focus({ preventScroll: true });
+  else if (focusSel) {
+    const el = root.querySelector(focusSel);
+    el?.focus({ preventScroll: true });
+    if (el && caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret);
+  }
   lastShape = shape;
 }
 onChange(() => render());
@@ -239,6 +244,7 @@ function sidebar() {
       navItem('group', 'Grupos', 'group'),
       navItem('ou', 'Unidades org.', 'ou'),
       navItem('saved', 'Mis consultas', 'query', { view: 'saved' }),
+      viewsNav(),
       h('div', { class: 'sep' }, 'SEGURIDAD Y EQUIPOS'),
       navItem('laps', 'LAPS', 'laps', { view: 'laps' }),
       navItem('bitlocker', 'BitLocker', 'lock', { view: 'bitlocker' }),
@@ -255,6 +261,25 @@ function sidebar() {
       h('div', { class: 'who' }, h('b', null, d?.identity || 'Sin conectar'),
         h('span', null, d ? `${d.channel.split(' · ')[0]} · ${(d.server || '').split('.')[0].toUpperCase()}` : '')))
   );
+}
+
+/** Vistas guardadas: a un clic desde la barra lateral. */
+function viewsNav() {
+  const list = views();
+  if (!list.length) return null;
+  const kindIcon = { user: 'user', computer: 'computer', group: 'group', ou: 'ou' };
+  return [h('div', { class: 'sep' }, 'VISTAS GUARDADAS'), ...list.map(v => {
+    const on = S.view === 'list' && S.kind === v.kind && listState(v.kind).view?.id === v.id;
+    return h('div', { class: 'vitem' + (on ? ' on' : '') },
+      h('button', { class: on ? 'on' : '', title: `${KINDS[v.kind]?.label || ''} · ${v.name}`, onclick: () => openView(v) }, icon(kindIcon[v.kind] || 'query', 18, 1.8), h('span', { class: 'lbl' }, v.name)),
+      h('button', { class: 'vdel', title: `Borrar la vista «${v.name}»`, 'aria-label': `Borrar la vista ${v.name}`, onclick: e => {
+        e.stopPropagation();
+        const old = deleteView(v.id);
+        if (listState(v.kind).view?.id === v.id) listState(v.kind).view = null;
+        changed();
+        toast(`Vista «${v.name}» borrada`, { undo: () => { saveView(old); changed(); } });
+      } }, icon('x', 13)));
+  })];
 }
 
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }

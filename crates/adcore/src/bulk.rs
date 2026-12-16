@@ -200,7 +200,7 @@ fn name_of(e: &Entry) -> String {
 }
 
 /// Recorre las líneas. Con `execute` falso solo comprueba y describe; con verdadero aplica.
-pub async fn process<F>(c: &AdClient, table: &CsvTable, plan: &Plan, managed: &[String], execute: bool, progress: F) -> Result<Vec<LineResult>>
+pub async fn process<F>(c: &AdClient, table: &CsvTable, plan: &Plan, managed: &[String], execute: bool, cancel: Option<&crate::Cancel>, progress: F) -> Result<Vec<LineResult>>
 where
     F: Fn(usize, usize),
 {
@@ -235,6 +235,13 @@ where
         let line = i + 2; // la 1 es la cabecera
         let id = cell(row, Some(plan.id_column)).to_string();
         let mut r = LineResult { line, id: id.clone(), dn: None, name: id.clone(), status: "ok", message: String::new(), password: None };
+        if cancel.is_some_and(crate::cancelled) {
+            r.status = "skip";
+            r.message = "Cancelado: esta línea no se ha aplicado".into();
+            out.push(r);
+            progress(i + 1, total);
+            continue;
+        }
         let res = if plan.action.creates() {
             create_line(c, h, row, &plan.action, pw_col, execute, &mut r).await
         } else {

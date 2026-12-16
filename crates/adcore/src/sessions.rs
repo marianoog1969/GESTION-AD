@@ -117,7 +117,7 @@ pub async fn ask(host: String) -> (std::result::Result<Vec<String>, String>, u12
 }
 
 /// Pregunta a muchos equipos a la vez (como mucho `parallel`), avisando del progreso.
-pub async fn scan<F>(hosts: Vec<(String, String, String)>, parallel: usize, progress: F) -> Vec<HostSessions>
+pub async fn scan<F>(hosts: Vec<(String, String, String)>, parallel: usize, cancel: Option<crate::Cancel>, progress: F) -> Vec<HostSessions>
 where
     F: Fn(usize, usize) + Send + Sync + 'static,
 {
@@ -127,10 +127,14 @@ where
     let sem = Arc::new(tokio::sync::Semaphore::new(parallel.max(1)));
     let mut set = tokio::task::JoinSet::new();
     for (dn, name, host) in hosts {
-        let (sem, done, progress) = (sem.clone(), done.clone(), progress.clone());
+        let (sem, done, progress, cancel) = (sem.clone(), done.clone(), progress.clone(), cancel.clone());
         set.spawn(async move {
             let _permit = sem.acquire_owned().await;
-            let (r, ms) = ask(host.clone()).await;
+            let (r, ms) = if cancel.as_ref().is_some_and(crate::cancelled) {
+                (Err("Cancelado: no se ha consultado".to_string()), 0)
+            } else {
+                ask(host.clone()).await
+            };
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
             progress(n, total);
             let (users, error) = match r {
@@ -156,7 +160,7 @@ mod tests {
 
     #[tokio::test]
     async fn equipo_inexistente() {
-        let r = scan(vec![("CN=X".into(), "X".into(), "no-existe.invalid".into()), ("CN=Y".into(), "Y".into(), String::new())], 4, |_, _| {}).await;
+        let r = scan(vec![("CN=X".into(), "X".into(), "no-existe.invalid".into()), ("CN=Y".into(), "Y".into(), String::new())], 4, None, |_, _| {}).await;
         assert_eq!(r.len(), 2);
         assert!(r.iter().all(|h| h.error.is_some() && h.users.is_empty()));
     }
