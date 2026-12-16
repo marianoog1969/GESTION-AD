@@ -50,6 +50,17 @@ label.check{display:flex;align-items:center;gap:8px;cursor:pointer;font-size:13p
 .brand b{color:#fff;font-size:15px;display:block}
 .brand span{font-size:12px;color:#93a0b8}
 .scope{background:#16203a;border:1px solid #24304d;border-radius:10px;padding:10px 12px;font-size:12px;line-height:1.45}
+button.scope{display:block;width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer}
+button.scope:hover{border-color:#3a4a70;background:#1a2645}
+.scope .chg{color:#9db4ff;font-weight:500}
+.overlay.clear{background:transparent;display:block;padding:0}
+.oumenu{position:fixed;width:340px;max-height:70vh;overflow:auto;padding:8px;box-shadow:var(--shadow);display:flex;flex-direction:column;gap:2px}
+.ourow{display:flex;align-items:stretch;border-radius:8px}
+.ourow:hover,.ourow.on{background:var(--soft)}
+.ourow button{background:none;border:0;color:inherit;font:inherit;text-align:left;cursor:pointer;padding:6px 8px;display:flex;gap:8px;align-items:flex-start;min-width:0}
+.ourow .mono{word-break:break-all}
+.ourow .x{padding:6px 10px;color:var(--muted);font-size:16px}
+.ourow .x:hover{color:inherit}
 .scope .k{color:#93a0b8}.scope .v{color:#fff;font-weight:600;word-break:break-word}
 .nav{display:flex;flex-direction:column;gap:2px}
 .nav button{display:flex;align-items:center;gap:11px;height:40px;padding:0 12px;border-radius:8px;border:0;background:transparent;color:#c9d2e3;font-size:14px;font-weight:500;text-align:left;cursor:pointer}

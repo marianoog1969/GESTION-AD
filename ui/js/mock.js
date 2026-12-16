@@ -135,7 +135,7 @@ const FIELDS = [
 ];
 const K = { user: 'u', computer: 'c', group: 'g', ou: 'o' };
 
-let cfg = { managedOu: null, managedOuLabel: null, serverOverride: null, useLdaps: false, pageSize: 500, maxResults: 20000, inactiveDays: 90, theme: 'system', pdfStyle: 'sencillo', columns: {} };
+let cfg = { managedOu: null, managedOuLabel: null, serverOverride: null, useLdaps: false, pageSize: 500, maxResults: 20000, inactiveDays: 90, theme: 'system', pdfStyle: 'sencillo', columns: {}, recentOus: [] };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('consola-ad-demo-cfg') || '{}')); } catch { /* sin almacenamiento */ }
 const persist = () => { try { localStorage.setItem('consola-ad-demo-cfg', JSON.stringify(cfg)); } catch { /* nada */ } };
 let saved = [];
@@ -158,7 +158,8 @@ const handlers = {
   },
   list_ous: async () => { await wait(300); return ous.map(o => ({ dn: o.dn, name: o.name, path: [ouPath(o.dn), o.name].filter(Boolean).join(' › '), depth: o.depth, description: null, createClasses: o.writable ? ['user', 'computer', 'group'] : [], writableAttrs: o.writable ? 40 : 0, writable: o.writable, hasMe: o.name === 'Admins TI' })); },
   check_ou: async ({ dn }) => { await wait(400); const w = under(dn, MANAGED); return { dn, users: users.filter(u => under(u.dn, dn)).length, computers: computers.filter(u => under(u.dn, dn)).length, groups: groups.filter(u => under(u.dn, dn)).length, createClasses: w ? ['user', 'computer', 'group'] : [], userWritable: w ? Array(38).fill('x') : [], computerWritable: w ? Array(12).fill('x') : [], canResetPassword: w, canUnlock: w, canEnableDisable: w, domainControllers: ['dc01.corp.local', 'dc02.corp.local', 'dc03.corp.local'] }; },
-  set_managed_ou: ({ dn, label }) => { cfg.managedOu = dn; cfg.managedOuLabel = label; persist(); audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action: 'elegir OU', target: dn, detail: '' }); return cfg; },
+  set_managed_ou: ({ dn, label }) => { cfg.managedOu = dn; cfg.managedOuLabel = label; cfg.recentOus = [{ dn, label }, ...(cfg.recentOus || []).filter(o => o.dn.toLowerCase() !== dn.toLowerCase())].slice(0, 12); persist(); audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action: 'elegir OU', target: dn, detail: '' }); return cfg; },
+  forget_ou: ({ dn }) => { if (dn.toLowerCase() !== (cfg.managedOu || '').toLowerCase()) cfg.recentOus = (cfg.recentOus || []).filter(o => o.dn.toLowerCase() !== dn.toLowerCase()); persist(); return cfg; },
   catalog: ({ kind }) => ({ columns: COLS_BY_KIND[kind].map(id => ({ id, label: LABELS[id], default: defaults[kind].includes(id), mono: MONO.has(id) })), defaults: defaults[kind], fields: FIELDS.filter(f => f.kinds.includes(K[kind])) }),
   predefined: () => [
     P('u_todos', 'Todos', 'user'), P('u_bloqueados', 'Bloqueados', 'user', [], 'lockedNow'), P('u_deshabilitados', 'Deshabilitados', 'user', [C('deshabilitada', 'isTrue')]),

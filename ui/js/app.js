@@ -1,6 +1,6 @@
 import { call, isDemo } from './api.js';
 import { h, icon, chip, toast, initials, errText, spinner, debounce, fmtDate, askConfirm } from './dom.js';
-import { S, KINDS, onChange, changed, listState } from './state.js';
+import { S, KINDS, onChange, changed, listState, resetLists } from './state.js';
 import { renderWizard } from './wizard.js';
 import { renderList, runPreset } from './list.js';
 import { renderDetail, openDetail } from './detail.js';
@@ -59,12 +59,65 @@ export function firstPreset(kind) {
 // ---------------------------------------------------------------- render principal
 export function render() {
   if (S.view === 'wizard') {
-    root.replaceChildren(renderWizard({ onDone: async () => { S.view = 'list'; render(); connectQuiet(); }, toggleTheme }));
+    root.replaceChildren(renderWizard({ onDone: ouChanged, onCancel: () => { S.view = S.prevView || 'list'; render(); }, toggleTheme }));
     return;
   }
   root.replaceChildren(h('div', { class: 'shell' }, sidebar(), h('main', null, topbar(), body())));
 }
 onChange(() => render());
+
+// ---------------------------------------------------------------- cambio de OU
+/** Tras elegir otra OU: se descartan los resultados de la anterior y se recarga el listado. */
+function ouChanged() {
+  resetLists();
+  S.view = 'list';
+  render();
+  connectQuiet();
+}
+
+function openWizard() {
+  if (S.view !== 'wizard') S.prevView = S.view === 'detail' ? 'list' : S.view;
+  S.view = 'wizard';
+  render();
+}
+
+async function switchOu(o) {
+  if (o.dn.toLowerCase() === (S.cfg.managedOu || '').toLowerCase()) return;
+  try {
+    S.cfg = await call('set_managed_ou', { dn: o.dn, label: o.label });
+    toast(`Ahora administras ${o.label}`);
+    ouChanged();
+  } catch (e) { toast(errText(e), true); }
+}
+
+let ouMenuOpen = false;
+function openOuMenu(anchor) {
+  if (ouMenuOpen) return;
+  ouMenuOpen = true;
+  const close = () => { ouMenuOpen = false; ov.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); close(); } };
+  const cur = (S.cfg.managedOu || '').toLowerCase();
+  const recents = S.cfg.recentOus?.length ? S.cfg.recentOus : (S.cfg.managedOu ? [{ dn: S.cfg.managedOu, label: S.cfg.managedOuLabel || S.cfg.managedOu }] : []);
+  const r = anchor.getBoundingClientRect();
+  const menu = h('div', { class: 'card oumenu', role: 'menu', 'aria-label': 'Cambiar de OU', style: { left: `${r.left}px`, top: `${r.bottom + 6}px` } },
+    h('div', { class: 'small muted', style: { padding: '4px 8px 6px' } }, 'OUs recientes'),
+    ...recents.map(o => {
+      const on = o.dn.toLowerCase() === cur;
+      return h('div', { class: 'ourow' + (on ? ' on' : '') },
+        h('button', { class: 'grow', role: 'menuitem', title: o.dn, onclick: () => { close(); switchOu(o); } },
+          icon(on ? 'check' : 'ou', 15, 1.8), h('span', { class: 'grow' }, h('b', null, o.label), h('br'), h('span', { class: 'small muted mono' }, o.dn))),
+        on ? null : h('button', { class: 'x', 'aria-label': `Quitar ${o.label} de recientes`, title: 'Quitar de la lista', onclick: async e => {
+          e.stopPropagation();
+          try { S.cfg = await call('forget_ou', { dn: o.dn }); close(); openOuMenu(anchor); } catch (err) { toast(errText(err), true); }
+        } }, '×'));
+    }),
+    h('div', { style: { borderTop: '1px solid var(--line)', marginTop: '6px', paddingTop: '6px' } },
+      h('button', { class: 'btn sm', style: { width: '100%', justifyContent: 'center' }, onclick: () => { close(); openWizard(); } }, icon('search', 14), 'Elegir otra OU…')));
+  const ov = h('div', { class: 'overlay clear', onclick: e => { if (e.target === ov) close(); } }, menu);
+  document.addEventListener('keydown', onKey, true);
+  root.append(ov);
+  menu.querySelector('button')?.focus();
+}
 
 function navItem(id, label, ic, opts = {}) {
   const on = (S.view === 'list' || S.view === 'detail') ? (S.kind === id && !opts.view) : S.view === opts.view;
@@ -85,7 +138,8 @@ function sidebar() {
   return h('aside', { class: 'side' },
     h('div', { class: 'brand' }, h('div', { class: 'logo' }, iconWhite('cube', 18)),
       h('div', null, h('b', null, 'Consola AD'), h('span', null, d?.locator?.dnsDomain || '…'))),
-    h('div', { class: 'scope' }, h('div', { class: 'k' }, 'Administras'),
+    h('button', { class: 'scope', title: `${S.cfg.managedOu || ''}\nPulsa para cambiar de OU`, 'aria-haspopup': 'menu', onclick: e => openOuMenu(e.currentTarget) },
+      h('div', { class: 'k row', style: { justifyContent: 'space-between' } }, 'Administras', h('span', { class: 'chg' }, 'Cambiar ▾')),
       h('div', { class: 'v' }, S.cfg.managedOuLabel || S.cfg.managedOu || '—'),
       h('div', { class: 'k', style: { marginTop: '4px' } }, 'Resto del dominio: solo lectura')),
     h('nav', { class: 'nav', 'aria-label': 'Secciones' },
@@ -281,7 +335,7 @@ function renderSettings() {
   return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '900px' } },
     h('div', { class: 'card' }, h('h3', null, 'Tu ámbito'),
       line('OU que administras', h('div', { class: 'row' }, h('span', { class: 'mono' }, c.managedOu || '—'),
-        h('button', { class: 'btn sm', onclick: () => { S.view = 'wizard'; render(); } }, 'Cambiar OU…')), 'Fuera de ella todo es solo lectura.')),
+        h('button', { class: 'btn sm', onclick: openWizard }, 'Cambiar OU…')), 'Fuera de ella todo es solo lectura.')),
     h('div', { class: 'card' }, h('h3', null, 'Conexión'),
       line('Controlador de dominio', f.server, 'Déjalo vacío para usar el que asigna Windows.'),
       line('Usar LDAPS (636)', h('label', { class: 'check' }, f.ldaps, 'Cifrado TLS en lugar de LDAP sellado con Kerberos'), 'Actívalo si el DC rechaza LDAP sin TLS.'),

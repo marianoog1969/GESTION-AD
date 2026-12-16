@@ -50,6 +50,7 @@ export const ICONS = {
   refresh: 'M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5',
   trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6',
   play: 'M6 4l14 8-14 8z',
+  check: 'M20 6 9 17l-5-5',
 };
 
 export function icon(name, size = 16, stroke = 2) {

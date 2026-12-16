@@ -136,13 +136,20 @@ pub async fn set_managed_ou(state: State<'_, AppState>, dn: String, label: Strin
     }
     let new = {
         let mut cfg = state.cfg.lock().unwrap();
-        cfg.managed_ou = Some(dn.clone());
-        cfg.managed_ou_label = Some(label);
+        cfg.set_managed_ou(&dn, &label);
         cfg.save()?;
         cfg.clone()
     };
     let _ = state.store.audit(&who(&c), "elegir OU", &dn, "");
     Ok(new)
+}
+
+#[tauri::command]
+pub fn forget_ou(state: State<'_, AppState>, dn: String) -> R<AppConfig> {
+    let mut cfg = state.cfg.lock().unwrap();
+    cfg.forget_ou(&dn);
+    cfg.save()?;
+    Ok(cfg.clone())
 }
 
 #[derive(Serialize)]
