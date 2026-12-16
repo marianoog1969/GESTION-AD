@@ -2,7 +2,31 @@
 import { call } from './api.js';
 import { h, icon, toast, errText, spinner } from './dom.js';
 import { openDetail } from './detail.js';
-import { unlockObj, setEnabledObj, resetModal, editModal, bulkAction } from './admin.js';
+import { unlockObj, setEnabledObj, resetModal, editModal, bulkAction, moveObjects, groupMembers } from './admin.js';
+import { pickOu } from './oupicker.js';
+import { isFavorite, toggleFavorite } from './prefs.js';
+import { changed } from './state.js';
+
+/** Elige un objeto con la búsqueda global (Ctrl+K en modo selección). `kinds`: tipos admitidos. */
+export async function pickObject(title, kinds) {
+  const app = await import('./app.js');
+  return app.pickWithPalette(title, kinds);
+}
+
+export async function moveTo(items) {
+  const o = await pickOu(items.length === 1 ? `Mover «${items[0].name}» a…` : `Mover ${items.length} objetos a…`);
+  if (o) moveObjects(items, { dn: o.dn, name: o.name });
+}
+
+export async function addToGroup(items) {
+  const g = await pickObject(items.length === 1 ? `Añadir «${items[0].name}» al grupo…` : `Añadir ${items.length} objetos al grupo…`, ['group']);
+  if (g) groupMembers(items, { dn: g.dn, name: g.name }, true);
+}
+
+export async function compareWith(o) {
+  const other = await pickObject(`Comparar «${o.name}» con…`, [o.kind]);
+  if (other) (await import('./compare.js')).openCompare(o.dn, other.dn);
+}
 
 let current = null;
 
@@ -88,7 +112,8 @@ export function objectMenu(x, y, dn, from = null) {
     const why = !o.inManaged ? 'Fuera de tu OU: solo lectura' : null;
     const out = [{ header: `${o.kindLabel} · ${o.name}` },
       { label: 'Ver en el panel', icon: 'panel', kbd: 'Intro', onclick: () => openDetail(dn) },
-      { label: 'Abrir ficha completa', icon: 'expand', onclick: () => openDetail(dn, 'resumen', { full: true }) }];
+      { label: 'Abrir ficha completa', icon: 'expand', onclick: () => openDetail(dn, 'resumen', { full: true }) },
+      { label: 'Abrir en pestaña nueva', icon: 'tab', kbd: 'clic central', onclick: () => import('./tabs.js').then(m => m.openInNewTab(dn)) }];
     if (o.kind === 'user' || o.kind === 'computer') out.push('sep');
     if (o.kind === 'user') {
       out.push({ label: 'Desbloquear', icon: 'unlock', disabled: !inScope || !a.locked || !a.canUnlock,
@@ -111,6 +136,18 @@ export function objectMenu(x, y, dn, from = null) {
       const editable = a.fields.some(f => f.writable);
       out.push({ label: 'Editar campos…', icon: 'edit', disabled: !inScope || !editable, title: why || (!editable ? 'No tienes permiso para editar campos' : null), onclick: () => editModal(o) });
     }
+    const me = { dn: o.dn, name: o.name, kind: o.kind, inManaged: o.inManaged };
+    out.push('sep');
+    if (o.kind !== 'ou') {
+      out.push({ label: 'Mover a otra OU…', icon: 'move', disabled: !o.inManaged, title: why, onclick: () => moveTo([me]) });
+      out.push({ label: 'Añadir a un grupo…', icon: 'group', onclick: () => addToGroup([me]) });
+    }
+    if (o.kind === 'group') out.push({ label: 'Añadir miembros…', icon: 'plus', disabled: !o.inManaged, title: why || 'También puedes arrastrar filas sobre el panel de este grupo', onclick: async () => {
+      const m = await pickObject(`Añadir a «${o.name}»…`, ['user', 'computer', 'group']);
+      if (m) groupMembers([m], { dn: o.dn, name: o.name }, true);
+    } });
+    if (['user', 'computer', 'group'].includes(o.kind)) out.push({ label: 'Comparar con…', icon: 'compare', onclick: () => compareWith(me) });
+    out.push({ label: isFavorite(o.dn) ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: 'star', onclick: () => { const on = toggleFavorite(me); toast(on ? `${o.name} añadido a favoritos` : `${o.name} quitado de favoritos`); changed(); } });
     out.push('sep',
       { label: 'Copiar nombre', icon: 'copy', onclick: () => copy(o.name, 'Nombre copiado') },
       { label: 'Copiar DN', icon: 'copy', onclick: () => copy(o.dn, 'DN copiado') });
@@ -133,6 +170,10 @@ export function selectionMenu(x, y, rows, kind, extra = [], from = null) {
     list.push({ label: `Habilitar (${own.length})`, icon: 'power', disabled: !own.length, onclick: () => bulkAction(own, 'enable') });
     list.push({ label: `Deshabilitar (${own.length})`, icon: 'power', danger: true, disabled: !own.length, onclick: () => bulkAction(own, 'disable') });
   }
+  list.push('sep',
+    { label: `Mover a otra OU… (${own.length})`, icon: 'move', disabled: !own.length, onclick: () => moveTo(own) },
+    { label: `Añadir a un grupo… (${rows.length})`, icon: 'group', onclick: () => addToGroup(rows) });
+  if (rows.length === 2 && kind && kind !== 'ou') list.push({ label: 'Comparar los dos', icon: 'compare', onclick: () => import('./compare.js').then(m => m.openCompare(rows[0].dn, rows[1].dn)) });
   list.push('sep', { label: 'Copiar nombres', icon: 'copy', onclick: () => copy(rows.map(r => r.name).join('\n'), `${rows.length} nombres copiados`) },
     { label: 'Copiar DN', icon: 'copy', onclick: () => copy(rows.map(r => r.dn).join('\n'), `${rows.length} DN copiados`) }, ...extra);
   return showMenu(x, y, list, from);

@@ -56,6 +56,8 @@ fn main() {
             commands::admin_set_enabled,
             commands::admin_reset_password,
             commands::admin_set_field,
+            commands::admin_move,
+            commands::admin_group_member,
             commands::admin_create_user,
             commands::admin_create_computer,
             commands::sessions_of_computer,

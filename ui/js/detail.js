@@ -6,6 +6,9 @@ import { lapsTab } from './laps.js';
 import { bitlockerTab } from './bitlocker.js';
 import { adminCard } from './admin.js';
 import { computerSessionsTab, userComputersTab } from './sessions.js';
+import { pushHistory, isFavorite, toggleFavorite } from './prefs.js';
+import { dropTarget } from './dnd.js';
+import { groupMembers } from './admin.js';
 
 /**
  * Abre la ficha de un objeto. Por defecto se abre en el panel lateral, sin salir de la lista;
@@ -29,11 +32,14 @@ export async function openDetail(dn, tab = 'resumen', opts = {}) {
   if (full) S.view = 'detail';
   changed();
   if (same && !opts.reload) return;
+  const mine = S.detail;
   try {
     const data = await call('get_object', { dn });
-    if (S.detail?.dn === dn) { S.detail.data = data; if (full && ['user', 'computer', 'group', 'ou'].includes(data.kind)) S.kind = data.kind; }
+    mine.data = data;
+    pushHistory({ dn, name: data.name, kind: data.kind });
+    if (S.detail === mine && full && ['user', 'computer', 'group', 'ou'].includes(data.kind)) S.kind = data.kind;
   } catch (e) {
-    if (S.detail?.dn === dn) S.detail.error = errText(e);
+    mine.error = errText(e);
   }
   changed();
 }
@@ -84,7 +90,9 @@ export function renderDetail() {
       h('div', { class: 'big-avatar' }, o.kind === 'user' ? initials(o.name) : icon({ computer: 'computer', group: 'group', ou: 'ou' }[o.kind] || 'cube', 24)),
       h('div', { class: 'grow', style: { minWidth: '240px' } },
         h('div', { class: 'small muted' }, o.kindLabel, ' · ', o.ouPath || 'raíz del dominio'),
-        h('h2', { style: { fontSize: '22px' } }, o.name),
+        h('h2', { style: { fontSize: '22px', display: 'flex', alignItems: 'center', gap: '6px' } }, o.name,
+          h('button', { class: 'star' + (isFavorite(o.dn) ? ' on' : ''), title: isFavorite(o.dn) ? 'Quitar de favoritos' : 'Añadir a favoritos', 'aria-label': 'Favorito', 'aria-pressed': isFavorite(o.dn) ? 'true' : 'false',
+            onclick: () => { toggleFavorite({ dn: o.dn, name: o.name, kind: o.kind }); changed(); } }, isFavorite(o.dn) ? '★' : '☆')),
         o.subtitle ? h('div', { class: 'muted' }, o.subtitle) : null),
       h('div', { class: 'row' },
         o.status ? chip(o.status.t, o.status.tone) : null,
@@ -118,7 +126,17 @@ export function renderDetail() {
   } else {
     bodyEl = rawTab(o);
   }
-  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: d.panel ? '12px' : '16px' } }, top, head, bodyEl);
+  const out = h('div', { style: { display: 'flex', flexDirection: 'column', gap: d.panel ? '12px' : '16px' } }, top, head, bodyEl);
+  if (o.kind === 'group') {
+    // Soltar filas sobre la ficha de un grupo las añade como miembros.
+    dropTarget(out, {
+      title: `Soltar para añadir a ${o.name}`,
+      accept: items => !o.inManaged ? 'Este grupo está fuera de tu ámbito' : items.every(x => x.dn.toLowerCase() === o.dn.toLowerCase()) ? 'Un grupo no puede ser miembro de sí mismo' : true,
+      onDrop: items => groupMembers(items, { dn: o.dn, name: o.name }, true),
+    });
+    if (o.inManaged) head.insertBefore(h('div', { class: 'small muted', style: { padding: '0 20px 10px' } }, 'Arrastra usuarios, equipos o grupos sobre esta ficha para añadirlos al grupo.'), head.querySelector('.tabs'));
+  }
+  return out;
 }
 
 function realLogonTab(d) {

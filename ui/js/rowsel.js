@@ -1,6 +1,7 @@
 // Selección de filas compartida por los listados: clic, Ctrl+clic, Mayús+clic, casillas, teclado y menú contextual.
 import { h, icon } from './dom.js';
 import { objectMenu, selectionMenu, anchorPoint } from './ctxmenu.js';
+import { startDrag, endDrag } from './dnd.js';
 
 /** Asegura los campos de selección en el estado de una tabla. */
 export function selState(st) {
@@ -38,18 +39,34 @@ export function rowSelection(st, ctx) {
     } else objectMenu(x, y, key, from);
   };
 
+  /** Filas que se arrastran: la selección si la fila está en ella; si no, solo esa fila. */
+  const dragItems = key => (st.multi.has(key) ? [...st.multi] : [key]).map(ctx.rowOf).filter(Boolean);
+
   const attrs = key => ({
     'data-dn': key,
     tabindex: 0,
+    draggable: 'true',
+    ondragstart: e => startDrag(e, dragItems(key)),
+    ondragend: endDrag,
     'aria-selected': st.multi.has(key) ? 'true' : 'false',
     class: [st.multi.has(key) ? 'msel' : null, st.selected === key ? 'sel' : null].filter(Boolean).join(' ') || null,
     onclick: e => {
       if (e.target.closest('input,button,a')) return;
+      if (e.detail > 1) return;
       if (e.ctrlKey || e.metaKey) { toggle(key); ctx.redraw(); return; }
       if (e.shiftKey && st.anchor) { e.preventDefault(); getSelection()?.removeAllRanges(); for (const k of range(st.anchor, key)) st.multi.add(k); ctx.redraw(); return; }
       st.multi.clear(); st.anchor = key; st.selected = key;
-      ctx.open(key);
+      // En una celda editable se espera un poco por si es un doble clic (editar).
+      clearTimeout(st.clickTimer);
+      if (e.target.closest('td.editable')) st.clickTimer = setTimeout(() => ctx.open(key), 260);
+      else ctx.open(key);
     },
+    onauxclick: e => {
+      if (e.button !== 1) return;
+      e.preventDefault();
+      import('./tabs.js').then(m => m.openInNewTab(key));
+    },
+    onmousedown: e => { if (e.button === 1) e.preventDefault(); },
     oncontextmenu: e => {
       e.preventDefault();
       if (!st.multi.has(key)) { st.multi.clear(); st.selected = key; st.anchor = key; ctx.redraw(); }
@@ -67,6 +84,8 @@ export function rowSelection(st, ctx) {
       } else if (e.key === 'Home' || e.key === 'End') {
         e.preventDefault();
         (e.key === 'Home' ? tbody.firstElementChild : tbody.lastElementChild)?.focus();
+      } else if (e.key === 'F2' && ctx.edit) {
+        e.preventDefault(); ctx.edit(key, tr);
       } else if (e.key === 'Enter') {
         e.preventDefault(); st.multi.clear(); st.selected = key; ctx.open(key);
       } else if (e.key === ' ') {

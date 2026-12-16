@@ -267,7 +267,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.3.0' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.4.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -424,6 +424,26 @@ const handlers = {
     const map = { displayName: 'name', description: 'desc', title: 'title', department: 'dept', telephoneNumber: 'phone', mail: 'mail' };
     const before = o[map[attr]] || ''; if (map[attr]) o[map[attr]] = value.trim();
     logAudit('editar', dn, `${attr}: «${before}» → «${value.trim()}»`);
+  },
+  admin_move: async ({ dn, target }) => {
+    await wait(250); const o = mustManage(dn);
+    if (!inScope(target)) throw 'Permiso denegado: la OU de destino está fuera de tu ámbito';
+    const from = dn.split(/(?<!\\),/).slice(1).join(',');
+    if (from.toLowerCase() === target.toLowerCase()) return { dn, from };
+    o.dn = `${dn.split(/(?<!\\),/)[0]},${target}`;
+    for (const g of groups) g.members = g.members.map(m => m === dn ? o.dn : m);
+    for (const x of ALL) if (x.groups) x.groups = x.groups.map(m => m === dn ? o.dn : m);
+    logAudit('mover', dn, `de ${from} a ${target}`); return { dn: o.dn, from };
+  },
+  admin_group_member: async ({ group, member, add }) => {
+    await wait(200); const g = mustManage(group);
+    if (g.kind !== 'group') throw 'el destino no es un grupo';
+    const m = ALL.find(x => x.dn === member);
+    const has = g.members.includes(member);
+    if (has === add) { logAudit(add ? 'añadir a grupo' : 'quitar de grupo', group, `${member} · ${add ? 'ya era miembro' : 'no era miembro'}`); return false; }
+    g.members = add ? [...g.members, member] : g.members.filter(x => x !== member);
+    if (m) m.groups = add ? [...(m.groups || []), group] : (m.groups || []).filter(x => x !== group);
+    logAudit(add ? 'añadir a grupo' : 'quitar de grupo', group, member); return true;
   },
   sessions_of_computer: async ({ dn }) => { await wait(500); const c = computers.find(x => x.dn === dn); if (!c) throw 'solo se pueden consultar sesiones de equipos'; return hostResult(c); },
   sessions_scan: async ({ scope }) => {

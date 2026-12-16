@@ -494,6 +494,41 @@ pub async fn admin_set_field(state: State<'_, AppState>, dn: String, attr: Strin
     audited(&state, &c, "editar", &dn, &ok, r).map(|_| ())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MovedOut {
+    dn: String,
+    from: String,
+}
+
+/// Mueve un objeto a otra OU. Origen y destino tienen que estar dentro del ámbito.
+#[tauri::command]
+pub async fn admin_move(state: State<'_, AppState>, dn: String, target: String) -> R<MovedOut> {
+    ensure_in_scope(&state, &dn)?;
+    if !adcore::decode::dn_is_under_any(&target, &cfg(&state).managed_dns()) {
+        return Err(AdError::Denied("la OU de destino está fuera de tu ámbito".into()));
+    }
+    let c = client(&state).await?;
+    let from = adcore::decode::parent_dn(&dn);
+    let r = c.move_object(&dn, &target).await;
+    let ok = format!("de {from} a {target}");
+    let new_dn = audited(&state, &c, "mover", &dn, &ok, r)?;
+    Ok(MovedOut { dn: new_dn, from })
+}
+
+/// Añade o quita un miembro de un grupo del ámbito. Devuelve si ha cambiado algo.
+#[tauri::command]
+pub async fn admin_group_member(state: State<'_, AppState>, group: String, member: String, add: bool) -> R<bool> {
+    ensure_in_scope(&state, &group)?;
+    let c = client(&state).await?;
+    let r = c.set_membership(&group, &member, add).await;
+    let ok = match &r {
+        Ok(false) => format!("{member} · {}", if add { "ya era miembro" } else { "no era miembro" }),
+        _ => member.clone(),
+    };
+    audited(&state, &c, if add { "añadir a grupo" } else { "quitar de grupo" }, &group, &ok, r)
+}
+
 // ---------------------------------------------------------------------- sesiones
 
 #[tauri::command]

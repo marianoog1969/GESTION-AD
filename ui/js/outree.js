@@ -3,9 +3,18 @@ import { call } from './api.js';
 import { h, icon, errText, spinner, toast } from './dom.js';
 import { S, changed, listState, extraOus } from './state.js';
 import { showMenu, anchorPoint } from './ctxmenu.js';
+import { dropTarget } from './dnd.js';
+import { moveObjects } from './admin.js';
+import { toggleFavorite, isFavorite } from './prefs.js';
 
 const parentOf = dn => dn.split(/(?<!\\),/).slice(1).join(',');
 const low = s => (s || '').toLowerCase();
+
+/** ¿Está el DN dentro de mi ámbito (OU administrada u OUs añadidas)? */
+export function inMyScope(dn) {
+  const d = low(dn);
+  return [S.cfg?.managedOu, ...extraOus().map(o => o.dn)].filter(Boolean).map(low).some(b => d === b || d.endsWith(',' + b));
+}
 
 const T = () => (S.ouTree ||= { list: null, loading: false, error: null, open: null, filter: '', collapsed: false });
 
@@ -85,6 +94,7 @@ export function renderOuTree({ onManage }) {
         try { S.cfg = await call('add_extra_ou', { dn: o.dn, label: o.name }); for (const k of Object.keys(S.lists)) S.lists[k].result = null; toast(`${o.name} añadida a tu ámbito`, { undo: async () => { S.cfg = await call('remove_extra_ou', { dn: o.dn }); for (const k of Object.keys(S.lists)) S.lists[k].result = null; changed(); } }); changed(); }
         catch (e) { toast(errText(e), true); }
       } },
+      { label: isFavorite(o.dn) ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: 'star', onclick: () => { const on = toggleFavorite({ dn: o.dn, name: o.name, kind: 'ou' }); toast(on ? `${o.name} añadida a favoritos` : `${o.name} quitada de favoritos`); changed(); } },
       { label: 'Copiar DN', icon: 'copy', onclick: () => navigator.clipboard.writeText(o.dn).then(() => toast('DN copiado')).catch(() => toast('No se pudo copiar', true)) }], from);
   };
 
@@ -109,9 +119,20 @@ export function renderOuTree({ onManage }) {
     key === managed ? h('span', { class: 'mine', title: 'La OU que administras' }, 'tu OU') : extra.has(key) ? h('span', { class: 'mine', title: 'En tu ámbito' }, 'ámbito') : null,
     o.writable ? null : h('span', { class: 'ro', title: 'Solo lectura' }, icon('lock', 11)));
     label.dataset.key = key;
-    out.push(h('div', { class: 'onode' + (cur === key ? ' on' : ''), style: { paddingLeft: `${depth * 12}px` } },
+    const row = h('div', { class: 'onode' + (cur === key ? ' on' : ''), style: { paddingLeft: `${depth * 12}px` } },
       ch.length ? h('button', { class: 'tw', tabindex: -1, 'aria-label': open ? 'Contraer' : 'Expandir', onclick: () => { if (open) t.open.delete(key); else t.open.add(key); drawNodes(); } }, icon(open ? 'chevd' : 'chev', 12))
-        : h('span', { class: 'tw' }), label));
+        : h('span', { class: 'tw' }), label);
+    dropTarget(row, {
+      title: `Soltar para mover a ${o.name}`,
+      accept: items => {
+        if (!inMyScope(o.dn)) return 'Esta OU está fuera de tu ámbito';
+        if (items.some(x => x.inManaged === false || !inMyScope(x.dn))) return 'Algún objeto está fuera de tu ámbito';
+        if (items.every(x => low(parentOf(x.dn)) === key)) return 'Ya están en esta OU';
+        return true;
+      },
+      onDrop: items => moveObjects(items, { dn: o.dn, name: o.name }),
+    });
+    out.push(row);
     if (open) for (const c of ch) out.push(...node(c, depth + 1, forceOpen));
     return out;
   };

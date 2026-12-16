@@ -6,6 +6,15 @@ import { pickOu } from './oupicker.js';
 import { openDetail } from './detail.js';
 import { createButton } from './create.js';
 import { rowSelection, keepFocus } from './rowsel.js';
+import { colWidth, setColWidth, resetColWidths } from './prefs.js';
+import { setFieldInline } from './admin.js';
+
+// Columnas que se pueden editar con doble clic (o F2) en la tabla: id de columna → atributo de AD.
+const EDIT = {
+  user: { correo: 'mail', departamento: 'department', cargo: 'title', empresa: 'company', oficina: 'physicalDeliveryOfficeName', telefono: 'telephoneNumber', movil: 'mobile', empleado: 'employeeID', descripcion: 'description' },
+  computer: { descripcion: 'description', ubicacion: 'location' },
+  group: { descripcion: 'description', correo: 'mail' },
+};
 
 const PAGE = 200;
 
@@ -303,22 +312,110 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
   const pages = Math.ceil(rows.length / PAGE);
   ls.page = Math.min(ls.page, pages - 1);
   const slice = rows.slice(ls.page * PAGE, (ls.page + 1) * PAGE);
-  const th = c => h('th', { scope: 'col', onclick: () => {
-    ls.sort = ls.sort?.i === c.i ? { i: c.i, dir: -ls.sort.dir } : { i: c.i, dir: 1 };
-    drawTable(kind, box, pager, countLine, selBox);
-  } }, c.label, ls.sort?.i === c.i ? h('span', { class: 'arr' }, ls.sort.dir > 0 ? '▲' : '▼') : null);
+  const redraw = () => drawTable(kind, box, pager, countLine, selBox);
+  const editMap = EDIT[ls.spec.kind] || {};
+  const wOf = c => colWidth(kind, c.id);
+  const sizeStyle = w => (w ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` } : null);
+  const th = c => {
+    const real = c.id !== '__real';
+    const el = h('th', { scope: 'col', style: sizeStyle(wOf(c)), draggable: real ? 'true' : null,
+      title: real ? 'Pulsa para ordenar · arrastra para mover la columna · arrastra el borde para cambiar el ancho (doble clic: ancho automático)' : null,
+      onclick: e => {
+        if (e.target.closest('.rz') || ls.colBusy) return;
+        ls.sort = ls.sort?.i === c.i ? { i: c.i, dir: -ls.sort.dir } : { i: c.i, dir: 1 };
+        redraw();
+      } }, c.label, ls.sort?.i === c.i ? h('span', { class: 'arr' }, ls.sort.dir > 0 ? '▲' : '▼') : null);
+    if (!real) return el;
+    // Ancho: arrastrar el borde derecho.
+    const rz = h('span', { class: 'rz', 'aria-hidden': 'true', ondblclick: e => { e.stopPropagation(); setColWidth(kind, c.id, 0); redraw(); } });
+    rz.addEventListener('mousedown', e => {
+      e.preventDefault(); e.stopPropagation();
+      const x0 = e.clientX, w0 = el.getBoundingClientRect().width;
+      rz.classList.add('on'); ls.colBusy = true;
+      const cells = [...el.closest('table').querySelectorAll(`tr > :nth-child(${el.cellIndex + 1})`)];
+      const move = ev => { const w = Math.max(60, Math.round(w0 + ev.clientX - x0)); for (const x of cells) Object.assign(x.style, sizeStyle(w)); };
+      const up = ev => {
+        document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up);
+        rz.classList.remove('on');
+        setColWidth(kind, c.id, Math.max(60, Math.round(w0 + ev.clientX - x0)));
+        setTimeout(() => { ls.colBusy = false; }, 50);
+      };
+      document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+    });
+    el.append(rz);
+    // Orden: arrastrar la cabecera sobre otra.
+    el.addEventListener('dragstart', e => { if (e.target !== el) return; ls.colDrag = c.id; el.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.label); });
+    el.addEventListener('dragend', () => { ls.colDrag = null; el.classList.remove('dragging'); });
+    const side = e => (e.clientX - el.getBoundingClientRect().left) > el.getBoundingClientRect().width / 2;
+    el.addEventListener('dragover', e => {
+      if (!ls.colDrag || ls.colDrag === c.id) return;
+      e.preventDefault();
+      const r = side(e); el.classList.toggle('dropr', r); el.classList.toggle('dropl', !r);
+    });
+    el.addEventListener('dragleave', () => el.classList.remove('dropl', 'dropr'));
+    el.addEventListener('drop', async e => {
+      el.classList.remove('dropl', 'dropr');
+      const from = ls.colDrag; ls.colDrag = null;
+      if (!from || from === c.id) return;
+      e.preventDefault();
+      const ids = ls.result.columns.map(x => x.id).filter(x => x !== from);
+      ids.splice(ids.indexOf(c.id) + (side(e) ? 1 : 0), 0, from);
+      try { S.cfg = await call('update_settings', { s: { columns: [kind, ids] } }); runQuery(kind); }
+      catch (err) { toast(errText(err), true); }
+    });
+    return el;
+  };
   const td = (c, cell, row, first) => {
+    const w = sizeStyle(wOf(c));
     let content = cell?.tone ? chip(cell.t, cell.tone) : (cell?.t || '');
-    if (first) return h('td', { title: row.dn }, h('b', { style: { fontWeight: 500 } }, content),
+    if (first) return h('td', { title: row.dn, style: w }, h('b', { style: { fontWeight: 500 } }, content),
       row.inManaged ? null : h('span', { class: 'lock', title: 'Fuera de tu OU delegada: solo lectura' }, icon('lock', 12)));
-    return h('td', { class: c.mono ? 'mono' : null, title: cell?.t || null }, content);
+    const attr = row.inManaged ? editMap[c.id] : null;
+    const el = h('td', { class: [c.mono ? 'mono' : null, attr ? 'editable' : null].filter(Boolean).join(' ') || null, style: w,
+      title: attr ? `${cell?.t || ''}${cell?.t ? '\n' : ''}Doble clic o F2 para editar` : (cell?.t || null) }, content);
+    if (attr) {
+      el.dataset.attr = attr;
+      el.addEventListener('dblclick', e => { e.stopPropagation(); clearTimeout(ls.clickTimer); editCell(el, row, c, cell); });
+    }
+    return el;
+  };
+  const editCell = (el, row, c, cell) => {
+    if (el.classList.contains('editing')) return;
+    const before = cell?.t || '';
+    const input = h('input', { value: before, 'aria-label': `${c.label} de ${row.cells[0]?.t}` });
+    el.classList.add('editing');
+    el.replaceChildren(input);
+    input.focus(); input.select();
+    let done = false;
+    const finish = async save => {
+      if (done) return; done = true;
+      const v = input.value.trim();
+      if (!save || v === before.trim()) { redraw(); return; }
+      el.classList.add('saving');
+      try { await setFieldInline({ dn: row.dn, name: row.cells[0]?.t || row.dn }, el.dataset.attr, c.label, v, before); }
+      catch (e) { toast(`${c.label}: ${errText(e)}`, true); redraw(); }
+    };
+    input.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+      else if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('click', e => e.stopPropagation());
   };
   const byDn = new Map(rows.map(r => [r.dn, r]));
   const sel = rowSelection(ls, {
     keys: () => slice.map(r => r.dn),
     rowOf: dn => { const r = byDn.get(dn); return r && { dn, name: r.cells[0]?.t || dn, kind: ls.spec.kind, inManaged: r.inManaged }; },
     open: dn => openDetail(dn),
-    redraw: () => drawTable(kind, box, pager, countLine, selBox),
+    redraw,
+    edit: (dn, tr) => {
+      const el = tr.querySelector('td.editable');
+      const row = byDn.get(dn);
+      if (!el || !row) { toast('Esta fila no tiene campos que puedas editar aquí', { ms: 2500 }); return; }
+      const c = cols.find(x => (EDIT[ls.spec.kind] || {})[x.id] === el.dataset.attr);
+      editCell(el, row, c, row.cells[c.i]);
+    },
     extraMenu: sel => [{ label: 'Exportar selección a Excel', icon: 'download', onclick: () => doExport(kind, 'xlsx', new Set(sel.map(r => r.dn))) },
       { label: 'Exportar selección a CSV', icon: 'download', onclick: () => doExport(kind, 'csv', new Set(sel.map(r => r.dn))) }],
   });
@@ -358,7 +455,9 @@ function columnsPopover(kind) {
   return h('div', { class: 'card pop' },
     h('div', { style: { fontWeight: 600, marginBottom: '4px' } }, 'Columnas visibles'),
     boxes.map(b => h('label', { class: 'check' }, b.el, b.c.label)),
-    h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn sm pri', onclick: apply }, 'Aplicar'), h('button', { class: 'btn sm ghost', onclick: reset }, 'Por defecto')));
+    h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn sm pri', onclick: apply }, 'Aplicar'), h('button', { class: 'btn sm ghost', onclick: reset }, 'Por defecto')),
+    h('button', { class: 'btn sm ghost', style: { marginTop: '4px' }, onclick: () => { resetColWidths(kind); listState(kind).showCols = false; changed(); } }, 'Anchos automáticos'),
+    h('div', { class: 'small muted', style: { marginTop: '6px' } }, 'También puedes arrastrar las cabeceras para cambiar el orden y su borde para el ancho.'));
 }
 
 async function realLastLogon(kind) {

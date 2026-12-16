@@ -7,6 +7,10 @@ import { renderDetail, openDetail, closePanel } from './detail.js';
 import { renderHome } from './home.js';
 import { renderOuTree } from './outree.js';
 import { closeMenu } from './ctxmenu.js';
+import { renderTabs, newTab, closeTab, cycleTab, resetAllTabs } from './tabs.js';
+import { renderCompare } from './compare.js';
+import { bellButton, startNotify, resetNotify } from './notify.js';
+import { prefs, setPref, applyLook } from './prefs.js';
 import { renderLaps } from './laps.js';
 import { renderBitlocker } from './bitlocker.js';
 import { renderSessions } from './sessions.js';
@@ -36,6 +40,7 @@ async function boot() {
   const st = await call('get_state');
   S.cfg = st.config; S.domain = st.domain; S.version = st.version;
   applyTheme();
+  applyLook(root);
   S.predefined = await call('predefined');
   for (const k of Object.keys(KINDS)) S.catalogs[k] = await call('catalog', { kind: k });
   if (!S.cfg.managedOu) {
@@ -51,6 +56,7 @@ async function connectQuiet() {
   try {
     S.domain = await call('connect', {});
     changed();
+    startNotify();
     const ls = listState(S.kind);
     if (!ls.result && !ls.loading) await runPreset(S.kind, firstPreset(S.kind));
   } catch (e) {
@@ -84,7 +90,7 @@ export function render() {
   // Las ventanas abiertas (diálogos, contraseñas generadas…) sobreviven al repintado.
   const keep = [...root.querySelectorAll(':scope > .overlay')];
   const panel = S.view !== 'detail' && S.detail?.panel ? h('aside', { class: 'dpanel', 'aria-label': 'Ficha', 'data-dn': S.detail.dn }, renderDetail()) : null;
-  root.replaceChildren(h('div', { class: 'shell' + (panel ? ' withpanel' : '') }, sidebar(), h('main', null, topbar(), body()), panel), ...keep);
+  root.replaceChildren(h('div', { class: 'shell withtabs' + (panel ? ' withpanel' : '') }, sidebar(), h('main', null, renderTabs(), topbar(), body()), panel), ...keep);
   const seen = {};
   for (const el of root.querySelectorAll('.side, .otree, .tbl-wrap, .dpanel')) {
     const cls = el.className.split(' ')[0];
@@ -108,7 +114,9 @@ onChange(() => render());
  * `counts`: recuentos de la prueba de conexión, si los hay.
  */
 async function ouChanged(counts) {
+  resetAllTabs();
   resetLists();
+  resetNotify();
   S.view = 'list';
   if (counts) {
     const k = pickKind(counts);
@@ -236,7 +244,7 @@ function sidebar() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { inicio: 'Inicio', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas' };
+  const titles = { inicio: 'Inicio', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -251,6 +259,7 @@ function topbar() {
       h('span', { class: 'row' }, icon('search'), 'Buscar usuarios, equipos, grupos…'), h('span', { class: 'kbd' }, 'Ctrl K')),
     conn,
     isDemo() ? chip('Modo demostración', 'warn') : null,
+    bellButton(),
     h('button', { class: 'iconbtn', title: 'Atajos de teclado (?)', 'aria-label': 'Atajos de teclado', onclick: showKeys }, icon('keyboard', 18)),
     h('button', { class: 'btn', onclick: toggleTheme }, root.classList.contains('dk') ? 'Modo claro' : 'Modo oscuro'),
   );
@@ -264,6 +273,7 @@ function body() {
   if (S.view === 'inicio') wrap.append(renderHome());
   else if (S.view === 'list') wrap.append(renderList(S.kind));
   else if (S.view === 'detail') wrap.append(renderDetail());
+  else if (S.view === 'compare') wrap.append(renderCompare());
   else if (S.view === 'saved') wrap.append(renderSaved());
   else if (S.view === 'laps') wrap.append(renderLaps());
   else if (S.view === 'bitlocker') wrap.append(renderBitlocker());
@@ -277,23 +287,44 @@ function body() {
 
 // ---------------------------------------------------------------- Ctrl+K
 let paletteOpen = false;
-function openPalette() {
-  if (paletteOpen) return;
+/**
+ * Búsqueda global. Con `pick` ({ title, kinds, resolve }) sirve para elegir un objeto (grupo, otro usuario…)
+ * en lugar de abrir su ficha. Sin texto muestra favoritos y recientes.
+ */
+function openPalette(pick = null) {
+  if (paletteOpen) { pick?.resolve(null); return; }
   paletteOpen = true;
   let hits = [], sel = 0, seq = 0;
-  const input = h('input', { 'aria-label': 'Buscar en el directorio', placeholder: 'Nombre, cuenta, correo, equipo…', autocomplete: 'off' });
-  const res = h('div', { class: 'res', role: 'listbox' }, h('div', { class: 'empty small' }, 'Escribe al menos 2 letras. Busca en todo el dominio.'));
-  const close = () => { paletteOpen = false; ov.remove(); document.removeEventListener('keydown', onKey, true); };
-  const open = hit => { close(); openDetail(hit.dn); };
+  const kinds = pick?.kinds ? new Set(pick.kinds) : null;
+  const input = h('input', { 'aria-label': pick ? pick.title : 'Buscar en el directorio', placeholder: pick ? pick.title : 'Nombre, cuenta, correo, equipo…', autocomplete: 'off' });
+  const res = h('div', { class: 'res', role: 'listbox' });
+  let resolved = false;
+  const close = () => { paletteOpen = false; ov.remove(); document.removeEventListener('keydown', onKey, true); if (pick && !resolved) pick.resolve(null); };
+  const open = hit => {
+    if (pick) { resolved = true; close(); pick.resolve(hit); return; }
+    close(); openDetail(hit.dn);
+  };
+  const quick = () => {
+    const P = prefs();
+    const ok = x => !kinds || kinds.has(x.kind);
+    const fav = P.favorites.filter(ok).map(x => ({ ...x, group: 'FAVORITOS', detail: x.dn.split(/(?<!\\),/).slice(1, 3).map(p => p.replace(/^\w+=/, '')).join(' › '), inManaged: true }));
+    const favSet = new Set(fav.map(x => x.dn.toLowerCase()));
+    const rec = P.history.filter(x => ok(x) && !favSet.has(x.dn.toLowerCase())).slice(0, 10).map(x => ({ ...x, group: 'RECIENTES', detail: fmtDate(new Date(x.at)), inManaged: true }));
+    return [...fav, ...rec];
+  };
   const draw = () => {
     res.replaceChildren();
-    if (!hits.length) { res.append(h('div', { class: 'empty small' }, input.value.trim().length < 2 ? 'Escribe al menos 2 letras.' : 'Sin coincidencias.')); return; }
+    const empty = input.value.trim().length < 2;
+    if (!hits.length) {
+      res.append(h('div', { class: 'empty small' }, empty ? (pick ? 'Escribe al menos 2 letras para buscar.' : 'Escribe al menos 2 letras. Busca en todo el dominio. Marca objetos con ☆ para tenerlos aquí.') : 'Sin coincidencias.'));
+      return;
+    }
     let last = null;
     hits.forEach((x, i) => {
-      const g = { user: 'USUARIOS', computer: 'EQUIPOS', group: 'GRUPOS', ou: 'UNIDADES ORGANIZATIVAS' }[x.kind] || 'OTROS';
+      const g = x.group || { user: 'USUARIOS', computer: 'EQUIPOS', group: 'GRUPOS', ou: 'UNIDADES ORGANIZATIVAS' }[x.kind] || 'OTROS';
       if (g !== last) { res.append(h('div', { class: 'grp' }, g)); last = g; }
       res.append(h('div', { class: 'hit' + (i === sel ? ' on' : ''), role: 'option', onclick: () => open(x), onmouseenter: () => { sel = i; draw(); } },
-        h('span', null, h('b', null, x.name), x.account ? h('span', { class: 'muted' }, ` · ${x.account}`) : null),
+        h('span', null, x.group === 'FAVORITOS' ? '★ ' : '', h('b', null, x.name), x.account ? h('span', { class: 'muted' }, ` · ${x.account}`) : null),
         h('span', { class: 'small muted row' }, x.status ? chip(x.status.t, x.status.tone) : null, x.detail, x.inManaged ? null : h('span', { class: 'lock', title: 'Fuera de tu OU: solo lectura' }, icon('lock', 12)))));
     });
     res.querySelector('.hit.on')?.scrollIntoView({ block: 'nearest' });
@@ -301,26 +332,33 @@ function openPalette() {
   const search = debounce(async () => {
     const my = ++seq;
     const q = input.value.trim();
-    if (q.length < 2) { hits = []; draw(); return; }
+    if (q.length < 2) { hits = quick(); sel = 0; draw(); return; }
     res.replaceChildren(h('div', { class: 'empty small' }, spinner(), ' Buscando…'));
-    try { const r = await call('global_search', { text: q }); if (my === seq) { hits = r; sel = 0; draw(); } }
+    try { const r = await call('global_search', { text: q }); if (my === seq) { hits = kinds ? r.filter(x => kinds.has(x.kind)) : r; sel = 0; draw(); } }
     catch (e) { if (my === seq) res.replaceChildren(h('div', { class: 'err' }, errText(e))); }
   }, 250);
   input.addEventListener('input', search);
   const onKey = e => {
-    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
     else if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, hits.length - 1); draw(); }
     else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); draw(); }
     else if (e.key === 'Enter' && hits[sel]) { e.preventDefault(); open(hits[sel]); }
   };
   document.addEventListener('keydown', onKey, true);
   const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) close(); } },
-    h('div', { class: 'card palette', role: 'dialog', 'aria-label': 'Búsqueda global' },
+    h('div', { class: 'card palette', role: 'dialog', 'aria-label': pick ? pick.title : 'Búsqueda global' },
+      pick ? h('div', { class: 'small', style: { padding: '10px 16px 0', fontWeight: 600 } }, pick.title) : null,
       h('div', { class: 'in' }, icon('search', 18), input, h('button', { class: 'btn sm', onclick: close }, 'Esc')),
       res,
-      h('div', { class: 'foot' }, h('span', null, '↑↓ moverse'), h('span', null, '↵ abrir ficha'), h('span', null, 'Esc cerrar'))));
+      h('div', { class: 'foot' }, h('span', null, '↑↓ moverse'), h('span', null, pick ? '↵ elegir' : '↵ abrir ficha'), h('span', null, 'Esc cerrar'))));
   root.append(ov);
+  hits = quick(); draw();
   input.focus();
+}
+
+/** Elegir un objeto con la búsqueda. Devuelve { dn, name, kind, … } o null. */
+export function pickWithPalette(title, kinds) {
+  return new Promise(resolve => openPalette({ title, kinds, resolve }));
 }
 // ---------------------------------------------------------------- atajos de teclado
 const SECTIONS = [
@@ -363,6 +401,11 @@ const KEYS = [
   ['Menú  o  Mayús F10', 'Acciones de la fila (como el clic derecho)'],
   ['Esc', 'Quitar la selección, cerrar menús o el panel'],
   ['Ctrl Z', 'Deshacer el último cambio mientras su aviso está visible'],
+  ['F2  o  doble clic', 'Editar la celda (teléfono, cargo, descripción…)'],
+  ['Ctrl T  ·  Ctrl W', 'Nueva pestaña con la vista actual · cerrar pestaña'],
+  ['Ctrl Tab', 'Pasar a la pestaña siguiente (Mayús: anterior)'],
+  ['Clic central', 'Abrir la fila en una pestaña nueva'],
+  ['Arrastrar filas', 'Sobre una OU del árbol: mover · sobre la ficha de un grupo: añadir'],
   ['?', 'Mostrar esta ayuda'],
 ];
 
@@ -388,6 +431,9 @@ document.addEventListener('keydown', e => {
   const mod = e.ctrlKey || e.metaKey;
   const overlay = root.querySelector(':scope > .overlay') || document.querySelector('.ctx');
   if (mod && k.toLowerCase() === 'k') { e.preventDefault(); if (!overlay) openPalette(); return; }
+  if (mod && k === 'Tab') { e.preventDefault(); if (!overlay) cycleTab(e.shiftKey ? -1 : 1); return; }
+  if (mod && !e.shiftKey && k.toLowerCase() === 't') { e.preventDefault(); if (!overlay) newTab({ clone: true }); return; }
+  if (mod && k.toLowerCase() === 'w') { e.preventDefault(); if (!overlay) closeTab(); return; }
   // F5 / Ctrl+R recargarían la ventana entera: aquí repiten la consulta.
   if (k === 'F5' || (mod && k.toLowerCase() === 'r')) { e.preventDefault(); if (!overlay) refreshView(); return; }
   if (overlay) return;
@@ -471,6 +517,29 @@ function renderAudit() {
 }
 
 // ---------------------------------------------------------------- Ajustes
+/** Apariencia y avisos: se aplican al momento y se guardan en este equipo. */
+function appearanceCard(line) {
+  const P = prefs();
+  const dens = h('select', { class: 'select', 'aria-label': 'Densidad', onchange: e => { setPref('density', e.target.value); applyLook(root); render(); } },
+    h('option', { value: 'normal' }, 'Normal'), h('option', { value: 'compacta' }, 'Compacta (más filas en pantalla)'));
+  dens.value = P.density;
+  const size = h('select', { class: 'select', 'aria-label': 'Tamaño de letra', onchange: e => { setPref('fontSize', +e.target.value); applyLook(root); render(); } },
+    [12, 13, 14, 15, 16, 17].map(n => h('option', { value: n }, `${n} px${n === 14 ? ' (normal)' : ''}`)));
+  size.value = String(P.fontSize);
+  const on = h('input', { type: 'checkbox', checked: P.notify, onchange: e => { setPref('notify', e.target.checked); startNotify(); render(); } });
+  const mins = h('select', { class: 'select', 'aria-label': 'Cada cuántos minutos', disabled: !P.notify, onchange: e => { setPref('notifyMinutes', +e.target.value); startNotify(); } },
+    [2, 5, 10, 15, 30].map(n => h('option', { value: n }, `cada ${n} min`)));
+  mins.value = String(P.notifyMinutes);
+  return h('div', { class: 'card' }, h('h3', null, 'Apariencia y avisos'),
+    line('Densidad', dens, 'Compacta reduce el espacio entre filas y controles.'),
+    line('Tamaño de letra', size),
+    line('Avisar de cuentas bloqueadas nuevas', h('div', { class: 'row' }, h('label', { class: 'check' }, on, 'Activado'), mins), 'Aparecen en la campana de la barra superior.'),
+    line('Favoritos e historial', h('div', { class: 'row' },
+      h('span', { class: 'small muted' }, `${P.favorites.length} favoritos · ${P.history.length} recientes`),
+      h('button', { class: 'btn sm', onclick: () => { setPref('history', []); toast('Historial borrado'); render(); } }, 'Borrar historial')),
+    'Se ven al abrir Ctrl+K sin escribir y en Inicio.'));
+}
+
 function renderSettings() {
   const c = S.cfg;
   const f = {
@@ -512,6 +581,7 @@ function renderSettings() {
           } }, icon('trash', 14)))),
         h('div', null, h('button', { class: 'btn sm', onclick: () => addScopeOu(null) }, 'Añadir OU…'))),
         'Úsalo si tus usuarios y tus equipos están en OUs distintas: «Mi ámbito» buscará en todas.')),
+    appearanceCard(line),
     h('div', { class: 'card' }, h('h3', null, 'Conexión'),
       line('Controlador de dominio', f.server, 'Déjalo vacío para usar el que asigna Windows.'),
       line('Usar LDAPS (636)', h('label', { class: 'check' }, f.ldaps, 'Cifrado TLS en lugar de LDAP sellado con Kerberos'), 'Actívalo si el DC rechaza LDAP sin TLS.'),
