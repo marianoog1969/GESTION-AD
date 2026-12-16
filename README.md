@@ -88,6 +88,7 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   - **Comparar dos objetos**: selecciona dos filas y «Comparar los dos», o «Comparar con…». Muestra campos distintos
     y grupos de cada uno, con botón para igualar los grupos que faltan.
   - **Campana de avisos**: cada pocos minutos (configurable) busca cuentas bloqueadas nuevas en tu ámbito y avisa.
+- **0.6.0**: filtros por columna, chips de estado que filtran, resumen en la ficha, vistas guardadas, listas vacías que explican el motivo, confirmación con lista, asistente de alta con plantillas, progreso y cancelar.
 - **0.5.1**: consultas rápidas agrupadas por temas en menús desplegables.
 - **0.5.0**: pantalla de arranque con el estado de la conexión; «Añadir a un grupo…» y «Quitar» en la ficha
   (pestaña *Miembro de* y recuadro *Administración*), «Quitar de un grupo…» en el clic derecho; **manual de uso**

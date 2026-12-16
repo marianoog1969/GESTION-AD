@@ -1,12 +1,12 @@
 // Listados: consultas rápidas, constructor de filtros, tabla y exportación.
-import { call } from './api.js';
-import { h, icon, chip, toast, errText, spinner, fmtDate, askText } from './dom.js';
+import { call, listen } from './api.js';
+import { h, icon, chip, toast, errText, spinner, fmtDate, askText, progressDialog } from './dom.js';
 import { S, KINDS, listState, visibleColumns, changed, extraOus, scopeName } from './state.js';
 import { pickOu } from './oupicker.js';
 import { openDetail } from './detail.js';
 import { createButton } from './create.js';
 import { rowSelection, keepFocus } from './rowsel.js';
-import { colWidth, setColWidth, resetColWidths } from './prefs.js';
+import { colWidth, setColWidth, resetColWidths, saveView, views } from './prefs.js';
 import { setFieldInline } from './admin.js';
 import { showMenu } from './ctxmenu.js';
 
@@ -56,13 +56,45 @@ export function runPreset(kind, preset) {
     ls.spec = { ...ls.spec, conditions: [], rawFilter: '', post: null };
     ls.presetId = null;
   }
-  ls.savedName = null;
+  ls.savedName = null; ls.view = null;
   return runQuery(kind);
+}
+
+/** Guarda columnas, orden, filtros, consulta y ámbito con un nombre. Aparece en la barra lateral. */
+export async function saveCurrentView(kind) {
+  const ls = listState(kind);
+  const name = await askText('Guardar vista', 'Nombre de la vista (sale en la barra lateral)', ls.view?.name || '', 'Bajas pendientes');
+  if (!name?.trim()) return;
+  const colIds = ls.result ? ls.result.columns.map(c => c.id) : columnsFor(kind);
+  const sort = ls.sort && ls.result ? { col: ls.result.columns[ls.sort.i]?.id, dir: ls.sort.dir } : null;
+  const v = { id: views().find(x => x.name.toLowerCase() === name.trim().toLowerCase())?.id, name: name.trim(), kind,
+    spec: JSON.parse(JSON.stringify(ls.spec)), presetId: ls.presetId, columns: colIds, sort, colf: { ...(ls.colf || {}) }, quick: ls.quick || '' };
+  saveView(v);
+  ls.view = views().find(x => x.name === v.name);
+  toast(`Vista «${v.name}» guardada. La tienes en la barra lateral.`);
+  changed();
+}
+
+/** Abre una vista guardada: misma consulta, ámbito, columnas, orden y filtros. */
+export async function openView(v) {
+  const ls = listState(v.kind);
+  S.kind = v.kind; S.view = 'list';
+  if (S.detail?.panel) S.detail = null;
+  ls.spec = JSON.parse(JSON.stringify(v.spec));
+  ls.presetId = v.presetId || null; ls.savedName = null; ls.view = v;
+  ls.colf = { ...(v.colf || {}) }; ls.showColf = Object.values(ls.colf).some(x => (x || '').trim());
+  ls.quick = v.quick || '';
+  await runQuery(v.kind);
+  if (v.sort?.col && ls.result) {
+    const i = ls.result.columns.findIndex(c => c.id === v.sort.col);
+    if (i >= 0) { ls.sort = { i, dir: v.sort.dir }; changed(); }
+  }
 }
 
 /** Columnas pedidas: las elegidas por el usuario, salvo que la consulta rápida traiga las suyas. */
 function columnsFor(kind) {
   const ls = listState(kind);
+  if (ls.view?.columns?.length) return ls.view.columns;
   const preset = S.predefined.find(p => p.id === ls.presetId);
   if (preset && preset.spec.columns.length && !(S.cfg.columns?.[kind]?.length)) return preset.spec.columns;
   return visibleColumns(kind);
@@ -217,7 +249,8 @@ function filterCard(kind) {
       h('span', { class: 'small muted' }, 'Ámbito'), scopeSel,
       spec.scope.type === 'custom' ? h('label', { class: 'check small', title: 'Si no se marca, solo los objetos que están directamente en esa OU (como en la consola clásica)' },
         h('input', { type: 'checkbox', checked: spec.scope.subtree !== false, onchange: e => { spec.scope = { ...spec.scope, subtree: e.target.checked }; runQuery(kind); } }), 'Incluir subOU') : null,
-      h('button', { class: 'btn sm', onclick: () => saveQuery(kind) }, icon('save', 14), 'Guardar consulta')),
+      h('button', { class: 'btn sm', onclick: () => saveQuery(kind) }, icon('save', 14), 'Guardar consulta'),
+      h('button', { class: 'btn sm', title: 'Guarda también las columnas, el orden y los filtros de la tabla, y la pone en la barra lateral', onclick: () => saveCurrentView(kind) }, icon('star', 14), ls.view ? `Vista: ${ls.view.name}` : 'Guardar vista')),
     ls.editing ? conditionEditor(kind) : null);
   return card;
 }
@@ -295,6 +328,18 @@ function viewRows(ls) {
   }
   const q = ls.quick.trim().toLowerCase();
   if (q) rows = rows.filter(row => row.cells.some(c => c.t.toLowerCase().includes(q)));
+  // Filtros por columna: «texto» contiene; «=texto» empieza por (lo usan los chips de estado).
+  for (const [id, raw] of Object.entries(ls.colf || {})) {
+    const c = cols.find(x => x.id === id);
+    const v = (raw || '').trim().toLowerCase();
+    if (!c || !v) continue;
+    const exact = v.startsWith('=');
+    const want = exact ? v.slice(1).trim() : v;
+    rows = rows.filter(row => {
+      const t = (row.cells[c.i]?.t || '').toLowerCase();
+      return exact ? t === want || t.startsWith(want + ' ') : t.includes(want);
+    });
+  }
   if (ls.sort) {
     const { i, dir } = ls.sort;
     rows.sort((a, b) => {
@@ -305,6 +350,8 @@ function viewRows(ls) {
   }
   return { cols, rows };
 }
+
+function activeColf(ls) { return Object.entries(ls.colf || {}).filter(([, v]) => (v || '').trim()); }
 
 function resultsBlock(kind) {
   const ls = listState(kind);
@@ -323,6 +370,11 @@ function resultsBlock(kind) {
   const quick = h('input', { class: 'input quickf', placeholder: 'Filtrar en los resultados…', value: ls.quick, 'aria-label': 'Filtrar en los resultados', style: { width: '220px' } });
   quick.addEventListener('input', () => { ls.quick = quick.value; ls.page = 0; draw(); });
 
+  const nColf = activeColf(ls).length;
+  const colfBtn = h('button', { class: 'btn' + (ls.showColf ? ' on' : ''), 'aria-pressed': String(!!ls.showColf), title: 'Mostrar u ocultar una fila para filtrar bajo cada cabecera',
+    onclick: () => { ls.showColf = !ls.showColf; if (!ls.showColf) ls.colf = {}; draw(); colfBtn.classList.toggle('on', !!ls.showColf); colfBtn.setAttribute('aria-pressed', String(!!ls.showColf)); } },
+    icon('query', 15), nColf ? `Por columna (${nColf})` : 'Por columna');
+
   const realBtn = ['user', 'computer'].includes(kind)
     ? h('button', { class: 'btn', disabled: ls.realLoading, title: 'lastLogon no se replica: se pregunta a cada controlador de dominio', onclick: () => realLastLogon(kind) },
       ls.realLoading ? spinner() : icon('clock', 15), ls.realLL ? 'Último inicio real ✓' : 'Último inicio real')
@@ -335,7 +387,7 @@ function resultsBlock(kind) {
   const exp = fmt => h('button', { class: 'btn', onclick: () => doExport(kind, fmt) }, icon('download', 15), { csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' }[fmt]);
 
   add(wrap,
-    h('div', { class: 'row', style: { gap: '10px' } }, countLine, quick, realBtn, colsBtn,
+    h('div', { class: 'row', style: { gap: '10px' } }, countLine, quick, colfBtn, realBtn, colsBtn,
       h('span', { style: { width: '1px', height: '24px', background: 'var(--line)' } }), exp('csv'), exp('xlsx'), exp('pdf')),
     r.truncated ? h('div', { class: 'note' }, `Se han traído los primeros ${r.rows.length} resultados (límite de Ajustes). Afina el filtro para ver el resto.`) : null,
     selBox, tableBox, pager);
@@ -356,19 +408,25 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
   const { cols, rows } = viewRows(ls);
   countLine.textContent = `${rows.length}${rows.length !== r.rows.length ? ` de ${r.rows.length}` : ''} resultado${rows.length === 1 ? '' : 's'} · ${(r.elapsedMs / 1000).toFixed(1).replace('.', ',')} s · ${scopeLabel(ls.spec)}`;
   if (!rows.length) {
-    const kind = ls.spec.kind;
-    const plain = !ls.spec.conditions.length && !ls.spec.rawFilter && !ls.spec.post;
-    if (ls.spec.scope.type === 'managed' && plain && ['user', 'computer', 'group'].includes(kind)) {
-      // Ámbito vacío: lo normal es que estos objetos vivan en otra OU (p. ej. equipos aparte de usuarios).
-      box.replaceChildren(h('div', { class: 'empty', style: { display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center' } },
-        h('div', null, `No hay ${KINDS[kind].label.toLowerCase()} en ${scopeName()}.`),
-        h('div', { class: 'small muted' }, `Si tus ${KINDS[kind].label.toLowerCase()} están en otra OU (o en el contenedor Computers), añádela a tu ámbito.`),
-        h('div', { class: 'row' },
-          h('button', { class: 'btn pri', onclick: () => addScopeOu(kind) }, icon('ou', 14), 'Añadir OU a mi ámbito…'),
-          h('button', { class: 'btn', onclick: () => { ls.spec.scope = { type: 'domain' }; runQuery(kind); } }, 'Buscar en todo el dominio'))));
-    } else box.replaceChildren(h('div', { class: 'empty' }, 'Ningún objeto cumple el filtro.'));
-    box.append(h('details', { class: 'small muted', style: { padding: '0 16px 14px' } }, h('summary', { style: { cursor: 'pointer' } }, 'Detalles de la búsqueda'),
-      h('div', { class: 'mono', style: { marginTop: '6px', wordBreak: 'break-all' } }, `Base: ${r.base}`), h('div', { class: 'mono', style: { wordBreak: 'break-all' } }, `Filtro: ${r.filter}`)));
+    box.replaceChildren(emptyState(kind, ls, r, () => drawTable(kind, box, pager, countLine, selBox)));
+    if (ls.showColf) {
+      // Con la fila de filtros visible se deja a mano para poder corregir el texto.
+      const { cols: cc } = viewRows(ls);
+      box.prepend(h('div', { class: 'tbl-wrap', style: { minHeight: 0 } }, h('table', { class: 't' }, h('thead', null, h('tr', null, cc.map(c => h('th', null, c.label))), (() => {
+        const tr = h('tr', { class: 'colf' }, cc.map(c => {
+          const input = h('input', { value: ls.colf?.[c.id] || '', placeholder: 'Filtrar…', 'aria-label': `Filtrar por ${c.label}`, 'data-colf': c.id });
+          input.addEventListener('input', () => { ls.colf = { ...(ls.colf || {}), [c.id]: input.value }; ls.colfFocus = [c.id, input.selectionStart]; drawTable(kind, box, pager, countLine, selBox); });
+          input.addEventListener('keydown', e => e.stopPropagation());
+          return h('th', null, input);
+        }));
+        return tr;
+      })()))));
+      if (ls.colfFocus) {
+        const [id, pos] = ls.colfFocus; ls.colfFocus = null;
+        const inp = box.querySelector(`input[data-colf="${CSS.escape(id)}"]`);
+        if (inp) { inp.focus({ preventScroll: true }); inp.setSelectionRange(pos, pos); }
+      }
+    }
     pager.replaceChildren(); selBox.replaceChildren(); return;
   }
   const pages = Math.ceil(rows.length / PAGE);
@@ -430,6 +488,18 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
   const td = (c, cell, row, first) => {
     const w = sizeStyle(wOf(c));
     let content = cell?.tone ? chip(cell.t, cell.tone) : (cell?.t || '');
+    if (cell?.tone && !first) {
+      // Chip de estado: al pulsarlo se filtra la lista por ese valor.
+      const base = cell.t.split(' · ')[0];
+      content.classList.add('chipf');
+      content.title = `Mostrar solo «${base}»`;
+      content.addEventListener('click', e => {
+        e.stopPropagation();
+        ls.colf = { ...(ls.colf || {}), [c.id]: `=${base}` }; ls.page = 0; ls.showColf = true;
+        redraw();
+        toast(`Filtrado por ${c.label}: ${base}`, { ms: 4000, action: { label: 'Quitar', onclick: () => { delete ls.colf[c.id]; redraw(); } } });
+      });
+    }
     if (first) return h('td', { title: row.dn, style: w }, h('b', { style: { fontWeight: 500 } }, content),
       row.inManaged ? null : h('span', { class: 'lock', title: 'Fuera de tu OU delegada: solo lectura' }, icon('lock', 12)));
     const attr = row.inManaged ? editMap[c.id] : null;
@@ -465,6 +535,17 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
     input.addEventListener('blur', () => finish(true));
     input.addEventListener('click', e => e.stopPropagation());
   };
+  const colfRow = () => h('tr', { class: 'colf' }, h('th', { class: 'ck' }), cols.map(c => {
+    const input = h('input', { value: ls.colf?.[c.id] || '', placeholder: 'Filtrar…', 'aria-label': `Filtrar por ${c.label}`, 'data-colf': c.id });
+    input.addEventListener('input', () => {
+      ls.colf = { ...(ls.colf || {}), [c.id]: input.value }; ls.page = 0;
+      ls.colfFocus = [c.id, input.selectionStart];
+      redraw();
+    });
+    input.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { input.value = ''; input.dispatchEvent(new Event('input')); } });
+    input.addEventListener('click', e => e.stopPropagation());
+    return h('th', { style: sizeStyle(wOf(c)) }, input);
+  }));
   const byDn = new Map(rows.map(r => [r.dn, r]));
   const sel = rowSelection(ls, {
     keys: () => slice.map(r => r.dn),
@@ -484,10 +565,15 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
   // La selección solo conserva filas que siguen en los resultados.
   for (const dn of [...ls.multi]) if (!byDn.has(dn)) ls.multi.delete(dn);
   const table = h('table', { class: 't' },
-    h('thead', null, h('tr', null, sel.headCell(), cols.map(th))),
+    h('thead', null, h('tr', null, sel.headCell(), cols.map(th)), ls.showColf ? colfRow() : null),
     h('tbody', null, slice.map(row => h('tr', sel.attrs(row.dn),
       sel.checkCell(row.dn), cols.map((c, j) => td(c, row.cells[c.i], row, j === 0))))));
   box.replaceChildren(h('div', { class: 'tbl-wrap' }, table));
+  if (ls.colfFocus) {
+    const [id, pos] = ls.colfFocus; ls.colfFocus = null;
+    const inp = box.querySelector(`input[data-colf="${CSS.escape(id)}"]`);
+    if (inp) { inp.focus({ preventScroll: true }); inp.setSelectionRange(pos, pos); }
+  }
   selBox.replaceChildren(sel.bar() || '');
   pager.replaceChildren(
     h('span', null, 'Clic: vista rápida · Ctrl/Mayús+clic: seleccionar varias · clic derecho: acciones. El candado marca objetos de solo lectura.'),
@@ -498,6 +584,49 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
       : h('span', null, `Mostrando ${rows.length}`));
 }
 
+/** Lista vacía: explica por qué (ámbito, condiciones, filtros de la tabla) y ofrece cómo cambiarlo. */
+function emptyState(kind, ls, r, redraw) {
+  const label = KINDS[kind].label.toLowerCase();
+  const spec = ls.spec;
+  const why = [], fixes = [];
+  const colf = activeColf(ls);
+  const hidden = r.rows.length;
+  if (hidden) {
+    why.push(`El directorio ha devuelto ${hidden} resultado${hidden === 1 ? '' : 's'}, pero los filtros de la tabla los ocultan todos.`);
+    if (ls.quick.trim()) { why.push(`· Texto en «Filtrar en los resultados»: «${ls.quick.trim()}».`); fixes.push(h('button', { class: 'btn', onclick: () => { ls.quick = ''; changed(); } }, 'Borrar el texto de filtrar')); }
+    if (colf.length) {
+      const names = colf.map(([id, v]) => `${r.columns.find(c => c.id === id)?.label || id}: ${v.replace(/^=/, '')}`);
+      why.push(`· Filtros por columna: ${names.join(', ')}.`);
+      fixes.push(h('button', { class: 'btn pri', onclick: () => { ls.colf = {}; redraw(); } }, 'Quitar los filtros por columna'));
+    }
+  } else {
+    const plain = !spec.conditions.length && !spec.rawFilter && !spec.post;
+    const where = spec.scope.type === 'domain' ? 'todo el dominio' : spec.scope.type === 'custom' ? (spec.scope.dn.split(/(?<!\\),/)[0].replace(/^\w+=/, '') + (spec.scope.subtree === false ? ' (sin subOU)' : '')) : `tu ámbito (${scopeName()})`;
+    const preset = S.predefined.find(p => p.id === ls.presetId);
+    if (plain) why.push(`No hay ${label} en ${where}.`);
+    else {
+      why.push(`Ningún objeto de ${where} cumple ${preset && !preset.id.endsWith('_todos') ? `la consulta «${presetLabel(preset)}»` : 'el filtro'}.`);
+      const conds = spec.conditions.map(c => condText(kind, c).flat().map(x => (typeof x === 'string' ? x : x?.textContent || '')).join('').replace(/\s+/g, ' ').trim());
+      if (conds.length) why.push(`· Condiciones (${spec.matchAll ? 'todas' : 'alguna'}): ${conds.join('; ')}.`);
+      if (spec.rawFilter) why.push(`· Filtro LDAP: ${spec.rawFilter}`);
+      fixes.push(h('button', { class: 'btn pri', onclick: () => runPreset(kind, null) }, 'Quitar condiciones'));
+    }
+    if (spec.scope.type === 'managed' && plain && ['user', 'computer', 'group'].includes(kind))
+      why.push(`Si tus ${label} están en otra OU (o en el contenedor Computers), añádela a tu ámbito.`);
+    if (spec.scope.type !== 'domain') {
+      if (spec.scope.type === 'managed') fixes.push(h('button', { class: plain ? 'btn pri' : 'btn', onclick: () => addScopeOu(kind) }, icon('ou', 14), 'Añadir OU a mi ámbito…'));
+      if (spec.scope.type === 'custom' && spec.scope.subtree === false) fixes.push(h('button', { class: 'btn', onclick: () => { spec.scope = { ...spec.scope, subtree: true }; runQuery(kind); } }, 'Incluir subOU'));
+      fixes.push(h('button', { class: 'btn', onclick: () => { spec.scope = { type: 'domain' }; runQuery(kind); } }, 'Buscar en todo el dominio'));
+    }
+  }
+  return h('div', { class: 'empty emptyx' },
+    h('div', { style: { fontWeight: 600, color: 'var(--text)' } }, hidden ? 'No se ve ningún resultado' : `Ningún resultado`),
+    why.map(t => h('div', { class: 'small' }, t)),
+    fixes.length ? h('div', { class: 'row', style: { justifyContent: 'center', flexWrap: 'wrap' } }, fixes) : null,
+    h('details', { class: 'small muted', style: { marginTop: '6px', textAlign: 'left', alignSelf: 'stretch' } }, h('summary', { style: { cursor: 'pointer' } }, 'Detalles de la búsqueda'),
+      h('div', { class: 'mono', style: { marginTop: '6px', wordBreak: 'break-all' } }, `Base: ${r.base}`), h('div', { class: 'mono', style: { wordBreak: 'break-all' } }, `Filtro: ${r.filter}`)));
+}
+
 function columnsPopover(kind) {
   const cat = S.catalogs[kind];
   const current = new Set(columnsFor(kind));
@@ -506,7 +635,7 @@ function columnsPopover(kind) {
     const cols = boxes.filter(b => b.el.checked).map(b => b.c.id);
     if (!cols.length) return toast('Deja al menos una columna', true);
     S.cfg = await call('update_settings', { s: { columns: [kind, cols] } });
-    listState(kind).showCols = false;
+    listState(kind).showCols = false; listState(kind).view = null;
     runQuery(kind);
   };
   const reset = async () => {
@@ -525,10 +654,13 @@ function columnsPopover(kind) {
 async function realLastLogon(kind) {
   const ls = listState(kind);
   ls.realLoading = true; changed();
+  const prog = progressDialog('Último inicio real', { unit: 'controladores de dominio', onCancel: () => call('cancel_running').catch(() => {}) });
+  const stop = await listen('rll-progress', ([done, total]) => prog.step(done, total, `${done} de ${total} controladores de dominio han respondido`));
   try {
     ls.realLL = await call('real_last_logon_bulk', { spec: ls.lastSpec });
     toast('Último inicio real calculado consultando todos los controladores');
-  } catch (e) { toast(errText(e), true); }
+  } catch (e) { toast(prog.cancelled ? 'Último inicio real: cancelado' : errText(e), !prog.cancelled); }
+  stop?.(); prog.close();
   ls.realLoading = false; changed();
 }
 

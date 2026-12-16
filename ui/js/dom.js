@@ -244,3 +244,60 @@ export function secretBox(value, { onReveal, label = 'Contraseña', big = false,
   cp.addEventListener('click', async e => { e.stopPropagation(); const v = await get(); if (v != null) copySecret(v, label); });
   return h('span', { class: 'row', style: { gap: '2px', flexWrap: 'nowrap' } }, txt, eye, cp);
 }
+
+/**
+ * Confirmación con resumen: «Vas a deshabilitar 12 usuarios» y la lista de afectados.
+ * `items`: nombres (o { name, detail }). Devuelve true si se acepta.
+ */
+export function confirmList({ title, text = null, items, okLabel, danger = false, note = null }) {
+  return new Promise(resolve => {
+    const done = v => { ov.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
+    const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } };
+    const max = 300;
+    const rows = items.slice(0, max).map(x => typeof x === 'string' ? { name: x } : x);
+    const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) done(false); } },
+      h('div', { class: 'card modal', role: 'alertdialog', 'aria-label': title, style: { width: '560px' } },
+        h('h2', { style: { fontSize: '17px' } }, title),
+        text ? h('div', null, text) : null,
+        h('div', { class: 'clist', role: 'list' }, rows.map((x, i) => h('div', { role: 'listitem' }, h('span', { class: 'muted small' }, `${i + 1}.`), h('span', { class: 'grow' }, x.name), x.detail ? h('span', { class: 'small muted' }, x.detail) : null)),
+          items.length > max ? h('div', { class: 'small muted' }, `… y ${items.length - max} más`) : null),
+        note ? h('div', { class: 'small muted' }, note) : null,
+        h('div', { class: 'row', style: { justifyContent: 'flex-end' } },
+          h('button', { class: 'btn ghost', onclick: () => done(false) }, 'Cancelar'),
+          h('button', { class: 'btn pri' + (danger ? ' danger' : ''), onclick: () => done(true) }, okLabel))));
+    document.addEventListener('keydown', onKey, true);
+    document.getElementById('app').append(ov);
+    ov.querySelector('.btn.pri').focus();
+  });
+}
+
+/**
+ * Ventana de progreso con «Cancelar». Se muestra al cabo de 400 ms (las operaciones cortas no parpadean).
+ * Devuelve { step(hechos, total, texto), cancelled, close() }. `onCancel` se llama al pulsar Cancelar.
+ */
+export function progressDialog(title, { total = 0, unit = '', onCancel = null } = {}) {
+  const fill = h('span', { style: { width: '0%' } });
+  const label = h('div', { class: 'small' }, 'Empezando…');
+  const cancelBtn = h('button', { class: 'btn' }, 'Cancelar');
+  const st = { cancelled: false, done: 0, total };
+  const ov = h('div', { class: 'overlay' },
+    h('div', { class: 'card modal', role: 'dialog', 'aria-label': title, style: { width: '460px' } },
+      h('h2', { style: { fontSize: '16px', display: 'flex', alignItems: 'center', gap: '8px' } }, spinner(), title),
+      h('div', { class: 'bar' }, fill), label,
+      h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, cancelBtn)));
+  cancelBtn.addEventListener('click', () => {
+    if (st.cancelled) return;
+    st.cancelled = true; cancelBtn.disabled = true; label.textContent = 'Cancelando: se termina lo que está en curso y no se empieza nada más…';
+    onCancel?.();
+  });
+  const timer = setTimeout(() => { document.getElementById('app')?.append(ov); cancelBtn.focus(); }, 400);
+  return {
+    get cancelled() { return st.cancelled; },
+    step(done, t = st.total, text = null) {
+      st.done = done; st.total = t;
+      fill.style.width = `${t ? Math.round(done * 100 / t) : 0}%`;
+      if (!st.cancelled) label.textContent = text || (t ? `${done} de ${t}${unit ? ' ' + unit : ''}` : 'Empezando…');
+    },
+    close() { clearTimeout(timer); ov.remove(); },
+  };
+}

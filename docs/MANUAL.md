@@ -48,15 +48,24 @@ inactivos y equipos sin LAPS. Pulsa un indicador para ver la lista.
 - **Consultas rápidas**: arriba están **Todos** y un botón por tema (en usuarios: *Estado de la cuenta*,
   *Contraseña*, *Actividad*, *Datos* y *Grupos y privilegios*). Pulsa un tema y elige la consulta en el menú.
   El botón del tema activo se pone azul y muestra el nombre de la consulta.
+- **Filtros por columna**: el botón **Por columna** añade una fila de cuadros bajo las cabeceras. Escribe en
+  el de cualquier columna para quedarte con las filas que lo contienen.
+- **Chips de estado**: pulsa un chip de la tabla (*Bloqueada*, *Deshabilitada*, *No caduca*…) para ver solo las
+  filas con ese estado. El aviso trae **Quitar** para deshacerlo.
 - **Filtro**: con **+ Añadir condición** eliges el campo, el operador y el valor. En «Avanzado» puedes escribir
   además un filtro LDAP.
 - **Ámbito**: *Mi ámbito*, *Todo el dominio* (solo lectura fuera de tu OU) u *Otra OU*. Con «Otra OU» puedes
   marcar **Incluir subOU**.
 - **Guardar consulta**: guarda el filtro con un nombre. Después la encuentras en **Mis consultas**.
+- **Guardar vista**: guarda todo lo que ves (consulta, ámbito, columnas, orden y filtros por columna) con un
+  nombre, por ejemplo «Bajas pendientes». Aparece en la barra lateral, en **Vistas guardadas**, y se abre con un
+  clic. La ✕ junto al nombre la borra (con **Deshacer**).
+- **Lista vacía**: si no sale nada, la consola explica el motivo (el ámbito, la consulta o los filtros de la
+  tabla) y ofrece botones para quitar los filtros, buscar en todo el dominio o añadir una OU a tu ámbito.
 - **Columnas**: elige qué columnas ver. Arrastra el **borde** de una cabecera para cambiar el ancho (doble
   clic: ancho automático) y la **cabecera** entera para cambiar el orden. Pulsa la cabecera para ordenar.
 - **Último inicio real**: pregunta a todos los controladores, porque el dato replicado puede llevar hasta
-  14 días de retraso.
+  14 días de retraso. Una ventana muestra cuántos controladores han respondido y permite **Cancelar**.
 - **Exportar**: CSV, Excel o PDF de lo que ves, filtro incluido.
 
 ### Seleccionar varias filas
@@ -64,6 +73,9 @@ inactivos y equipos sin LAPS. Pulsa un indicador para ver la lista.
 - **Ctrl+clic** añade o quita una fila. **Mayús+clic** selecciona un rango. Las casillas de la izquierda
   hacen lo mismo y la de la cabecera marca todas.
 - Con teclado: **Espacio** marca la fila, **Mayús+↑/↓** amplía la selección y **Ctrl+A** marca todas.
+- Antes de actuar sobre varios objetos (deshabilitar, mover, añadir o quitar de un grupo…) verás **cuántos son y
+  la lista con sus nombres**. Mientras se aplica, una barra muestra el progreso y **Cancelar** detiene lo que
+  falta. Lo ya hecho se puede deshacer desde el aviso.
 - Con varias filas marcadas aparece una barra azul. **Acciones** (o el clic derecho) permite desbloquear,
   habilitar, deshabilitar, mover a otra OU, añadir o quitar de un grupo, comparar dos, copiar y exportar la
   selección.
@@ -92,8 +104,12 @@ Las opciones que tus permisos no permiten salen en gris. Pasa el ratón por enci
 Pestañas: **Resumen**, **Miembro de**, **Miembros** (grupos), **LAPS**, **BitLocker**, **Sesiones** (equipos),
 **Equipos con sesión** (usuarios), **Último inicio real** y **Atributos** (todos, con buscador).
 
-El recuadro **Administración** del resumen reúne los botones de desbloquear, restablecer contraseña,
-habilitar o deshabilitar, **Añadir a un grupo…** y editar campos. La estrella ☆ junto al nombre lo añade a
+Arriba, bajo el nombre, está el **resumen**: estado, último inicio de sesión, contraseña (cuándo caduca o si no
+caduca), caducidad de la cuenta y número de grupos (en equipos: sistema y contraseña de equipo; en grupos:
+tipo, miembros y responsable). Debajo, las acciones más usadas como botones grandes: **Desbloquear** (solo si
+está bloqueada), **Restablecer contraseña**, **Habilitar / Deshabilitar**, **Añadir a un grupo…** y, en
+equipos, **Ver LAPS** y **BitLocker**. El recuadro **Administración** del resumen tiene **Editar campos** y
+**Mover a otra OU…**. La estrella ☆ junto al nombre lo añade a
 favoritos.
 
 ## Cómo añadir un usuario a un grupo
@@ -114,6 +130,20 @@ caso contrario.
 
 Hace falta permiso para modificar el grupo. Normalmente son los grupos de tu ámbito. Cada cambio queda en el
 **Registro** y se puede deshacer desde el aviso.
+
+## Dar de alta un usuario
+
+**Usuarios › Nuevo usuario** abre un asistente en cinco pasos:
+
+1. **Plantilla**: elige una (por ejemplo, una por departamento) o «Sin plantilla». La plantilla rellena la OU,
+   el departamento, el cargo, la descripción, la empresa, la oficina, el teléfono y los grupos.
+2. **Persona**: nombre, apellidos y correo. La cuenta se propone sola (inicial y primer apellido).
+3. **Organización**: OU donde se crea y datos del puesto.
+4. **Grupos**: los grupos a los que se añade nada más crearla.
+5. **Contraseña y resumen**: generar o escribir la contraseña, si debe cambiarla y si queda habilitada. Revisa
+   el resumen y pulsa **Crear usuario**. Marca **Guardar como plantilla** para reutilizar lo elegido.
+
+Las plantillas se guardan en este equipo. La ✕ de una plantilla la borra.
 
 ## Mover objetos de OU
 
@@ -138,11 +168,11 @@ resaltados y los grupos que tiene cada uno. El botón **Añadir a … a estos N*
   hasta que pulsas el ojo y cada consulta queda registrada. Al copiarla, se borra del portapapeles a los
   30 segundos.
 - **BitLocker**: claves de recuperación. Puedes buscar por el ID de la clave que muestra la pantalla azul.
-- **Sesiones abiertas**: quién tiene sesión en cada equipo. Necesita ser administrador en los equipos.
+- **Sesiones abiertas**: quién tiene sesión en cada equipo. Necesita ser administrador en los equipos. Se puede **Cancelar** mientras recorre los equipos.
 - **Salud del ámbito**: indicadores de cuentas y equipos que conviene revisar, con su lista y exportación.
 - **Acciones masivas**: desde un CSV o pegando columnas: desbloquear, habilitar o deshabilitar, restablecer
   contraseñas, cambiar campos, añadir o quitar de un grupo, crear usuarios o equipos y forzar el cambio de
-  LAPS. Primero se comprueba cada línea sin tocar nada y después se aplica.
+  LAPS. Primero se comprueba cada línea sin tocar nada y después se aplica. **Cancelar** termina la línea en curso y no aplica las demás.
 
 Las exportaciones con contraseñas o claves solo salen como Excel cifrado con una contraseña que eliges tú.
 

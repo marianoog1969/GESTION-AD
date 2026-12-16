@@ -10,6 +10,8 @@ use adcore::store::Store;
 use tokio::sync::RwLock;
 
 pub struct AppState {
+    /// Cancelación de la operación larga en curso (una a la vez).
+    pub cancel: adcore::Cancel,
     pub cfg: Mutex<AppConfig>,
     pub client: RwLock<Option<adcore::AdClient>>,
     pub store: Store,
@@ -22,7 +24,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState { cfg: Mutex::new(cfg), client: RwLock::new(None), store })
+        .manage(AppState { cfg: Mutex::new(cfg), client: RwLock::new(None), store, cancel: Default::default() })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::connect,
@@ -37,6 +39,7 @@ fn main() {
             commands::predefined,
             commands::run_query,
             commands::real_last_logon_bulk,
+            commands::cancel_running,
             commands::global_search,
             commands::get_object,
             commands::real_last_logon,

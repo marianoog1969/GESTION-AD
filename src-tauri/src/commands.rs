@@ -207,9 +207,26 @@ pub async fn run_query(state: State<'_, AppState>, spec: QuerySpec) -> R<QueryRe
 }
 
 #[tauri::command]
-pub async fn real_last_logon_bulk(state: State<'_, AppState>, spec: QuerySpec) -> R<HashMap<String, Cell>> {
+pub async fn real_last_logon_bulk(app: tauri::AppHandle, state: State<'_, AppState>, spec: QuerySpec) -> R<HashMap<String, Cell>> {
     let c = client(&state).await?;
-    c.real_last_logon_bulk(&spec, &cfg(&state).managed_dns()).await
+    let cancel = fresh_cancel(&state);
+    c.real_last_logon_bulk(&spec, &cfg(&state).managed_dns(), Some(cancel), move |done, total| {
+        let _ = app.emit("rll-progress", (done, total));
+    })
+    .await
+}
+
+/// Nueva operación larga: se olvida cualquier cancelación anterior.
+fn fresh_cancel(state: &State<'_, AppState>) -> adcore::Cancel {
+    state.cancel.store(false, std::sync::atomic::Ordering::Relaxed);
+    state.cancel.clone()
+}
+
+/// Pide parar la operación larga en curso (último inicio real, sesiones o acción masiva).
+#[tauri::command]
+pub async fn cancel_running(state: State<'_, AppState>) -> R<()> {
+    state.cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
 }
 
 #[tauri::command]
@@ -542,7 +559,7 @@ pub async fn sessions_of_computer(state: State<'_, AppState>, dn: String) -> R<H
 pub async fn sessions_scan(app: tauri::AppHandle, state: State<'_, AppState>, scope: Scope) -> R<Vec<HostSessions>> {
     let c = client(&state).await?;
     let r = c
-        .sessions_scan(&scope, &cfg(&state).managed_dns(), move |done, total| {
+        .sessions_scan(&scope, &cfg(&state).managed_dns(), Some(fresh_cancel(&state)), move |done, total| {
             let _ = app.emit("sessions-progress", (done, total));
         })
         .await?;
@@ -585,14 +602,15 @@ pub fn bulk_parse_text(text: String) -> R<CsvTable> {
 #[tauri::command]
 pub async fn bulk_preview(state: State<'_, AppState>, table: CsvTable, plan: bulk::Plan) -> R<Vec<bulk::LineResult>> {
     let c = client(&state).await?;
-    bulk::process(&c, &table, &plan, &cfg(&state).managed_dns(), false, |_, _| {}).await
+    bulk::process(&c, &table, &plan, &cfg(&state).managed_dns(), false, None, |_, _| {}).await
 }
 
 /// Aplica la acción. Avisa del progreso con `bulk-progress` ([hechas, total]) y deja cada línea en el registro.
 #[tauri::command]
 pub async fn bulk_run(app: tauri::AppHandle, state: State<'_, AppState>, table: CsvTable, plan: bulk::Plan) -> R<Vec<bulk::LineResult>> {
     let c = client(&state).await?;
-    let r = bulk::process(&c, &table, &plan, &cfg(&state).managed_dns(), true, move |done, total| {
+    let cancel = fresh_cancel(&state);
+    let r = bulk::process(&c, &table, &plan, &cfg(&state).managed_dns(), true, Some(&cancel), move |done, total| {
         let _ = app.emit("bulk-progress", (done, total));
     })
     .await?;

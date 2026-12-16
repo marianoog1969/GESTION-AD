@@ -10,6 +10,8 @@ const DEFAULTS = {
   history: [],            // [{ dn, name, kind, at }]
   notify: true,           // avisar de cuentas bloqueadas nuevas
   notifyMinutes: 5,
+  views: [],              // vistas guardadas: [{ id, name, kind, spec, presetId, columns, sort, colf, quick }]
+  templates: [],          // plantillas de alta: [{ id, name, parent, parentLabel, fields: {}, groups: [{ dn, name }], enabled, mustChange }]
 };
 
 let P = load();
@@ -63,3 +65,27 @@ export function resetColWidths(kind) {
   const w = { ...P.widths }; delete w[kind];
   setPref('widths', w);
 }
+
+// ---------------------------------------------------------------- vistas guardadas
+export const views = () => P.views || [];
+
+export function saveView(v) {
+  const list = views().filter(x => x.name.toLowerCase() !== v.name.toLowerCase());
+  setPref('views', [...list, { ...v, id: v.id || `v${Date.now()}` }].sort((a, b) => a.name.localeCompare(b.name)));
+}
+
+export function deleteView(id) {
+  const old = views().find(v => v.id === id);
+  setPref('views', views().filter(v => v.id !== id));
+  return old;
+}
+
+// ---------------------------------------------------------------- plantillas de alta
+export const templates = () => P.templates || [];
+
+export function saveTemplate(t) {
+  const list = templates().filter(x => x.id !== t.id && x.name.toLowerCase() !== t.name.toLowerCase());
+  setPref('templates', [...list, { ...t, id: t.id || `t${Date.now()}` }].sort((a, b) => a.name.localeCompare(b.name)));
+}
+
+export function deleteTemplate(id) { setPref('templates', templates().filter(t => t.id !== id)); }

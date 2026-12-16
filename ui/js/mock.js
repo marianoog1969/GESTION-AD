@@ -188,6 +188,7 @@ const mustManage = dn => {
   return o;
 };
 const bus = {};
+let cancelFlag = false;
 export function listen(event, cb) { (bus[event] ||= new Set()).add(cb); return () => bus[event].delete(cb); }
 const emit = (event, payload) => bus[event]?.forEach(cb => cb(payload));
 const mockSessions = c => {
@@ -219,6 +220,7 @@ async function bulkProcess(table, plan, execute, progress) {
     const row = table.rows[i], id = (row[plan.idColumn] || '').trim();
     const r = { line: i + 2, id, dn: null, name: id, status: 'ok', message: '', password: null };
     const skip = m => { r.status = 'skip'; r.message = m; };
+    if (execute && cancelFlag) { skip('Cancelado: esta línea no se ha aplicado'); out.push(r); progress?.(i + 1, table.rows.length); continue; }
     try {
       if (!id) skip('línea sin identificador');
       else if (a.type === 'createUsers' || a.type === 'createComputers') {
@@ -267,7 +269,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.5.1' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.6.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -313,8 +315,11 @@ const handlers = {
       truncated: false, elapsedMs: 180 + Math.floor(rnd() * 300), filter: '(&(objectCategory=person)(objectClass=user))', base,
     };
   },
+  cancel_running: async () => { cancelFlag = true; },
   real_last_logon_bulk: async ({ spec }) => {
-    await wait(700);
+    cancelFlag = false;
+    emit('rll-progress', [0, 3]);
+    for (let k = 1; k <= 3; k++) { await wait(600); if (cancelFlag) throw 'cancelado'; emit('rll-progress', [k, 3]); }
     const out = {};
     ALL.filter(o => o.kind === spec.kind).forEach(o => { if (o.last) { const t = o.last + Math.floor(rnd() * 5) * 3600000; out[o.dn.toLowerCase()] = { t: `${fmt(t)} · DC0${1 + Math.floor(rnd() * 3)}`, k: new Date(t).toISOString() }; } });
     return out;
@@ -458,7 +463,8 @@ const handlers = {
   sessions_scan: async ({ scope }) => {
     const pcs = computers.filter(c => !c.disabled && (scope.type === 'domain' || inScope(c.dn)));
     const out = [];
-    for (let k = 0; k < pcs.length; k++) { await wait(70); out.push(hostResult(pcs[k])); emit('sessions-progress', [k + 1, pcs.length]); }
+    cancelFlag = false;
+    for (let k = 0; k < pcs.length; k++) { await wait(70); out.push(cancelFlag ? { ...hostResult(pcs[k]), users: [], error: 'Cancelado: no se ha consultado' } : hostResult(pcs[k])); emit('sessions-progress', [k + 1, pcs.length]); }
     logAudit('consultar sesiones', `${out.length} equipos`, `${out.filter(r => !r.error).length} respondieron`);
     return out;
   },
@@ -485,6 +491,7 @@ const handlers = {
   bulk_open_csv: async () => { await wait(200); return mockCsv('Cuenta;Descripción;Departamento\nagarcia;Aula 2;Compras\nbmartin;Aula 3;\nnoexiste;Aula 4;\nplopez;;Informática\ncortega;;', 'altas-aulas.csv'); },
   bulk_preview: async ({ table, plan }) => { await wait(300); return bulkProcess(table, plan, false); },
   bulk_run: async ({ table, plan }) => {
+    cancelFlag = false;
     const out = await bulkProcess(table, plan, true, (d, t) => emit('bulk-progress', [d, t]));
     logAudit(`masiva: ${plan.action.type}`, `${out.length} líneas`, `${out.filter(r => r.status === 'ok').length} hechas`);
     return out;
