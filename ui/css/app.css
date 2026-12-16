@@ -400,3 +400,58 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
 .tour-hole{position:fixed;border-radius:10px;box-shadow:0 0 0 9999px rgba(8,12,24,.6);outline:2px solid var(--acc);transition:all .25s ease;pointer-events:none}
 .tour-card{position:fixed;width:360px;max-width:calc(100vw - 16px);padding:16px;display:flex;flex-direction:column;gap:10px;box-shadow:var(--shadow);transition:left .25s ease,top .25s ease}
 .tour-card h3{padding:0;border:0;font-size:calc(15px*var(--k,1))}
+
+/* Tema institucional (colores de los informes del CIS: azul marino #1B3A6B, azul #2563A8, naranja #E8601C) */
+.app.cis{--bg:#f5f7fa;--line:#e0e6ef;--text:#1a1a1a;--muted:#4a4a4a;--soft:#eef2f8;--acc:#2563a8;--accs:#e8f0fb;--org:#e8601c}
+.app.cis.dk{--bg:#0c1626;--panel:#13203a;--line:#253757;--text:#e8edf5;--muted:#a3b1c7;--soft:#192a48;--acc:#7fb0ec;--accs:#1c3358;--org:#f07a3a}
+.app.cis body,.app.cis{font-family:"Segoe UI",Helvetica,Arial,sans-serif}
+.app.cis .side{background:#1b3a6b;color:#dbe5f3}
+.app.cis .logo{background:#e8601c}
+.app.cis .brand span{color:#a9bddb}
+.app.cis .scope{background:#224577;border-color:#2e5590}
+.app.cis button.scope:hover{background:#28508a;border-color:#4a90d9}
+.app.cis .scope .chg{color:#ffb38a}
+.app.cis .nav button{color:#dbe5f3}
+.app.cis .nav button:hover{background:#224577}
+.app.cis .nav button.on{background:#2563a8;color:#fff;box-shadow:inset 3px 0 0 #e8601c}
+.app.cis .nav .sep{color:#8fa8cf}
+.app.cis .me{border-top-color:#2e5590}
+.app.cis .avatar{background:#2563a8}
+.app.cis .t th{background:#1b3a6b;color:#fff;border-bottom-color:#1b3a6b;text-transform:uppercase;letter-spacing:.03em;font-size:calc(11px*var(--k,1))}
+.app.cis .t th .arr{opacity:1;color:#ffb38a}
+.app.cis .t tbody tr:nth-child(even) td{background:#f5f7fa}
+.app.cis.dk .t tbody tr:nth-child(even) td{background:#162541}
+.app.cis .t tbody tr:hover td{background:#e8f0fb}
+.app.cis .t tbody tr.msel td,.app.cis .t tbody tr.sel td{background:#d9e6f7}
+.app.cis .t th.ck input{accent-color:#e8601c}
+.app.cis .top h1{color:#1b3a6b}
+.app.cis.dk .top h1{color:#e8edf5}
+.app.cis .card{border-radius:6px}
+.app.cis .btn.pri{background:#2563a8;border-color:#2563a8;color:#fff}
+.app.cis .content h3{border-left:4px solid var(--org);padding-left:10px}
+.cisband{flex:0 0 100%;display:flex;align-items:baseline;gap:14px;margin:-6px 0 2px;padding:0 0 7px;border-bottom:1.5px solid #2563a8;font-size:calc(12px*var(--k,1))}
+.cisname{display:flex;align-items:center;gap:8px;color:var(--muted);font-weight:500}
+.cisbar{width:4px;height:15px;background:var(--org);display:inline-block;border-radius:1px}
+.cisorg{color:var(--muted);opacity:.8}
+.cistool{margin-left:auto;color:#2563a8;font-weight:700;letter-spacing:.12em;font-size:calc(11px*var(--k,1))}
+.app.cis.dk .cistool{color:#7fb0ec}
+
+/* Vista dividida */
+.split{display:grid;grid-template-columns:minmax(0,1fr) 28px minmax(0,1fr);gap:10px;align-items:stretch}
+.sppane{display:flex;flex-direction:column;min-height:calc(100vh - 210px);padding:0;overflow:hidden;transition:box-shadow .12s,border-color .12s}
+.sphead{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line);background:var(--soft)}
+.sphead b{display:flex;align-items:center;gap:6px;font-size:calc(15px*var(--k,1))}
+.spbody{flex:1;padding:12px;display:flex;flex-direction:column;min-height:0}
+.spbody .tbl-wrap{max-height:calc(100vh - 380px)}
+.sphint{padding:8px 14px;border-top:1px dashed var(--line)}
+.spempty{display:flex;flex-direction:column;align-items:center;gap:8px;text-align:center;padding:60px 20px;color:var(--muted)}
+.spmid{display:flex;align-items:center;justify-content:center;color:var(--muted)}
+.sppane.drop{border:2px solid var(--acc);padding:0;text-align:left;color:inherit;border-radius:12px;box-shadow:0 0 0 4px var(--accs)}
+.sppane.drop .sphint{color:var(--acc);font-weight:600}
+.sppane.nodrop{border-color:var(--bad);text-align:left}
+.app.cis .sphead{background:#e8f0fb;border-bottom:2px solid #2563a8}
+.app.cis.dk .sphead{background:#192a48}
+.app.cis .kpi{border-top:3px solid #2563a8;border-radius:4px}
+.app.cis .kpi:nth-child(2n){border-top-color:#e8601c}
+.app.cis .kpi b,.app.cis .kpi .n{color:#1b3a6b}
+.app.cis.dk .kpi b,.app.cis.dk .kpi .n{color:#e8edf5}

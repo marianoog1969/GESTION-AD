@@ -72,7 +72,10 @@ inactivos y equipos sin LAPS. Pulsa un indicador para ver la lista.
   clic: ancho automático) y la **cabecera** entera para cambiar el orden. Pulsa la cabecera para ordenar.
 - **Último inicio real**: pregunta a todos los controladores, porque el dato replicado puede llevar hasta
   14 días de retraso. Una ventana muestra cuántos controladores han respondido y permite **Cancelar**.
-- **Exportar**: CSV, Excel o PDF de lo que ves, filtro incluido.
+- **Exportar**: CSV, Excel o PDF de lo que ves, filtro incluido. El archivo se guarda directamente en tu
+  carpeta **Descargas** sin preguntar (si el nombre ya existe se añade «(2)», «(3)»…). Sale un aviso con
+  **Abrir** (lo abre con Excel o el visor de PDF) y **Abrir carpeta** (abre Descargas con el archivo
+  marcado). En **Ajustes › Exportación** puedes hacer que pregunte dónde guardar o que lo abra solo.
 
 ### Seleccionar varias filas
 
@@ -156,6 +159,17 @@ Las plantillas se guardan en este equipo. La ✕ de una plantilla la borra.
 Arrastra las filas (o la selección) hasta una OU del **árbol** de la barra lateral, o usa clic derecho ›
 **Mover a otra OU…**. La consola pide confirmación. El origen y el destino tienen que estar en tu ámbito.
 
+## Vista dividida
+
+**Vista dividida** (barra lateral) pone dos listas una junto a otra. En cada lado eliges con **OU…** una
+unidad organizativa (se ven los objetos que están directamente en ella, del tipo que elijas: usuarios, equipos
+o grupos) o con **Grupo…** un grupo (se ven sus miembros).
+
+- Selecciona filas a un lado (Ctrl+clic, Mayús+clic) y **arrástralas** al otro.
+- Si el otro lado es una **OU**, se mueven a esa OU. Si es un **grupo**, se añaden como miembros.
+- Antes pide confirmación y después el aviso trae **Deshacer**. Solo se mueven objetos de tu ámbito.
+- Doble clic en una fila abre su ficha en el panel lateral.
+
 ## Árbol de OUs
 
 - Al pulsar una OU se ve lo que contiene directamente, como en la consola clásica.
@@ -210,11 +224,12 @@ Las exportaciones con contraseñas o claves solo salen como Excel cifrado con un
 ## Ajustes
 
 - **Tu ámbito**: cambiar la OU y añadir o quitar OUs adicionales.
-- **Apariencia y avisos**: densidad compacta, tamaño de letra, avisos de bloqueos y borrar el historial.
+- **Apariencia y avisos**: tema (**Estándar** o **Institucional**, con los colores de los informes del
+  centro y una banda arriba con el nombre del centro, que escribes tú), densidad compacta, tamaño de letra, avisos de bloqueos y borrar el historial.
 - **Conexión**: controlador concreto y LDAPS (actívalo si el DC rechaza LDAP sin TLS o para cambiar
   contraseñas).
 - **Consultas**: días para considerar inactiva una cuenta, máximo de resultados y tamaño de página.
-- **Exportación**: estilo del PDF.
+- **Exportación**: dónde se guardan los archivos (Descargas o preguntar), abrirlos al terminar y estilo del PDF.
 
 ## Registro
 

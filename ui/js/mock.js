@@ -159,7 +159,7 @@ const FIELDS = [
 ];
 const K = { user: 'u', computer: 'c', group: 'g', ou: 'o' };
 
-let cfg = { managedOu: null, managedOuLabel: null, serverOverride: null, useLdaps: false, pageSize: 500, maxResults: 20000, inactiveDays: 90, theme: 'system', pdfStyle: 'sencillo', columns: {}, recentOus: [], extraOus: {} };
+let cfg = { managedOu: null, managedOuLabel: null, serverOverride: null, useLdaps: false, pageSize: 500, maxResults: 20000, inactiveDays: 90, theme: 'system', pdfStyle: 'sencillo', exportSave: 'descargas', exportOpen: false, columns: {}, recentOus: [], extraOus: {} };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('consola-ad-demo-cfg') || '{}')); } catch { /* sin almacenamiento */ }
 const persist = () => { try { localStorage.setItem('consola-ad-demo-cfg', JSON.stringify(cfg)); } catch { /* nada */ } };
 let saved = [];
@@ -285,7 +285,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.7.1' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.8.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -568,11 +568,14 @@ const handlers = {
   saved_save: ({ name, spec }) => { saved = saved.filter(s => s.name !== name); saved.push({ id: saved.length + 1, name, spec, created: new Date().toISOString() }); return saved.length; },
   saved_delete: ({ id }) => { saved = saved.filter(s => s.id !== id); },
   audit_list: () => audit,
-  export_table: ({ table, format, password }) => {
+  export_table: ({ table, format, password, fileName }) => {
     if (table.secret && (format !== 'xlsx' || !password)) throw 'esta tabla contiene contraseñas o claves: solo se puede exportar a Excel cifrado';
     audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action: 'exportar', target: table.title, detail: `${format}${password ? ' cifrado' : ''}, ${table.rows.length} filas (demostración: no se guarda archivo)` });
-    return null;
+    const ext = format === 'xlsx' ? 'xlsx' : format;
+    return cfg.exportSave === 'preguntar' ? `C:\\Users\\admin.lperez\\Documents\\Informes\\${fileName}.${ext}` : `C:\\Users\\admin.lperez\\Downloads\\${fileName}.${ext}`;
   },
+  open_export: async () => { await wait(100); },
+  reveal_export: async () => { await wait(100); },
 };
 
 export async function invoke(cmd, args) {

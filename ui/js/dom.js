@@ -101,6 +101,7 @@ let undoStack = [];
 export function toast(msg, opts = {}) {
   if (typeof opts === 'boolean') opts = { bad: opts };
   const { bad = false, undo = null, undoLabel = 'Deshacer', action = null } = opts;
+  const actions = [...(action ? [action] : []), ...(opts.actions || [])];
   const ms = opts.ms || (bad ? 9000 : undo ? 10000 : 4000);
   const box = document.getElementById('toasts');
   while (box.children.length >= 4) box.firstChild.remove();
@@ -117,7 +118,7 @@ export function toast(msg, opts = {}) {
     h('span', { class: 'ti' }, icon(bad ? 'alert' : 'check', 16, 2.2)),
     h('span', { class: 'tm' }, msg),
     undo ? h('button', { class: 'tb', onclick: doUndo, title: 'Ctrl+Z' }, icon('undo', 14), undoLabel) : null,
-    action ? h('button', { class: 'tb', onclick: () => { close(); action.fn(); } }, action.label) : null,
+    ...actions.map(a => h('button', { class: 'tb', onclick: () => { close(); a.fn(); } }, a.icon ? icon(a.icon, 14) : null, a.label)),
     h('button', { class: 'tx', 'aria-label': 'Cerrar aviso', onclick: close }, '×'),
     bar);
   const arm = () => { started = Date.now(); timer = setTimeout(close, left); bar.style.animationPlayState = 'running'; };

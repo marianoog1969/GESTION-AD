@@ -20,6 +20,7 @@ import { renderHealth } from './health.js';
 import { renderBulk } from './bulk.js';
 import { renderCleanup } from './cleanup.js';
 import { startTour, tourPending } from './tour.js';
+import { renderSplit } from './split.js';
 
 const root = document.getElementById('app');
 
@@ -255,6 +256,7 @@ function sidebar() {
       navItem('group', 'Grupos', 'group'),
       navItem('ou', 'Unidades org.', 'ou'),
       navItem('saved', 'Mis consultas', 'query', { view: 'saved' }),
+      navItem('dividida', 'Vista dividida', 'columns', { view: 'dividida' }),
       viewsNav(),
       h('div', { class: 'sep' }, 'SEGURIDAD Y EQUIPOS'),
       navItem('laps', 'LAPS', 'laps', { view: 'laps' }),
@@ -298,7 +300,7 @@ function viewsNav() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones' };
+  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -306,6 +308,7 @@ function topbar() {
   else if (S.connError) conn = h('button', { class: 'chip bad', style: { border: 0, cursor: 'pointer' }, title: S.connError, onclick: () => { S.connError = null; changed(); connectQuiet(); } }, 'Sin conexión · reintentar');
   else conn = h('span', { class: 'chip neu' }, spinner(), 'Conectando…');
   return h('header', { class: 'top' },
+    prefs().look === 'cis' ? cisBand() : null,
     h('div', { class: 'grow', style: { minWidth: '200px' } },
       h('div', { class: 'small muted' }, [d?.locator?.dnsDomain, scopeName()].filter(Boolean).join(' › ')),
       h('h1', null, title)),
@@ -317,6 +320,15 @@ function topbar() {
     h('button', { class: 'iconbtn', title: 'Atajos de teclado (?)', 'aria-label': 'Atajos de teclado', onclick: showKeys }, icon('keyboard', 18)),
     h('button', { class: 'btn', onclick: toggleTheme }, root.classList.contains('dk') ? 'Modo claro' : 'Modo oscuro'),
   );
+}
+
+/** Banda del tema institucional: nombre del centro a la izquierda, nombre de la herramienta a la derecha. */
+function cisBand() {
+  const P = prefs();
+  return h('div', { class: 'cisband' },
+    h('span', { class: 'cisname' }, h('span', { class: 'cisbar' }), P.centre || 'Nombre del centro'),
+    h('span', { class: 'cisorg' }, P.centreOrg || ''),
+    h('span', { class: 'cistool' }, 'CONSOLA AD'));
 }
 
 function body() {
@@ -337,6 +349,7 @@ function body() {
   else if (S.view === 'masivas') wrap.append(renderBulk());
   else if (S.view === 'limpieza') wrap.append(renderCleanup());
   else if (S.view === 'historial') wrap.append(renderHistory());
+  else if (S.view === 'dividida') wrap.append(renderSplit());
   else if (S.view === 'audit') wrap.append(renderAudit());
   else if (S.view === 'settings') wrap.append(renderSettings());
   return wrap;
@@ -592,7 +605,14 @@ function appearanceCard(line) {
   const mins = h('select', { class: 'select', 'aria-label': 'Cada cuántos minutos', disabled: !P.notify, onchange: e => { setPref('notifyMinutes', +e.target.value); startNotify(); } },
     [2, 5, 10, 15, 30].map(n => h('option', { value: n }, `cada ${n} min`)));
   mins.value = String(P.notifyMinutes);
+  const look = h('select', { class: 'select', 'aria-label': 'Tema', onchange: e => { setPref('look', e.target.value); applyLook(root); render(); } },
+    h('option', { value: 'normal' }, 'Estándar (azul Consola AD)'), h('option', { value: 'cis' }, 'Institucional (colores del CIS)'));
+  look.value = P.look || 'normal';
+  const centre = h('input', { class: 'input', style: { width: '320px' }, value: P.centre || '', placeholder: 'CIS «Guillermo Miranda» — Murcia', 'aria-label': 'Nombre del centro',
+    onchange: e => { setPref('centre', e.target.value.trim()); render(); } });
   return h('div', { class: 'card' }, h('h3', null, 'Apariencia y avisos'),
+    line('Tema', look, 'Institucional usa los colores de los informes del centro y muestra su nombre arriba.'),
+    P.look === 'cis' ? line('Nombre del centro', centre, 'Sale en la banda superior de todas las pantallas.') : null,
     line('Densidad', dens, 'Compacta reduce el espacio entre filas y controles.'),
     line('Tamaño de letra', size),
     line('Avisar de cuentas bloqueadas nuevas', h('div', { class: 'row' }, h('label', { class: 'check' }, on, 'Activado'), mins), 'Aparecen en la campana de la barra superior.'),
@@ -610,16 +630,19 @@ function renderSettings() {
     inactive: h('input', { class: 'input', type: 'number', min: 1, value: c.inactiveDays, style: { width: '100px' } }),
     max: h('input', { class: 'input', type: 'number', min: 100, step: 1000, value: c.maxResults, style: { width: '120px' } }),
     page: h('input', { class: 'input', type: 'number', min: 50, max: 1000, value: c.pageSize, style: { width: '100px' } }),
+    save: h('select', { class: 'select' }, h('option', { value: 'descargas' }, 'Directamente en Descargas'), h('option', { value: 'preguntar' }, 'Preguntar dónde guardar cada vez')),
+    open: h('input', { type: 'checkbox', checked: !!c.exportOpen }),
     pdf: h('select', { class: 'select' }, h('option', { value: 'sencillo' }, 'Sencillo'), h('option', { value: 'cis', disabled: true }, 'Institucional CIS (pendiente)')),
   };
   f.pdf.value = c.pdfStyle;
+  f.save.value = c.exportSave || 'descargas';
   const line = (label, ctl, help) => h('div', { style: { display: 'grid', gridTemplateColumns: '240px 1fr', gap: '12px', padding: '12px 16px', borderBottom: '1px solid var(--line)', alignItems: 'center' } },
     h('div', null, h('div', { style: { fontWeight: 500 } }, label), help ? h('div', { class: 'small muted' }, help) : null), h('div', null, ctl));
   const save = async () => {
     try {
       S.cfg = await call('update_settings', { s: {
         serverOverride: f.server.value, useLdaps: f.ldaps.checked, inactiveDays: +f.inactive.value,
-        maxResults: +f.max.value, pageSize: +f.page.value, pdfStyle: f.pdf.value,
+        maxResults: +f.max.value, pageSize: +f.page.value, pdfStyle: f.pdf.value, exportSave: f.save.value, exportOpen: f.open.checked,
       } });
       S.predefined = await call('predefined');
       toast('Ajustes guardados');
@@ -653,6 +676,8 @@ function renderSettings() {
       line('Máximo de resultados', f.max, 'Protege la memoria en dominios grandes.'),
       line('Tamaño de página LDAP', f.page)),
     h('div', { class: 'card' }, h('h3', null, 'Exportación'),
+      line('Dónde se guardan', f.save, 'En Descargas no se pregunta nada; si el nombre ya existe se añade (2), (3)…'),
+      line('Al terminar', h('label', { class: 'check' }, f.open, 'Abrir el archivo automáticamente'), 'Siempre sale un aviso con «Abrir» y «Abrir carpeta».'),
       line('Estilo del PDF', f.pdf, 'El estilo institucional se podrá elegir aquí cuando esté listo.')),
     h('div', null, h('button', { class: 'btn pri', onclick: save }, 'Guardar ajustes')),
     h('div', { class: 'small muted' }, `Consola AD ${S.version}${isDemo() ? ' · modo demostración con datos ficticios' : ''}`));

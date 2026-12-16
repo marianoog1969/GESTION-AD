@@ -3,6 +3,8 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 
+use tauri::Manager;
+
 use adcore::attrs::{self, ColumnDef, FieldDef, RenderCtx};
 use adcore::client::{DomainInfo, ObjectDetail, OuCheck, OuNode, RealLastLogon, SearchHit};
 use adcore::config::AppConfig;
@@ -81,6 +83,8 @@ pub struct SettingsIn {
     page_size: Option<i32>,
     theme: Option<String>,
     pdf_style: Option<String>,
+    export_save: Option<String>,
+    export_open: Option<bool>,
     columns: Option<(String, Vec<String>)>,
 }
 
@@ -109,6 +113,12 @@ pub async fn update_settings(state: State<'_, AppState>, s: SettingsIn) -> R<App
         }
         if let Some(v) = s.pdf_style {
             c.pdf_style = v;
+        }
+        if let Some(v) = s.export_save {
+            c.export_save = if v == "preguntar" { v } else { "descargas".into() };
+        }
+        if let Some(v) = s.export_open {
+            c.export_open = v;
         }
         if let Some((kind, cols)) = s.columns {
             c.columns.insert(kind, cols);
@@ -298,14 +308,23 @@ pub async fn export_table(
         Format::Pdf => ("Documento PDF", "pdf"),
     };
     let safe: String = file_name.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect();
-    let picked = app
-        .dialog()
-        .file()
-        .add_filter(label, &[ext])
-        .set_file_name(format!("{safe}.{ext}"))
-        .blocking_save_file();
-    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
-        return Ok(None);
+    // Por defecto se guarda directamente en Descargas; si así se eligió en Ajustes (o no hay
+    // carpeta de descargas), se pregunta dónde guardar.
+    let downloads = if cfg(&state).export_save == "preguntar" { None } else { app.path().download_dir().ok().filter(|d| d.is_dir()) };
+    let path = match downloads {
+        Some(dir) => free_name(&dir, &safe, ext),
+        None => {
+            let picked = app
+                .dialog()
+                .file()
+                .add_filter(label, &[ext])
+                .set_file_name(format!("{safe}.{ext}"))
+                .blocking_save_file();
+            let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+                return Ok(None);
+            };
+            path
+        }
     };
     let path: PathBuf = if path.extension().is_none() { path.with_extension(ext) } else { path };
     let style = cfg(&state).pdf_style;
@@ -325,7 +344,59 @@ pub async fn export_table(
         &table.title,
         &format!("{ext}{}, {} filas → {}", if password.is_some() { " cifrado" } else { "" }, table.rows.len(), path.display()),
     );
+    state.exported.lock().unwrap().push(path.clone());
     Ok(Some(path.display().to_string()))
+}
+
+/// `nombre.ext` en `dir`; si ya existe, `nombre (2).ext`, `nombre (3).ext`…
+fn free_name(dir: &std::path::Path, stem: &str, ext: &str) -> PathBuf {
+    let first = dir.join(format!("{stem}.{ext}"));
+    if !first.exists() {
+        return first;
+    }
+    (2..10_000).map(|n| dir.join(format!("{stem} ({n}).{ext}"))).find(|p| !p.exists()).unwrap_or(first)
+}
+
+/// Solo se abren archivos que esta sesión acaba de exportar.
+fn exported_path(state: &AppState, path: &str) -> R<PathBuf> {
+    let p = PathBuf::from(path);
+    if state.exported.lock().unwrap().iter().any(|x| x == &p) && p.exists() {
+        Ok(p)
+    } else {
+        Err(AdError::Export("ese archivo ya no existe o no lo exportó esta ventana".into()))
+    }
+}
+
+/// Abre un archivo exportado con su programa (Excel, el visor de PDF…).
+#[tauri::command]
+pub async fn open_export(state: State<'_, AppState>, path: String) -> R<()> {
+    let p = exported_path(&state, &path)?;
+    launch(&p, false).map_err(|e| AdError::Export(format!("no se pudo abrir: {e}")))
+}
+
+/// Abre la carpeta del archivo exportado con el archivo seleccionado.
+#[tauri::command]
+pub async fn reveal_export(state: State<'_, AppState>, path: String) -> R<()> {
+    let p = exported_path(&state, &path)?;
+    launch(&p, true).map_err(|e| AdError::Export(format!("no se pudo abrir la carpeta: {e}")))
+}
+
+#[cfg(windows)]
+fn launch(p: &std::path::Path, reveal: bool) -> std::io::Result<()> {
+    use std::os::windows::process::CommandExt;
+    let mut c = std::process::Command::new("explorer.exe");
+    if reveal {
+        c.raw_arg(format!("/select,\"{}\"", p.display()));
+    } else {
+        c.arg(p);
+    }
+    c.spawn().map(|_| ())
+}
+
+#[cfg(not(windows))]
+fn launch(p: &std::path::Path, reveal: bool) -> std::io::Result<()> {
+    let target = if reveal { p.parent().unwrap_or(p) } else { p };
+    std::process::Command::new("xdg-open").arg(target).spawn().map(|_| ())
 }
 
 // ---------------------------------------------------------------------- LAPS

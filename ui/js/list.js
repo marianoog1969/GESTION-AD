@@ -1,5 +1,6 @@
 // Listados: consultas rápidas, constructor de filtros, tabla y exportación.
 import { call, listen } from './api.js';
+import { afterExport } from './table.js';
 import { h, icon, chip, toast, errText, spinner, fmtDate, askText, progressDialog } from './dom.js';
 import { S, KINDS, listState, visibleColumns, changed, extraOus, scopeName } from './state.js';
 import { pickOu } from './oupicker.js';
@@ -687,6 +688,6 @@ async function doExport(kind, format, only = null) {
   try {
     const stamp = new Date().toISOString().slice(0, 10);
     const path = await call('export_table', { table, format, fileName: `${title.replace(/ · /g, ' - ')} ${stamp}` });
-    if (path) toast(`Exportado: ${path}`);
+    afterExport(path);
   } catch (e) { toast(errText(e), true); }
 }
