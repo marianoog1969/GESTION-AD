@@ -31,6 +31,9 @@ pub struct AppConfig {
     pub columns: BTreeMap<String, Vec<String>>,
     /// OUs usadas recientemente (la actual incluida), para cambiar de una a otra con un clic.
     pub recent_ous: Vec<OuRef>,
+    /// OUs adicionales de tu ámbito, por OU principal (DN en minúsculas). Sirve cuando
+    /// los usuarios y los equipos que administras están en OUs distintas.
+    pub extra_ous: BTreeMap<String, Vec<OuRef>>,
 }
 
 /// Una OU recordada: DN y nombre corto.
@@ -58,6 +61,7 @@ impl Default for AppConfig {
             pdf_style: "sencillo".into(),
             columns: BTreeMap::new(),
             recent_ous: Vec::new(),
+            extra_ous: BTreeMap::new(),
         }
     }
 }
@@ -109,6 +113,45 @@ impl AppConfig {
         self.recent_ous.truncate(MAX_RECENT_OUS);
     }
 
+    /// OUs adicionales del ámbito de la OU principal actual.
+    pub fn current_extras(&self) -> &[OuRef] {
+        self.managed_ou
+            .as_deref()
+            .and_then(|m| self.extra_ous.get(&m.to_ascii_lowercase()))
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+    }
+
+    /// Todas las OUs de tu ámbito: la principal y las adicionales.
+    pub fn managed_dns(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.managed_ou.iter().filter(|s| !s.is_empty()).cloned().collect();
+        v.extend(self.current_extras().iter().map(|o| o.dn.clone()));
+        v
+    }
+
+    /// Añade una OU adicional al ámbito actual (sin duplicados).
+    pub fn add_extra_ou(&mut self, dn: &str, label: &str) {
+        let Some(main) = self.managed_ou.clone() else { return };
+        if dn.eq_ignore_ascii_case(&main) {
+            return;
+        }
+        let list = self.extra_ous.entry(main.to_ascii_lowercase()).or_default();
+        if !list.iter().any(|o| o.dn.eq_ignore_ascii_case(dn)) {
+            list.push(OuRef { dn: dn.to_string(), label: label.to_string() });
+        }
+    }
+
+    /// Quita una OU adicional del ámbito actual.
+    pub fn remove_extra_ou(&mut self, dn: &str) {
+        let Some(main) = self.managed_ou.as_deref().map(str::to_ascii_lowercase) else { return };
+        if let Some(list) = self.extra_ous.get_mut(&main) {
+            list.retain(|o| !o.dn.eq_ignore_ascii_case(dn));
+            if list.is_empty() {
+                self.extra_ous.remove(&main);
+            }
+        }
+    }
+
     /// Quita una OU de la lista de recientes (la actual no se puede quitar).
     pub fn forget_ou(&mut self, dn: &str) {
         let current = self.managed_ou.as_deref().unwrap_or("");
@@ -149,6 +192,23 @@ mod tests {
         assert_eq!(c.recent_ous.len(), 2, "la actual no se olvida");
         c.forget_ou("OU=B,DC=x");
         assert_eq!(c.recent_ous.len(), 1);
+    }
+
+    #[test]
+    fn ambito_con_ous_adicionales_por_ou_principal() {
+        let mut c = AppConfig::default();
+        c.set_managed_ou("OU=Usuarios,DC=x", "Usuarios");
+        c.add_extra_ou("OU=Equipos,DC=x", "Equipos");
+        c.add_extra_ou("ou=equipos,dc=x", "Equipos");
+        c.add_extra_ou("OU=Usuarios,DC=x", "Usuarios");
+        assert_eq!(c.managed_dns(), vec!["OU=Usuarios,DC=x".to_string(), "OU=Equipos,DC=x".to_string()]);
+        c.set_managed_ou("OU=Otra,DC=x", "Otra");
+        assert_eq!(c.managed_dns(), vec!["OU=Otra,DC=x".to_string()]);
+        c.set_managed_ou("OU=Usuarios,DC=x", "Usuarios");
+        assert_eq!(c.managed_dns().len(), 2);
+        c.remove_extra_ou("OU=EQUIPOS,DC=x");
+        assert_eq!(c.managed_dns().len(), 1);
+        assert!(c.extra_ous.is_empty());
     }
 
     #[test]

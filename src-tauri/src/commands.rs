@@ -145,6 +145,30 @@ pub async fn set_managed_ou(state: State<'_, AppState>, dn: String, label: Strin
 }
 
 #[tauri::command]
+pub async fn add_extra_ou(state: State<'_, AppState>, dn: String, label: String) -> R<AppConfig> {
+    let c = client(&state).await?;
+    if c.read(&dn, &["1.1"]).await?.is_none() {
+        return Err(AdError::Query(format!("no existe la OU {dn}")));
+    }
+    let new = {
+        let mut cfg = state.cfg.lock().unwrap();
+        cfg.add_extra_ou(&dn, &label);
+        cfg.save()?;
+        cfg.clone()
+    };
+    let _ = state.store.audit(&who(&c), "añadir OU al ámbito", &dn, "");
+    Ok(new)
+}
+
+#[tauri::command]
+pub fn remove_extra_ou(state: State<'_, AppState>, dn: String) -> R<AppConfig> {
+    let mut cfg = state.cfg.lock().unwrap();
+    cfg.remove_extra_ou(&dn);
+    cfg.save()?;
+    Ok(cfg.clone())
+}
+
+#[tauri::command]
 pub fn forget_ou(state: State<'_, AppState>, dn: String) -> R<AppConfig> {
     let mut cfg = state.cfg.lock().unwrap();
     cfg.forget_ou(&dn);
@@ -174,25 +198,25 @@ pub fn predefined(state: State<'_, AppState>) -> Vec<Predefined> {
 pub async fn run_query(state: State<'_, AppState>, spec: QuerySpec) -> R<QueryResult> {
     let c = client(&state).await?;
     let conf = cfg(&state);
-    c.run_query(&spec, conf.managed_ou.as_deref(), &ctx(&state)).await
+    c.run_query(&spec, &conf.managed_dns(), &ctx(&state)).await
 }
 
 #[tauri::command]
 pub async fn real_last_logon_bulk(state: State<'_, AppState>, spec: QuerySpec) -> R<HashMap<String, Cell>> {
     let c = client(&state).await?;
-    c.real_last_logon_bulk(&spec, cfg(&state).managed_ou.as_deref()).await
+    c.real_last_logon_bulk(&spec, &cfg(&state).managed_dns()).await
 }
 
 #[tauri::command]
 pub async fn global_search(state: State<'_, AppState>, text: String) -> R<Vec<SearchHit>> {
     let c = client(&state).await?;
-    c.global_search(&text, cfg(&state).managed_ou.as_deref(), &ctx(&state)).await
+    c.global_search(&text, &cfg(&state).managed_dns(), &ctx(&state)).await
 }
 
 #[tauri::command]
 pub async fn get_object(state: State<'_, AppState>, dn: String) -> R<ObjectDetail> {
     let c = client(&state).await?;
-    c.get_object(&dn, cfg(&state).managed_ou.as_deref(), &ctx(&state)).await
+    c.get_object(&dn, &cfg(&state).managed_dns(), &ctx(&state)).await
 }
 
 #[tauri::command]

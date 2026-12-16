@@ -117,6 +117,11 @@ pub fn ou_path(dn: &str) -> String {
 }
 
 /// ¿`dn` está dentro de `base` (o es `base`)?
+/// ¿Está el DN dentro de alguna de las OUs?
+pub fn dn_is_under_any(dn: &str, bases: &[String]) -> bool {
+    bases.iter().any(|b| dn_is_under(dn, b))
+}
+
 pub fn dn_is_under(dn: &str, base: &str) -> bool {
     if base.is_empty() {
         return false;

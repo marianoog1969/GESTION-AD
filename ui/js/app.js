@@ -1,8 +1,8 @@
 import { call, isDemo } from './api.js';
 import { h, icon, chip, toast, initials, errText, spinner, debounce, fmtDate, askConfirm } from './dom.js';
-import { S, KINDS, onChange, changed, listState, resetLists } from './state.js';
+import { S, KINDS, onChange, changed, listState, resetLists, extraOus, scopeName } from './state.js';
 import { renderWizard } from './wizard.js';
-import { renderList, runPreset } from './list.js';
+import { renderList, runPreset, addScopeOu } from './list.js';
 import { renderDetail, openDetail } from './detail.js';
 
 const root = document.getElementById('app');
@@ -141,6 +141,7 @@ function sidebar() {
     h('button', { class: 'scope', title: `${S.cfg.managedOu || ''}\nPulsa para cambiar de OU`, 'aria-haspopup': 'menu', onclick: e => openOuMenu(e.currentTarget) },
       h('div', { class: 'k row', style: { justifyContent: 'space-between' } }, 'Administras', h('span', { class: 'chg' }, 'Cambiar ▾')),
       h('div', { class: 'v' }, S.cfg.managedOuLabel || S.cfg.managedOu || '—'),
+      extraOus().length ? h('div', { class: 'v', style: { fontWeight: 400 } }, '+ ' + extraOus().map(o => o.label).join(', ')) : null,
       h('div', { class: 'k', style: { marginTop: '4px' } }, 'Resto del dominio: solo lectura')),
     h('nav', { class: 'nav', 'aria-label': 'Secciones' },
       navItem('user', 'Usuarios', 'user'),
@@ -175,7 +176,7 @@ function topbar() {
   else conn = h('span', { class: 'chip neu' }, spinner(), 'Conectando…');
   return h('header', { class: 'top' },
     h('div', { class: 'grow', style: { minWidth: '200px' } },
-      h('div', { class: 'small muted' }, [d?.locator?.dnsDomain, S.cfg.managedOuLabel].filter(Boolean).join(' › ')),
+      h('div', { class: 'small muted' }, [d?.locator?.dnsDomain, scopeName()].filter(Boolean).join(' › ')),
       h('h1', null, title)),
     h('button', { class: 'btn searchbtn', onclick: openPalette },
       h('span', { class: 'row' }, icon('search'), 'Buscar usuarios, equipos, grupos…'), h('span', { class: 'kbd' }, 'Ctrl K')),
@@ -335,7 +336,14 @@ function renderSettings() {
   return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '900px' } },
     h('div', { class: 'card' }, h('h3', null, 'Tu ámbito'),
       line('OU que administras', h('div', { class: 'row' }, h('span', { class: 'mono' }, c.managedOu || '—'),
-        h('button', { class: 'btn sm', onclick: openWizard }, 'Cambiar OU…')), 'Fuera de ella todo es solo lectura.')),
+        h('button', { class: 'btn sm', onclick: openWizard }, 'Cambiar OU…')), 'Fuera de tu ámbito todo es solo lectura.'),
+      line('OUs adicionales', h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
+        ...extraOus().map(o => h('div', { class: 'row' }, h('span', { class: 'mono grow', title: o.dn }, o.dn),
+          h('button', { class: 'btn sm ghost', 'aria-label': `Quitar ${o.label} del ámbito`, onclick: async () => {
+            try { S.cfg = await call('remove_extra_ou', { dn: o.dn }); for (const k of Object.keys(S.lists)) S.lists[k].result = null; toast(`${o.label} quitada del ámbito`); render(); } catch (e) { toast(errText(e), true); }
+          } }, icon('trash', 14)))),
+        h('div', null, h('button', { class: 'btn sm', onclick: () => addScopeOu(null) }, 'Añadir OU…'))),
+        'Úsalo si tus usuarios y tus equipos están en OUs distintas: «Mi ámbito» buscará en todas.')),
     h('div', { class: 'card' }, h('h3', null, 'Conexión'),
       line('Controlador de dominio', f.server, 'Déjalo vacío para usar el que asigna Windows.'),
       line('Usar LDAPS (636)', h('label', { class: 'check' }, f.ldaps, 'Cifrado TLS en lugar de LDAP sellado con Kerberos'), 'Actívalo si el DC rechaza LDAP sin TLS.'),

@@ -45,3 +45,14 @@ export function resetLists() {
   S.lists = {};
   S.detail = null;
 }
+
+/** OUs adicionales del ámbito actual. */
+export function extraOus() {
+  const m = (S.cfg?.managedOu || '').toLowerCase();
+  return (S.cfg?.extraOus || {})[m] || [];
+}
+
+/** Nombre corto del ámbito: «Usuarios + Equipos». */
+export function scopeName() {
+  return [S.cfg?.managedOuLabel || S.cfg?.managedOu || 'Mi OU', ...extraOus().map(o => o.label)].join(' + ');
+}
