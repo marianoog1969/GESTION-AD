@@ -60,6 +60,19 @@ const fmt = t => t ? new Date(t).toLocaleString('es-ES', { day: '2-digit', month
 const ouPath = dn => dn.split(',').slice(1).filter(x => !x.startsWith('DC=')).map(x => x.split('=')[1]).reverse().join(' › ');
 const rdn = dn => dn.split(',')[0].split('=')[1];
 
+// BitLocker ficticio: claves por equipo (algunos sin clave).
+const hex = n => Array.from({ length: n }, () => Math.floor(rnd() * 16).toString(16).toUpperCase()).join('');
+const blKeys = [];
+computers.forEach((c, i) => {
+  const n = i % 5 === 2 ? 0 : i % 4 === 0 ? 2 : 1;
+  for (let k = 0; k < n; k++) {
+    const id = `${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}`;
+    const t = now - (40 + k * 200 + i * 3) * day;
+    blKeys.push({ dn: `CN=${new Date(t).toISOString().slice(0, 19)}-01:00{${id}},${c.dn}`, computerDn: c.dn, computer: c.name, keyId: id, volumeId: `${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}`, created: { t: fmt(t), k: new Date(t).toISOString() }, pw: Array.from({ length: 8 }, () => String(Math.floor(rnd() * 720000)).padStart(6, '0')).join('-') });
+  }
+});
+const blPublic = k => { const { pw, ...rest } = k; return { ...rest, inManaged: inScope(k.computerDn) }; };
+
 function status(o) {
   const c = o.kind === 'computer';
   if (o.disabled) return { t: c ? 'Deshabilitado' : 'Deshabilitada', tone: 'neu' };
@@ -171,7 +184,7 @@ const lapsDetail = (c, reveal) => ({
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.2.0' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.2.1' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -276,6 +289,37 @@ const handlers = {
     if (!inScope(dn)) throw 'Permiso denegado: no tienes permiso para hacer este cambio en este objeto';
     c.laps.exp = now; logAudit('forzar cambio LAPS', dn, lapsLabel(c));
     return lapsDetail(c, false);
+  },
+  bitlocker_list: async ({ scope }) => {
+    await wait(350);
+    const pcs = computers.filter(c => scope.type === 'domain' || inScope(c.dn));
+    const set = new Set(pcs.map(c => c.dn));
+    const keys = blKeys.filter(k => set.has(k.computerDn));
+    return {
+      computers: pcs.map(c => {
+        const ks = keys.filter(k => k.computerDn === c.dn);
+        const latest = ks.map(k => k.created).sort((a, b) => b.k.localeCompare(a.k))[0] || { t: '', k: '0' };
+        return { dn: c.dn, name: c.name, os: c.os, keys: ks.length, latest, inManaged: inScope(c.dn),
+          state: ks.length ? { t: ks.length === 1 ? 'Con clave' : `${ks.length} claves`, tone: 'ok' } : c.disabled ? { t: 'Sin clave · deshabilitado', tone: 'neu' } : { t: 'Sin clave en AD', tone: 'warn' } };
+      }).sort((a, b) => a.name.localeCompare(b.name)),
+      keys: keys.map(blPublic), truncated: false, base: scope.type === 'domain' ? DOM : scopeDns().join(' + '),
+    };
+  },
+  bitlocker_keys_of: async ({ dn }) => { await wait(150); return blKeys.filter(k => k.computerDn === dn).map(blPublic); },
+  bitlocker_search: async ({ text, scope }) => {
+    await wait(300);
+    const t = text.trim().replace(/[{}]/g, '').toUpperCase();
+    const isId = /^[0-9A-F-]{4,}$/.test(t);
+    logAudit('buscar clave BitLocker', text.trim());
+    return blKeys.filter(k => (scope.type === 'domain' || inScope(k.computerDn)) && (isId ? k.keyId.startsWith(t) : k.computer.toUpperCase().startsWith(t))).map(blPublic);
+  },
+  bitlocker_reveal: async ({ dn }) => {
+    await wait(250);
+    const k = blKeys.find(x => x.dn === dn);
+    if (!k) throw 'la clave ya no existe';
+    const ok = inScope(k.computerDn);
+    logAudit('ver clave BitLocker', k.computerDn, `${k.computer} · ID ${k.keyId}${ok ? '' : ' · sin acceso'}`);
+    return { dn, keyId: k.keyId, computer: k.computer, password: ok ? k.pw : null, note: ok ? null : 'No tienes permiso para leer esta clave (el atributo es confidencial y la delegación no lo incluye).' };
   },
   saved_list: () => saved,
   saved_save: ({ name, spec }) => { saved = saved.filter(s => s.name !== name); saved.push({ id: saved.length + 1, name, spec, created: new Date().toISOString() }); return saved.length; },

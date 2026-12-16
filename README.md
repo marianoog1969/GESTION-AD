@@ -30,9 +30,12 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   historial) y LAPS heredado (`ms-Mcs-AdmPwd`). Pestaña LAPS en la ficha de equipo (mostrar, copiar con borrado del
   portapapeles a los 30 s, forzar cambio) y listado con variante, caducidad y estado. Cada consulta de contraseña
   queda en el Registro.
+- **BitLocker** (0.2.1): búsqueda de claves de recuperación por ID de clave (los primeros caracteres que muestra la
+  pantalla de recuperación) o por nombre de equipo; listado de equipos del ámbito con nº de claves y los que no tienen
+  copia en AD; pestaña BitLocker en la ficha de equipo. Las claves están ocultas y cada lectura queda en el Registro.
 - **Exportaciones con secretos**: solo a Excel cifrado con contraseña (cifrado Agile de Office, AES-256/SHA-512).
 
-Pendiente: BitLocker, panel de salud de la OU, acciones masivas desde CSV, usuario conectado por equipo,
+Pendiente: panel de salud de la OU, acciones masivas desde CSV, usuario conectado por equipo,
 acciones de administración (desbloquear, restablecer, habilitar, editar), caché SQLite.
 
 ## Ejecutar sin instalar

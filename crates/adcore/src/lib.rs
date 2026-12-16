@@ -5,6 +5,7 @@
 //! paginadas, decodificar atributos de AD y exportar resultados.
 
 pub mod attrs;
+pub mod bitlocker;
 pub mod client;
 pub mod config;
 pub mod decode;

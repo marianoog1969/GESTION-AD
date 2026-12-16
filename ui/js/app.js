@@ -5,6 +5,7 @@ import { renderWizard } from './wizard.js';
 import { renderList, runPreset, addScopeOu } from './list.js';
 import { renderDetail, openDetail } from './detail.js';
 import { renderLaps } from './laps.js';
+import { renderBitlocker } from './bitlocker.js';
 
 const root = document.getElementById('app');
 
@@ -176,8 +177,8 @@ function sidebar() {
       navItem('saved', 'Mis consultas', 'query', { view: 'saved' }),
       h('div', { class: 'sep' }, 'SEGURIDAD'),
       navItem('laps', 'LAPS', 'laps', { view: 'laps' }),
+      navItem('bitlocker', 'BitLocker', 'lock', { view: 'bitlocker' }),
       h('div', { class: 'sep' }, 'PRÓXIMAMENTE'),
-      navItem('bitlocker', 'BitLocker', 'lock', { soon: true }),
       navItem('salud', 'Salud de la OU', 'health', { soon: true }),
       navItem('masivas', 'Acciones masivas', 'bulk', { soon: true }),
       h('div', { class: 'sep' }, 'HERRAMIENTA'),
@@ -193,7 +194,7 @@ function sidebar() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS' };
+  const titles = { saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -221,6 +222,7 @@ function body() {
   else if (S.view === 'detail') wrap.append(renderDetail());
   else if (S.view === 'saved') wrap.append(renderSaved());
   else if (S.view === 'laps') wrap.append(renderLaps());
+  else if (S.view === 'bitlocker') wrap.append(renderBitlocker());
   else if (S.view === 'audit') wrap.append(renderAudit());
   else if (S.view === 'settings') wrap.append(renderSettings());
   return wrap;
@@ -327,7 +329,7 @@ function renderAudit() {
       h('tbody', null, list.map(a => h('tr', { style: { cursor: 'default' } },
         h('td', null, fmtDate(new Date(a.ts))), h('td', { class: 'mono' }, a.user), h('td', null, a.action),
         h('td', { title: a.target }, a.target), h('td', { class: 'muted', title: a.detail }, a.detail)))));
-    box.replaceChildren(h('div', { class: 'small muted', style: { padding: '12px 16px' } }, 'Registro local de este equipo: conexiones, cambios de OU, exportaciones, consultas de contraseñas LAPS y cambios.'),
+    box.replaceChildren(h('div', { class: 'small muted', style: { padding: '12px 16px' } }, 'Registro local de este equipo: conexiones, cambios de OU, exportaciones, consultas de contraseñas LAPS y claves BitLocker, y cambios.'),
       h('div', { class: 'tbl-wrap' }, t));
   }).catch(e => box.replaceChildren(h('div', { class: 'err' }, errText(e))));
   return box;

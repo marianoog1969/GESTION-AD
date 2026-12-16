@@ -9,6 +9,7 @@ use adcore::config::AppConfig;
 use adcore::export::{self, ExportTable, Format};
 use adcore::model::{Cell, ObjectKind};
 use adcore::predefined::{self, Predefined};
+use adcore::bitlocker::{BitlockerList, RecoveryKey, RecoveryPassword};
 use adcore::laps::{LapsDetail, LapsList};
 use adcore::query::{QueryResult, QuerySpec, Scope};
 use adcore::store::{AuditEntry, SavedQuery};
@@ -338,4 +339,36 @@ pub async fn laps_rotate(state: State<'_, AppState>, dn: String) -> R<LapsDetail
     let r = c.laps_rotate(&dn).await;
     let _ = state.store.audit(&who(&c), "forzar cambio LAPS", &dn, &match &r { Ok(d) => d.kind_label.clone(), Err(e) => format!("error: {}", e.friendly()) });
     r
+}
+
+// ---------------------------------------------------------------------- BitLocker
+
+#[tauri::command]
+pub async fn bitlocker_list(state: State<'_, AppState>, scope: Scope) -> R<BitlockerList> {
+    let c = client(&state).await?;
+    c.bitlocker_list(&scope, &cfg(&state).managed_dns()).await
+}
+
+#[tauri::command]
+pub async fn bitlocker_keys_of(state: State<'_, AppState>, dn: String) -> R<Vec<RecoveryKey>> {
+    let c = client(&state).await?;
+    c.bitlocker_keys_of(&dn, &cfg(&state).managed_dns()).await
+}
+
+#[tauri::command]
+pub async fn bitlocker_search(state: State<'_, AppState>, text: String, scope: Scope) -> R<Vec<RecoveryKey>> {
+    let c = client(&state).await?;
+    let r = c.bitlocker_search(&text, &scope, &cfg(&state).managed_dns()).await?;
+    let _ = state.store.audit(&who(&c), "buscar clave BitLocker", text.trim(), &format!("{} resultado(s)", r.len()));
+    Ok(r)
+}
+
+/// Lee una clave de recuperación; queda en el registro.
+#[tauri::command]
+pub async fn bitlocker_reveal(state: State<'_, AppState>, dn: String) -> R<RecoveryPassword> {
+    let c = client(&state).await?;
+    let r = c.bitlocker_reveal(&dn).await?;
+    let detail = format!("{} · ID {}{}", r.computer, r.key_id, if r.password.is_some() { "" } else { " · sin acceso" });
+    let _ = state.store.audit(&who(&c), "ver clave BitLocker", &adcore::decode::parent_dn(&dn), &detail);
+    Ok(r)
 }
