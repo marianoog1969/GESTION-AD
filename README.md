@@ -53,7 +53,7 @@ rustup target add x86_64-pc-windows-gnu   # y apt install mingw-w64
 cargo build --release -p consola-ad --target x86_64-pc-windows-gnu
 ```
 
-`.github/workflows/build.yml` genera los instaladores en GitHub Actions al subir una etiqueta `v*`.
+`.github/workflows/build.yml` solo compila y pasa las pruebas en Windows en cada push a `main` y en cada PR; no genera instaladores (se crean en local con `cargo tauri build`).
 
 ## Ver la interfaz sin dominio
 
