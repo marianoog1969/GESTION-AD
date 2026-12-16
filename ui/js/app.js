@@ -107,11 +107,16 @@ function openWizard() {
 
 async function switchOu(o) {
   if (o.dn.toLowerCase() === (S.cfg.managedOu || '').toLowerCase()) return;
+  // Mismo camino que el asistente: recuentos de la OU para abrir la vista que tenga contenido.
+  resetLists();
+  S.view = 'list';
+  root.replaceChildren(h('div', { class: 'empty' }, spinner(), ` Cambiando a ${o.label}…`));
   try {
+    const counts = await call('check_ou', { dn: o.dn }).catch(() => null);
     S.cfg = await call('set_managed_ou', { dn: o.dn, label: o.label });
     toast(`Ahora administras ${o.label}`);
-    ouChanged();
-  } catch (e) { toast(errText(e), true); }
+    await ouChanged(counts);
+  } catch (e) { toast(errText(e), true); render(); }
 }
 
 let ouMenuOpen = false;
