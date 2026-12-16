@@ -146,7 +146,7 @@ export function renderWizard({ onDone, onCancel, toggleTheme }) {
     return h('button', { class: 'btn pri grow', style: { justifyContent: 'center' }, onclick: async () => {
       try {
         S.cfg = await call('set_managed_ou', { dn: W.sel.dn, label: W.sel.name });
-        onDone();
+        onDone(W.check);
       } catch (e) { toast(errText(e), true); }
     } }, text);
   }

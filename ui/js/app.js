@@ -44,7 +44,7 @@ async function connectQuiet() {
     S.domain = await call('connect', {});
     changed();
     const ls = listState(S.kind);
-    if (!ls.result && !ls.loading) runPreset(S.kind, firstPreset(S.kind));
+    if (!ls.result && !ls.loading) await runPreset(S.kind, firstPreset(S.kind));
   } catch (e) {
     S.connError = errText(e);
     changed();
@@ -67,12 +67,36 @@ export function render() {
 onChange(() => render());
 
 // ---------------------------------------------------------------- cambio de OU
-/** Tras elegir otra OU: se descartan los resultados de la anterior y se recarga el listado. */
-function ouChanged() {
+/**
+ * Tras elegir otra OU: se descartan los resultados de la anterior y se abre el listado que
+ * tenga contenido (una OU de estaciones abre Equipos, no Usuarios vacío).
+ * `counts`: recuentos de la prueba de conexión, si los hay.
+ */
+async function ouChanged(counts) {
   resetLists();
   S.view = 'list';
+  if (counts) {
+    const k = pickKind(counts);
+    if (k) S.kind = k;
+    render();
+    connectQuiet();
+    return;
+  }
   render();
-  connectQuiet();
+  await connectQuiet();
+  // Sin recuentos (cambio desde el menú): si la vista actual sale vacía, pasa a la primera que tenga algo.
+  const cur = listState(S.kind);
+  if (!cur.result || cur.result.rows.length || cur.error) return;
+  for (const k of ['user', 'computer', 'group'].filter(x => x !== S.kind)) {
+    await runPreset(k, firstPreset(k));
+    if (listState(k).result?.rows.length) { S.kind = k; render(); return; }
+  }
+}
+
+function pickKind(c) {
+  const order = [['user', c.users], ['computer', c.computers], ['group', c.groups]];
+  if ((order.find(([k]) => k === S.kind)?.[1] || 0) > 0) return S.kind;
+  return order.find(([, n]) => n > 0)?.[0] || null;
 }
 
 function openWizard() {
