@@ -3,6 +3,7 @@
 mod csv_out;
 pub mod metrics;
 mod pdf;
+pub mod secure;
 mod xlsx;
 
 use std::path::Path;
@@ -24,6 +25,9 @@ pub struct ExportTable {
     pub meta: Vec<(String, String)>,
     pub headers: Vec<String>,
     pub rows: Vec<Vec<String>>,
+    /// Contiene secretos (contraseñas, claves de recuperación): solo se exporta a Excel cifrado.
+    #[serde(default)]
+    pub secret: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -48,6 +52,14 @@ pub fn export(table: &ExportTable, format: Format, path: &Path, pdf_style: &str)
     }
 }
 
+/// Excel cifrado con contraseña: la única salida permitida para tablas con secretos.
+pub fn export_encrypted(table: &ExportTable, path: &Path, password: &str) -> Result<()> {
+    let plain = xlsx::to_bytes(table)?;
+    let enc = secure::encrypt_ooxml(&plain, password)?;
+    std::fs::write(path, enc)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -60,6 +72,7 @@ mod tests {
             rows: (0..n)
                 .map(|i| vec![format!("Ana García López {i}"), format!("agarcia{i}"), "Contabilidad".into(), "Bloqueada".into()])
                 .collect(),
+            secret: false,
         }
     }
 
@@ -78,6 +91,16 @@ mod tests {
         let pdf = std::fs::read(dir.join("prueba.pdf")).unwrap();
         assert!(pdf.starts_with(b"%PDF"));
         export(&sample(0), Format::Pdf, &dir.join("vacio.pdf"), "sencillo").unwrap();
+    }
+
+    #[test]
+    fn excel_cifrado() {
+        let dir = std::env::temp_dir().join("adcore-export-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = dir.join("cifrado.xlsx");
+        export_encrypted(&sample(20), &p, "Contraseña-de-prueba-1").unwrap();
+        let b = std::fs::read(&p).unwrap();
+        assert_eq!(&b[..8], &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
     }
 
     #[test]

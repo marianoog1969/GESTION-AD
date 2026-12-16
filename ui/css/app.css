@@ -151,3 +151,20 @@ main{flex:1;min-width:0;display:flex;flex-direction:column}
 #toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:60}
 .toast{background:#0d1424;color:#fff;padding:10px 14px;border-radius:10px;font-size:13px;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:420px}
 .toast.bad{background:#7a1a12;color:#fff}
+
+/* Fase 2 */
+.secret{letter-spacing:.02em;user-select:all}
+.secret.big{font-size:18px;font-weight:600}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px}
+.kpi{padding:14px 16px;display:flex;flex-direction:column;gap:4px;text-align:left;cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:12px;font:inherit;color:inherit}
+.kpi:hover{border-color:var(--acc)}
+.kpi.on{border-color:var(--acc);box-shadow:0 0 0 3px var(--accs)}
+.kpi .n{font-size:26px;font-weight:650;line-height:1.1}
+.kpi .l{font-size:13px;color:var(--muted)}
+.bar{height:6px;border-radius:3px;background:var(--soft);overflow:hidden}
+.bar>span{display:block;height:100%;background:var(--acc)}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.actions{display:flex;flex-wrap:wrap;gap:8px;padding:12px 16px}
+.drop{border:2px dashed var(--line);border-radius:12px;padding:22px;text-align:center;color:var(--muted)}
+.steps-h{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px}
+.steps-h .num{width:24px;height:24px;font-size:12px}

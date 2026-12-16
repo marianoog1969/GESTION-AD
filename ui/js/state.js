@@ -44,6 +44,7 @@ export function visibleColumns(kind) {
 export function resetLists() {
   S.lists = {};
   S.detail = null;
+  S.laps = null; S.bitlocker = null; S.health = null; S.sessions = null;
 }
 
 /** OUs adicionales del ámbito actual. */

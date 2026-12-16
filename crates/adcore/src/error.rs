@@ -16,6 +16,8 @@ pub enum AdError {
     Store(#[from] rusqlite::Error),
     #[error("E/S: {0}")]
     Io(#[from] std::io::Error),
+    #[error("Permiso denegado: {0}")]
+    Denied(String),
     #[error("{0}")]
     Other(String),
 }

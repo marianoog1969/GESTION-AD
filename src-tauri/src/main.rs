@@ -45,6 +45,9 @@ fn main() {
             commands::saved_delete,
             commands::audit_list,
             commands::export_table,
+            commands::laps_list,
+            commands::laps_get,
+            commands::laps_rotate,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Consola AD");

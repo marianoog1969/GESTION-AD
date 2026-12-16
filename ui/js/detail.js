@@ -2,11 +2,12 @@
 import { call } from './api.js';
 import { h, icon, chip, errText, spinner, initials } from './dom.js';
 import { S, changed } from './state.js';
+import { lapsTab } from './laps.js';
 
-export async function openDetail(dn) {
+export async function openDetail(dn, tab = 'resumen') {
   const from = S.view === 'detail' ? S.detail?.from : S.view;
   const stack = S.view === 'detail' && S.detail ? [...(S.detail.stack || []), S.detail.dn] : [];
-  S.detail = { dn, data: null, error: null, tab: 'resumen', from, stack, real: null };
+  S.detail = { dn, data: null, error: null, tab, from, stack, real: null };
   S.view = 'detail';
   changed();
   try {
@@ -41,7 +42,9 @@ export function renderDetail() {
   const writable = o.inManaged && o.writableAttrs.length > 0;
   const tabs = [['resumen', 'Resumen'], ['grupos', `Miembro de (${o.memberOf.length})`]];
   if (o.kind === 'group') tabs.push(['miembros', `Miembros (${o.members.length}${o.membersTruncated ? '+' : ''})`]);
+  if (o.kind === 'computer') tabs.push(['laps', 'LAPS']);
   if (o.kind === 'user' || o.kind === 'computer') tabs.push(['inicio', 'Último inicio real']);
+  if (!tabs.some(t => t[0] === d.tab)) d.tab = 'resumen';
   tabs.push(['atributos', `Atributos (${o.raw.length})`]);
 
   const head = h('div', { class: 'card' },
@@ -72,6 +75,8 @@ export function renderDetail() {
       ? list.map(x => h('a', { tabindex: 0, onclick: () => openDetail(x.dn), onkeydown: e => { if (e.key === 'Enter') openDetail(x.dn); } }, h('span', null, x.name), h('span', { class: 'small muted' }, x.detail)))
       : h('div', { class: 'empty' }, d.tab === 'grupos' ? 'No es miembro de ningún grupo (aparte del grupo principal).' : 'El grupo no tiene miembros.'));
     if (d.tab === 'miembros' && o.membersTruncated) bodyEl.prepend(h('div', { class: 'note' }, 'Se muestran los primeros 5.000 miembros.'));
+  } else if (d.tab === 'laps') {
+    bodyEl = lapsTab(d);
   } else if (d.tab === 'inicio') {
     bodyEl = realLogonTab(d);
   } else {

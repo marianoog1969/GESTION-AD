@@ -24,8 +24,16 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
 - **Registro** local de conexiones, cambio de OU y exportaciones.
 - Modo claro/oscuro.
 
-Pendiente (fase 2): LAPS (Windows LAPS y legacy), BitLocker, panel de salud de la OU, acciones masivas desde CSV,
-usuario conectado por equipo, acciones de administración (desbloquear, restablecer, habilitar, editar), caché SQLite.
+## Fase 2 (en curso)
+
+- **LAPS** (0.2.0): Windows LAPS (en claro y **cifrada con DPAPI-NG**, descifrada por Windows con tu cuenta, con
+  historial) y LAPS heredado (`ms-Mcs-AdmPwd`). Pestaña LAPS en la ficha de equipo (mostrar, copiar con borrado del
+  portapapeles a los 30 s, forzar cambio) y listado con variante, caducidad y estado. Cada consulta de contraseña
+  queda en el Registro.
+- **Exportaciones con secretos**: solo a Excel cifrado con contraseña (cifrado Agile de Office, AES-256/SHA-512).
+
+Pendiente: BitLocker, panel de salud de la OU, acciones masivas desde CSV, usuario conectado por equipo,
+acciones de administración (desbloquear, restablecer, habilitar, editar), caché SQLite.
 
 ## Ejecutar sin instalar
 

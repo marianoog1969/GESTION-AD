@@ -9,7 +9,8 @@ use adcore::config::AppConfig;
 use adcore::export::{self, ExportTable, Format};
 use adcore::model::{Cell, ObjectKind};
 use adcore::predefined::{self, Predefined};
-use adcore::query::{QueryResult, QuerySpec};
+use adcore::laps::{LapsDetail, LapsList};
+use adcore::query::{QueryResult, QuerySpec, Scope};
 use adcore::store::{AuditEntry, SavedQuery};
 use adcore::{AdClient, AdError};
 use serde::{Deserialize, Serialize};
@@ -256,7 +257,20 @@ pub async fn export_table(
     table: ExportTable,
     format: Format,
     file_name: String,
+    password: Option<String>,
 ) -> R<Option<String>> {
+    // Las tablas con secretos solo salen en Excel cifrado con contraseña.
+    let password = if table.secret {
+        if format != Format::Xlsx {
+            return Err(AdError::Export("esta tabla contiene contraseñas o claves: solo se puede exportar a Excel cifrado".into()));
+        }
+        match password.filter(|p| !p.is_empty()) {
+            Some(p) => Some(p),
+            None => return Err(AdError::Export("falta la contraseña para cifrar el archivo".into())),
+        }
+    } else {
+        None
+    };
     let (label, ext) = match format {
         Format::Csv => ("CSV (separado por ;)", "csv"),
         Format::Xlsx => ("Libro de Excel", "xlsx"),
@@ -276,7 +290,11 @@ pub async fn export_table(
     let style = cfg(&state).pdf_style;
     let t2 = table.clone();
     let p2 = path.clone();
-    tauri::async_runtime::spawn_blocking(move || export::export(&t2, format, &p2, &style))
+    let pw = password.clone();
+    tauri::async_runtime::spawn_blocking(move || match pw {
+        Some(pw) => export::export_encrypted(&t2, &p2, &pw),
+        None => export::export(&t2, format, &p2, &style),
+    })
         .await
         .map_err(|e| AdError::Export(e.to_string()))??;
     let user = state.client.read().await.as_ref().map(who).unwrap_or_default();
@@ -284,7 +302,40 @@ pub async fn export_table(
         &user,
         "exportar",
         &table.title,
-        &format!("{ext}, {} filas → {}", table.rows.len(), path.display()),
+        &format!("{ext}{}, {} filas → {}", if password.is_some() { " cifrado" } else { "" }, table.rows.len(), path.display()),
     );
     Ok(Some(path.display().to_string()))
+}
+
+// ---------------------------------------------------------------------- LAPS
+
+#[tauri::command]
+pub async fn laps_list(state: State<'_, AppState>, scope: Scope) -> R<LapsList> {
+    let c = client(&state).await?;
+    c.laps_list(&scope, &cfg(&state).managed_dns()).await
+}
+
+/// Estado LAPS de un equipo; con `reveal` también la contraseña (queda en el registro).
+#[tauri::command]
+pub async fn laps_get(state: State<'_, AppState>, dn: String, reveal: Option<bool>) -> R<LapsDetail> {
+    let c = client(&state).await?;
+    let reveal = reveal.unwrap_or(false);
+    let d = c.laps_get(&dn, reveal).await?;
+    if reveal {
+        let detail = match (&d.current, &d.note) {
+            (Some(_), _) => format!("{}{}{}", d.kind_label, if d.encrypted { " (cifrada)" } else { "" }, if d.history.is_empty() { String::new() } else { format!(", {} anteriores", d.history.len()) }),
+            (None, Some(n)) => format!("sin acceso: {n}"),
+            _ => "sin contraseña".into(),
+        };
+        let _ = state.store.audit(&who(&c), "ver contraseña LAPS", &dn, &detail);
+    }
+    Ok(d)
+}
+
+#[tauri::command]
+pub async fn laps_rotate(state: State<'_, AppState>, dn: String) -> R<LapsDetail> {
+    let c = client(&state).await?;
+    let r = c.laps_rotate(&dn).await;
+    let _ = state.store.audit(&who(&c), "forzar cambio LAPS", &dn, &match &r { Ok(d) => d.kind_label.clone(), Err(e) => format!("error: {}", e.friendly()) });
+    r
 }

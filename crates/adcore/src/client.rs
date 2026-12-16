@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use ldap3::adapters::{Adapter, EntriesOnly, PagedResults};
 use ldap3::exop::{WhoAmI, WhoAmIResp};
-use ldap3::{Ldap, LdapConnAsync, LdapConnSettings, Scope as LdapScope, SearchEntry, SearchOptions};
+use ldap3::{Ldap, LdapConnAsync, LdapConnSettings, Mod, Scope as LdapScope, SearchEntry, SearchOptions};
 use serde::Serialize;
 
 use crate::attrs::{self, RenderCtx};
@@ -14,6 +14,7 @@ use crate::decode::{self, uac};
 use crate::discovery::{self, Locator};
 use crate::error::{AdError, Result};
 use crate::filter;
+use crate::laps::{self, LapsDetail, LapsList, LapsRow};
 use crate::model::{Cell, Entry, ObjectKind};
 use crate::query::{self, QueryResult, QuerySpec, Scope};
 
@@ -187,7 +188,7 @@ pub struct RealLastLogon {
     pub per_dc: Vec<DcLogon>,
 }
 
-const BINARY_ATTRS: &[&str] = &["objectsid", "objectguid", "msexchmailboxguid", "thumbnailphoto", "usercertificate", "msds-generationid", "logonhours", "jpegphoto", "mS-DS-CreatorSID"];
+const BINARY_ATTRS: &[&str] = &["mslaps-encryptedpassword", "mslaps-encryptedpasswordhistory", "msfve-recoveryguid", "msfve-volumeguid", "objectsid", "objectguid", "msexchmailboxguid", "thumbnailphoto", "usercertificate", "msds-generationid", "logonhours", "jpegphoto", "mS-DS-CreatorSID"];
 const FILETIME_ATTRS: &[&str] = &["lastlogon", "lastlogontimestamp", "pwdlastset", "accountexpires", "lockouttime", "badpasswordtime", "lastlogoff", "msds-userpasswordexpirytimecomputed", "ms-mcs-admpwdexpirationtime", "mslaps-passwordexpirationtime"];
 
 impl AdClient {
@@ -691,6 +692,109 @@ impl AdClient {
         })
     }
 
+    // ------------------------------------------------------------------ escritura
+
+    /// Modifica atributos de un objeto. Los errores de AD se traducen a mensajes claros.
+    pub async fn modify(&self, dn: &str, mods: Vec<Mod<Vec<u8>>>) -> Result<()> {
+        let mut ldap = self.ldap.clone();
+        let res = ldap.with_timeout(OP_TIMEOUT).modify(dn, mods).await?;
+        match res.rc {
+            0 => Ok(()),
+            50 => Err(AdError::Denied("no tienes permiso para hacer este cambio en este objeto".into())),
+            19 => Err(AdError::Denied(format!("AD rechazó el valor por una restricción{}", ad_reason(&res.text)))),
+            53 => Err(AdError::Denied(format!("AD no acepta el cambio{}", ad_reason(&res.text)))),
+            _ => {
+                res.success()?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Sustituye el valor (texto) de un atributo; vacío lo borra.
+    pub async fn set_text(&self, dn: &str, attr: &str, value: &str) -> Result<()> {
+        let vals: std::collections::HashSet<Vec<u8>> =
+            if value.is_empty() { Default::default() } else { [value.as_bytes().to_vec()].into() };
+        self.modify(dn, vec![Mod::Replace(attr.as_bytes().to_vec(), vals)]).await
+    }
+
+    // ------------------------------------------------------------------ LAPS
+
+    /// Comprueba qué atributos existen en el esquema.
+    pub async fn schema_has(&self, names: &[&str]) -> Vec<bool> {
+        if self.info.config_nc.is_empty() {
+            return vec![false; names.len()];
+        }
+        let base = format!("CN=Schema,{}", self.info.config_nc);
+        let f = format!("(|{})", names.iter().map(|n| format!("(lDAPDisplayName={})", filter::escape(n))).collect::<String>());
+        let found: Vec<String> = match self.search_entries(&base, LdapScope::OneLevel, &f, &["lDAPDisplayName"], 50).await {
+            Ok((v, _)) => v.iter().filter_map(|e| e.first("lDAPDisplayName").map(str::to_ascii_lowercase)).collect(),
+            Err(_) => vec![],
+        };
+        names.iter().map(|n| found.contains(&n.to_ascii_lowercase())).collect()
+    }
+
+    /// Equipos del ámbito con su estado LAPS (sin contraseñas).
+    pub async fn laps_list(&self, scope: &Scope, managed: &[String]) -> Result<LapsList> {
+        let bases = self.bases_for(scope, managed)?;
+        let attrs = laps::LIST_ATTRS.iter().map(|s| s.to_string()).collect();
+        let (entries, truncated) = self.search_bases(&bases, "(objectCategory=computer)", attrs, self.max_results).await?;
+        let schema = self.schema_has(&[laps::A_WIN_EXP, laps::A_LEGACY_EXP]).await;
+        let mut rows: Vec<LapsRow> = entries
+            .iter()
+            .map(|e| {
+                let (kind, exp, state) = laps::kind_and_state(e);
+                LapsRow {
+                    dn: e.dn.clone(),
+                    name: e.first("cn").map(str::to_string).unwrap_or_else(|| decode::rdn_value(&e.dn)),
+                    dns: e.first("dNSHostName").unwrap_or("").to_string(),
+                    os: e.first("operatingSystem").unwrap_or("").to_string(),
+                    kind,
+                    kind_label: kind.label().into(),
+                    expires: laps::expires_cell(exp),
+                    state,
+                    in_managed: decode::dn_is_under_any(&e.dn, managed),
+                }
+            })
+            .collect();
+        rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        Ok(LapsList {
+            rows,
+            schema_windows: schema[0],
+            schema_legacy: schema[1],
+            truncated,
+            base: bases.iter().map(|(b, _)| b.as_str()).collect::<Vec<_>>().join(" + "),
+        })
+    }
+
+    /// LAPS de un equipo. Con `reveal` lee y descifra la contraseña; sin él, solo el estado.
+    pub async fn laps_get(&self, dn: &str, reveal: bool) -> Result<LapsDetail> {
+        let attrs = if reveal { laps::SECRET_ATTRS } else { laps::STATUS_ATTRS };
+        let e = self.read(dn, attrs).await?.ok_or_else(|| AdError::Query("el equipo ya no existe".into()))?;
+        if e.kind() != ObjectKind::Computer {
+            return Err(AdError::Query("LAPS solo se aplica a equipos".into()));
+        }
+        if !reveal {
+            let mut d = laps::detail(&e);
+            d.note = None;
+            return Ok(d);
+        }
+        // El descifrado de DPAPI-NG habla con el DC por RPC: fuera del hilo asíncrono.
+        tokio::task::spawn_blocking(move || laps::detail(&e)).await.map_err(|e| AdError::Other(e.to_string()))
+    }
+
+    /// Fuerza el cambio de la contraseña LAPS: el equipo la renovará en el próximo ciclo de directiva.
+    pub async fn laps_rotate(&self, dn: &str) -> Result<LapsDetail> {
+        let d = self.laps_get(dn, false).await?;
+        let attr = match d.kind {
+            laps::LapsKind::Windows => laps::A_WIN_EXP,
+            laps::LapsKind::Legacy => laps::A_LEGACY_EXP,
+            laps::LapsKind::None => return Err(AdError::Query("este equipo no tiene LAPS".into())),
+        };
+        let now = decode::utc_to_filetime(chrono::Utc::now()).to_string();
+        self.set_text(dn, attr, &now).await?;
+        self.laps_get(dn, false).await
+    }
+
     /// Conexión adicional con otro DC usando las mismas credenciales.
     async fn connect_to(&self, server: &str) -> Result<AdClient> {
         let (ldap, channel) = open(server, self.use_ldaps).await?;
@@ -789,6 +893,13 @@ impl AdClient {
             })
             .collect())
     }
+}
+
+/// Texto de error de AD («0000052D: … »), sin el código interno.
+fn ad_reason(text: &str) -> String {
+    let t = text.trim().trim_end_matches('\0');
+    let t = t.split_once(": ").map(|(_, r)| r).unwrap_or(t).trim();
+    if t.is_empty() { String::new() } else { format!(": {t}") }
 }
 
 /// Algunos atributos binarios pueden llegar como texto si sus bytes resultan ser UTF-8 válido.

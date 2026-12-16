@@ -12,6 +12,7 @@ pub mod discovery;
 pub mod error;
 pub mod export;
 pub mod filter;
+pub mod laps;
 pub mod model;
 pub mod predefined;
 pub mod query;

@@ -38,6 +38,10 @@ const computers = Array.from({ length: 18 }, (_, i) => {
   const ou = i < 14 ? 'Equipos' : 'Sede Sur';
   return { kind: 'computer', dn: `CN=${name},${ouDn[ou]}`, name, sam: name + '$', os: i >= 14 ? OS[3] : pickOne(OS.slice(0, 3)), ver: '10.0 (22631)', dns: `${name.toLowerCase()}.corp.local`, disabled: i === 6, last: now - (i === 5 ? 120 : Math.floor(rnd() * 10)) * day, created: now - 400 * day, groups: [] };
 });
+// LAPS ficticio: Windows LAPS (algunos cifrados), heredado, sin LAPS y alguno caducado.
+computers.forEach((c, i) => {
+  c.laps = i % 7 === 3 ? null : { kind: i % 3 === 0 ? 'legacy' : 'windows', enc: i % 2 === 0, exp: now + (i === 5 || i === 9 ? -6 : 4 + (i % 25)) * day, pw: `Mx${(i * 7919).toString(36)}-Kq${i}#vT${(i * 31) % 97}`, upd: now - (26 - (i % 25)) * day };
+});
 const groups = ['GG-Contabilidad-Norte', 'GG-Compras-Norte', 'GG-Impresoras-Norte', 'GG-VPN', 'GL-Carpeta-Compartida', 'GG-Vacío-Pruebas'].map((name, i) => ({
   kind: 'group', dn: `CN=${name},${ouDn[i < 3 || i === 5 ? 'Grupos' : 'Servicios Centrales']}`, name, sam: name, security: i !== 4, scope: name.startsWith('GL') ? 'Dominio local' : 'Global', members: [], created: now - 600 * day,
 }));
@@ -151,8 +155,23 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const P = (id, label, kind, conditions = [], post = null, columns = []) => ({ id, label, kind, spec: { kind, scope: { type: 'managed' }, matchAll: true, conditions, rawFilter: null, columns, post } });
 const C = (field, op, value = '') => ({ field, op, value });
 
+const lapsState = c => {
+  if (!c.laps) return { t: 'Sin LAPS', tone: 'bad' };
+  if (c.laps.exp < now) return { t: `Caducada hace ${Math.floor((now - c.laps.exp) / day)} días`, tone: 'warn' };
+  return { t: 'Vigente', tone: 'ok' };
+};
+const lapsLabel = c => !c.laps ? 'Sin LAPS' : c.laps.kind === 'legacy' ? 'LAPS heredado' : 'Windows LAPS';
+const lapsDetail = (c, reveal) => ({
+  dn: c.dn, name: c.name, kind: c.laps ? c.laps.kind : 'none', kindLabel: lapsLabel(c), encrypted: !!c.laps?.enc && c.laps.kind === 'windows',
+  current: reveal && c.laps ? { account: c.laps.kind === 'windows' ? 'Administrador' : null, password: c.laps.pw, updated: c.laps.kind === 'windows' ? fmt(c.laps.upd) : null } : null,
+  history: reveal && c.laps?.kind === 'windows' && c.laps.enc ? [1, 2].map(k => ({ account: 'Administrador', password: `Old${k}-${c.laps.pw.slice(2, 9)}`, updated: fmt(c.laps.upd - k * 30 * day) })) : [],
+  expires: c.laps ? fmt(c.laps.exp) : null, state: lapsState(c),
+  note: reveal && !c.laps ? 'Este equipo no tiene contraseña LAPS en el directorio.' : null, canRotate: !!c.laps && inScope(c.dn),
+});
+const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
+
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.1.4' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.2.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -235,12 +254,36 @@ const handlers = {
     const per = ['dc01.corp.local', 'dc02.corp.local', 'dc03.corp.local'].map((dc, i) => ({ dc, value: o?.last ? fmt(o.last - i * 3 * 3600000) : null, error: null }));
     return { best: per[0].value, bestDc: o?.last ? 'dc01.corp.local' : null, perDc: per };
   },
+  laps_list: async ({ scope }) => {
+    await wait(300);
+    const list = computers.filter(c => scope.type === 'domain' || inScope(c.dn));
+    return {
+      rows: list.map(c => ({ dn: c.dn, name: c.name, dns: c.dns, os: c.os, kind: c.laps ? c.laps.kind : 'none', kindLabel: lapsLabel(c), expires: c.laps ? { t: fmt(c.laps.exp), k: new Date(c.laps.exp).toISOString() } : { t: '', k: '0' }, state: lapsState(c), inManaged: inScope(c.dn) })).sort((a, b) => a.name.localeCompare(b.name)),
+      schemaWindows: true, schemaLegacy: true, truncated: false, base: scope.type === 'domain' ? DOM : scopeDns().join(' + '),
+    };
+  },
+  laps_get: async ({ dn, reveal }) => {
+    await wait(reveal ? 350 : 120);
+    const c = computers.find(x => x.dn === dn);
+    if (!c) throw 'LAPS solo se aplica a equipos';
+    if (reveal) logAudit('ver contraseña LAPS', dn, lapsLabel(c));
+    return lapsDetail(c, reveal);
+  },
+  laps_rotate: async ({ dn }) => {
+    await wait(300);
+    const c = computers.find(x => x.dn === dn);
+    if (!c?.laps) throw 'este equipo no tiene LAPS';
+    if (!inScope(dn)) throw 'Permiso denegado: no tienes permiso para hacer este cambio en este objeto';
+    c.laps.exp = now; logAudit('forzar cambio LAPS', dn, lapsLabel(c));
+    return lapsDetail(c, false);
+  },
   saved_list: () => saved,
   saved_save: ({ name, spec }) => { saved = saved.filter(s => s.name !== name); saved.push({ id: saved.length + 1, name, spec, created: new Date().toISOString() }); return saved.length; },
   saved_delete: ({ id }) => { saved = saved.filter(s => s.id !== id); },
   audit_list: () => audit,
-  export_table: ({ table, format }) => {
-    audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action: 'exportar', target: table.title, detail: `${format}, ${table.rows.length} filas (demostración: no se guarda archivo)` });
+  export_table: ({ table, format, password }) => {
+    if (table.secret && (format !== 'xlsx' || !password)) throw 'esta tabla contiene contraseñas o claves: solo se puede exportar a Excel cifrado';
+    audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action: 'exportar', target: table.title, detail: `${format}${password ? ' cifrado' : ''}, ${table.rows.length} filas (demostración: no se guarda archivo)` });
     return null;
   },
 };
