@@ -630,16 +630,19 @@ function renderSettings() {
     inactive: h('input', { class: 'input', type: 'number', min: 1, value: c.inactiveDays, style: { width: '100px' } }),
     max: h('input', { class: 'input', type: 'number', min: 100, step: 1000, value: c.maxResults, style: { width: '120px' } }),
     page: h('input', { class: 'input', type: 'number', min: 50, max: 1000, value: c.pageSize, style: { width: '100px' } }),
+    save: h('select', { class: 'select' }, h('option', { value: 'descargas' }, 'Directamente en Descargas'), h('option', { value: 'preguntar' }, 'Preguntar dónde guardar cada vez')),
+    open: h('input', { type: 'checkbox', checked: !!c.exportOpen }),
     pdf: h('select', { class: 'select' }, h('option', { value: 'sencillo' }, 'Sencillo'), h('option', { value: 'cis', disabled: true }, 'Institucional CIS (pendiente)')),
   };
   f.pdf.value = c.pdfStyle;
+  f.save.value = c.exportSave || 'descargas';
   const line = (label, ctl, help) => h('div', { style: { display: 'grid', gridTemplateColumns: '240px 1fr', gap: '12px', padding: '12px 16px', borderBottom: '1px solid var(--line)', alignItems: 'center' } },
     h('div', null, h('div', { style: { fontWeight: 500 } }, label), help ? h('div', { class: 'small muted' }, help) : null), h('div', null, ctl));
   const save = async () => {
     try {
       S.cfg = await call('update_settings', { s: {
         serverOverride: f.server.value, useLdaps: f.ldaps.checked, inactiveDays: +f.inactive.value,
-        maxResults: +f.max.value, pageSize: +f.page.value, pdfStyle: f.pdf.value,
+        maxResults: +f.max.value, pageSize: +f.page.value, pdfStyle: f.pdf.value, exportSave: f.save.value, exportOpen: f.open.checked,
       } });
       S.predefined = await call('predefined');
       toast('Ajustes guardados');
@@ -673,6 +676,8 @@ function renderSettings() {
       line('Máximo de resultados', f.max, 'Protege la memoria en dominios grandes.'),
       line('Tamaño de página LDAP', f.page)),
     h('div', { class: 'card' }, h('h3', null, 'Exportación'),
+      line('Dónde se guardan', f.save, 'En Descargas no se pregunta nada; si el nombre ya existe se añade (2), (3)…'),
+      line('Al terminar', h('label', { class: 'check' }, f.open, 'Abrir el archivo automáticamente'), 'Siempre sale un aviso con «Abrir» y «Abrir carpeta».'),
       line('Estilo del PDF', f.pdf, 'El estilo institucional se podrá elegir aquí cuando esté listo.')),
     h('div', null, h('button', { class: 'btn pri', onclick: save }, 'Guardar ajustes')),
     h('div', { class: 'small muted' }, `Consola AD ${S.version}${isDemo() ? ' · modo demostración con datos ficticios' : ''}`));

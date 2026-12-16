@@ -27,6 +27,10 @@ pub struct AppConfig {
     pub theme: String,
     /// Estilo de PDF: "sencillo" (y más adelante "cis").
     pub pdf_style: String,
+    /// Dónde se guardan las exportaciones: "descargas" (directo, sin preguntar) o "preguntar".
+    pub export_save: String,
+    /// Abrir el archivo en cuanto se exporta.
+    pub export_open: bool,
     /// Columnas visibles elegidas por tipo de objeto.
     pub columns: BTreeMap<String, Vec<String>>,
     /// OUs usadas recientemente (la actual incluida), para cambiar de una a otra con un clic.
@@ -59,6 +63,8 @@ impl Default for AppConfig {
             inactive_days: 90,
             theme: "system".into(),
             pdf_style: "sencillo".into(),
+            export_save: "descargas".into(),
+            export_open: false,
             columns: BTreeMap::new(),
             recent_ous: Vec::new(),
             extra_ous: BTreeMap::new(),

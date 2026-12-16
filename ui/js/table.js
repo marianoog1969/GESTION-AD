@@ -122,8 +122,20 @@ export async function exportRows(title, meta, columns, rows, format, secret = fa
   try {
     const stamp = new Date().toISOString().slice(0, 10);
     const path = await call('export_table', { table, format, fileName: `${title.replace(/ · /g, ' - ')} ${stamp}`, password });
-    if (path) toast(`Exportado${secret ? ' (cifrado)' : ''}: ${path}`);
+    afterExport(path, secret);
   } catch (e) { toast(errText(e), true); }
+}
+
+/** Aviso tras exportar, con «Abrir» y «Abrir carpeta». Si así se eligió en Ajustes, lo abre directamente. */
+export function afterExport(path, secret = false) {
+  if (!path) return;
+  const open = () => call('open_export', { path }).catch(e => toast(errText(e), true));
+  const reveal = () => call('reveal_export', { path }).catch(e => toast(errText(e), true));
+  const name = path.split(/[\\/]/).pop();
+  const where = path.slice(0, path.length - name.length).replace(/[\\/]$/, '');
+  toast(h('span', null, h('b', null, `Exportado${secret ? ' (cifrado)' : ''}: `), name, h('br'), h('span', { class: 'small' }, where)),
+    { ms: 12000, actions: [{ label: 'Abrir', icon: 'expand', fn: open }, { label: 'Abrir carpeta', icon: 'ou', fn: reveal }] });
+  if (S.cfg?.exportOpen) open();
 }
 
 /** Ejecuta `fn` sobre cada elemento con como mucho `n` a la vez. */

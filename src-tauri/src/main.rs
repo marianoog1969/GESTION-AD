@@ -15,6 +15,8 @@ pub struct AppState {
     pub cfg: Mutex<AppConfig>,
     pub client: RwLock<Option<adcore::AdClient>>,
     pub store: Store,
+    /// Archivos exportados en esta sesión: los únicos que «Abrir» y «Abrir carpeta» aceptan.
+    pub exported: Mutex<Vec<std::path::PathBuf>>,
 }
 
 fn main() {
@@ -24,7 +26,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(AppState { cfg: Mutex::new(cfg), client: RwLock::new(None), store, cancel: Default::default() })
+        .manage(AppState { cfg: Mutex::new(cfg), client: RwLock::new(None), store, cancel: Default::default(), exported: Default::default() })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
             commands::connect,
@@ -51,6 +53,8 @@ fn main() {
             commands::saved_delete,
             commands::audit_list,
             commands::export_table,
+            commands::open_export,
+            commands::reveal_export,
             commands::laps_list,
             commands::laps_get,
             commands::laps_rotate,
