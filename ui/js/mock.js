@@ -187,10 +187,22 @@ const mustManage = dn => {
   if (!inScope(dn)) throw 'Permiso denegado: el objeto está fuera de tu ámbito: solo lectura';
   return o;
 };
+const bus = {};
+export function listen(event, cb) { (bus[event] ||= new Set()).add(cb); return () => bus[event].delete(cb); }
+const emit = (event, payload) => bus[event]?.forEach(cb => cb(payload));
+const mockSessions = c => {
+  if (c.disabled) return null;
+  const i = computers.indexOf(c);
+  if (i % 6 === 4) return { err: 'no responde en el puerto 445 (apagado, fuera de la red o cortafuegos)' };
+  if (i % 9 === 7) return { err: 'acceso denegado: tu cuenta no es administradora en ese equipo' };
+  const u = users.filter((_, k) => k % 14 === i % 14 || (i === 2 && k === 0));
+  return { users: u.map(x => ({ account: `CORP\\${x.sam}`, dn: x.dn, name: x.name })) };
+};
+const hostResult = c => { const r = mockSessions(c) || { err: 'deshabilitado' }; return { dn: c.dn, name: c.name, host: c.dns, users: r.users || [], error: r.err || null, ms: r.err ? 1500 : 120 + Math.floor(rnd() * 400) }; };
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.2.2' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.2.3' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -346,6 +358,14 @@ const handlers = {
     const map = { displayName: 'name', description: 'desc', title: 'title', department: 'dept', telephoneNumber: 'phone', mail: 'mail' };
     const before = o[map[attr]] || ''; if (map[attr]) o[map[attr]] = value.trim();
     logAudit('editar', dn, `${attr}: «${before}» → «${value.trim()}»`);
+  },
+  sessions_of_computer: async ({ dn }) => { await wait(500); const c = computers.find(x => x.dn === dn); if (!c) throw 'solo se pueden consultar sesiones de equipos'; return hostResult(c); },
+  sessions_scan: async ({ scope }) => {
+    const pcs = computers.filter(c => !c.disabled && (scope.type === 'domain' || inScope(c.dn)));
+    const out = [];
+    for (let k = 0; k < pcs.length; k++) { await wait(70); out.push(hostResult(pcs[k])); emit('sessions-progress', [k + 1, pcs.length]); }
+    logAudit('consultar sesiones', `${out.length} equipos`, `${out.filter(r => !r.error).length} respondieron`);
+    return out;
   },
   saved_list: () => saved,
   saved_save: ({ name, spec }) => { saved = saved.filter(s => s.name !== name); saved.push({ id: saved.length + 1, name, spec, created: new Date().toISOString() }); return saved.length; },

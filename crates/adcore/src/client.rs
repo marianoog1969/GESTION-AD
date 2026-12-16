@@ -16,6 +16,7 @@ use crate::error::{AdError, Result};
 use crate::admin::{self, AdminInfo};
 use crate::bitlocker::{self, BitlockerComputer, BitlockerList, RecoveryKey, RecoveryPassword};
 use crate::filter;
+use crate::sessions::{self, HostSessions};
 use crate::laps::{self, LapsDetail, LapsList, LapsRow};
 use crate::model::{Cell, Entry, ObjectKind};
 use crate::query::{self, QueryResult, QuerySpec, Scope};
@@ -774,6 +775,68 @@ impl AdClient {
         let before = e.all(attr).join("\n");
         self.set_text(dn, attr, value.trim()).await?;
         Ok(before)
+    }
+
+    // ------------------------------------------------------------------ sesiones
+
+    /// Añade a cada cuenta con sesión su DN y nombre en AD.
+    async fn resolve_session_users(&self, hosts: &mut [HostSessions]) {
+        let mut sams: Vec<String> = hosts
+            .iter()
+            .flat_map(|h| h.users.iter().map(|u| u.account.rsplit('\\').next().unwrap_or(&u.account).to_lowercase()))
+            .collect();
+        sams.sort();
+        sams.dedup();
+        let mut found: HashMap<String, (String, String)> = HashMap::new();
+        for chunk in sams.chunks(100) {
+            let f = format!("(&(objectCategory=person)(objectClass=user)(|{}))", chunk.iter().map(|s| format!("(sAMAccountName={})", filter::escape(s))).collect::<String>());
+            if let Ok((v, _)) = self.search_entries(&self.info.default_nc, LdapScope::Subtree, &f, &["sAMAccountName", "displayName", "cn"], 1000).await {
+                for e in v {
+                    if let Some(sam) = e.first("sAMAccountName") {
+                        let name = e.first("displayName").or_else(|| e.first("cn")).unwrap_or(sam).to_string();
+                        found.insert(sam.to_lowercase(), (e.dn.clone(), name));
+                    }
+                }
+            }
+        }
+        for h in hosts.iter_mut() {
+            for u in h.users.iter_mut() {
+                let sam = u.account.rsplit('\\').next().unwrap_or(&u.account).to_lowercase();
+                if let Some((dn, name)) = found.get(&sam) {
+                    u.dn = Some(dn.clone());
+                    u.name = Some(name.clone());
+                }
+            }
+        }
+    }
+
+    /// Usuarios con sesión en un equipo.
+    pub async fn sessions_of_computer(&self, dn: &str) -> Result<HostSessions> {
+        let e = self.read(dn, &["cn", "dNSHostName", "objectClass"]).await?.ok_or_else(|| AdError::Query("el equipo ya no existe".into()))?;
+        if e.kind() != ObjectKind::Computer {
+            return Err(AdError::Query("solo se pueden consultar sesiones de equipos".into()));
+        }
+        let host = e.first("dNSHostName").unwrap_or("").to_string();
+        let mut r = sessions::scan(vec![(dn.to_string(), e.first("cn").unwrap_or("").to_string(), host)], 1, |_, _| {}).await;
+        self.resolve_session_users(&mut r).await;
+        r.pop().ok_or_else(|| AdError::Other("sin resultado".into()))
+    }
+
+    /// Sesiones en todos los equipos habilitados del ámbito.
+    pub async fn sessions_scan<F>(&self, scope: &Scope, managed: &[String], progress: F) -> Result<Vec<HostSessions>>
+    where
+        F: Fn(usize, usize) + Send + Sync + 'static,
+    {
+        let bases = self.bases_for(scope, managed)?;
+        let f = format!("(&(objectCategory=computer)(!(userAccountControl:{}:=2)))", filter::MATCH_BIT_AND);
+        let (pcs, _) = self.search_bases(&bases, &f, vec!["cn".into(), "dNSHostName".into()], 5000).await?;
+        let hosts = pcs
+            .iter()
+            .map(|e| (e.dn.clone(), e.first("cn").map(str::to_string).unwrap_or_else(|| decode::rdn_value(&e.dn)), e.first("dNSHostName").unwrap_or("").to_string()))
+            .collect();
+        let mut r = sessions::scan(hosts, 32, progress).await;
+        self.resolve_session_users(&mut r).await;
+        Ok(r)
     }
 
     // ------------------------------------------------------------------ LAPS

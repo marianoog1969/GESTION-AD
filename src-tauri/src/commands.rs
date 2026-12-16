@@ -11,11 +11,12 @@ use adcore::model::{Cell, ObjectKind};
 use adcore::predefined::{self, Predefined};
 use adcore::bitlocker::{BitlockerList, RecoveryKey, RecoveryPassword};
 use adcore::laps::{LapsDetail, LapsList};
+use adcore::sessions::HostSessions;
 use adcore::query::{QueryResult, QuerySpec, Scope};
 use adcore::store::{AuditEntry, SavedQuery};
 use adcore::{AdClient, AdError};
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::AppState;
@@ -452,4 +453,26 @@ pub async fn admin_set_field(state: State<'_, AppState>, dn: String, attr: Strin
         Err(_) => attr.clone(),
     };
     audited(&state, &c, "editar", &dn, &ok, r).map(|_| ())
+}
+
+// ---------------------------------------------------------------------- sesiones
+
+#[tauri::command]
+pub async fn sessions_of_computer(state: State<'_, AppState>, dn: String) -> R<HostSessions> {
+    let c = client(&state).await?;
+    c.sessions_of_computer(&dn).await
+}
+
+/// Recorre los equipos del ámbito. Avisa del progreso con el evento `sessions-progress` ([hechos, total]).
+#[tauri::command]
+pub async fn sessions_scan(app: tauri::AppHandle, state: State<'_, AppState>, scope: Scope) -> R<Vec<HostSessions>> {
+    let c = client(&state).await?;
+    let r = c
+        .sessions_scan(&scope, &cfg(&state).managed_dns(), move |done, total| {
+            let _ = app.emit("sessions-progress", (done, total));
+        })
+        .await?;
+    let ok = r.iter().filter(|h| h.error.is_none()).count();
+    let _ = state.store.audit(&who(&c), "consultar sesiones", &format!("{} equipos", r.len()), &format!("{ok} respondieron"));
+    Ok(r)
 }

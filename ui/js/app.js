@@ -6,6 +6,7 @@ import { renderList, runPreset, addScopeOu } from './list.js';
 import { renderDetail, openDetail } from './detail.js';
 import { renderLaps } from './laps.js';
 import { renderBitlocker } from './bitlocker.js';
+import { renderSessions } from './sessions.js';
 
 const root = document.getElementById('app');
 
@@ -175,9 +176,10 @@ function sidebar() {
       navItem('group', 'Grupos', 'group'),
       navItem('ou', 'Unidades org.', 'ou'),
       navItem('saved', 'Mis consultas', 'query', { view: 'saved' }),
-      h('div', { class: 'sep' }, 'SEGURIDAD'),
+      h('div', { class: 'sep' }, 'SEGURIDAD Y EQUIPOS'),
       navItem('laps', 'LAPS', 'laps', { view: 'laps' }),
       navItem('bitlocker', 'BitLocker', 'lock', { view: 'bitlocker' }),
+      navItem('sesiones', 'Sesiones abiertas', 'monitor', { view: 'sesiones' }),
       h('div', { class: 'sep' }, 'PRÓXIMAMENTE'),
       navItem('salud', 'Salud de la OU', 'health', { soon: true }),
       navItem('masivas', 'Acciones masivas', 'bulk', { soon: true }),
@@ -194,7 +196,7 @@ function sidebar() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker' };
+  const titles = { saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -223,6 +225,7 @@ function body() {
   else if (S.view === 'saved') wrap.append(renderSaved());
   else if (S.view === 'laps') wrap.append(renderLaps());
   else if (S.view === 'bitlocker') wrap.append(renderBitlocker());
+  else if (S.view === 'sesiones') wrap.append(renderSessions());
   else if (S.view === 'audit') wrap.append(renderAudit());
   else if (S.view === 'settings') wrap.append(renderSettings());
   return wrap;

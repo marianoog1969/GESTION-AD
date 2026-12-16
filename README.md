@@ -38,9 +38,13 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   equipos, y editar campos de texto (descripción, cargo, departamento, teléfono, correo…). Los botones se activan
   según tus permisos efectivos; si AD rechaza algo se muestra el motivo. Todo queda en el Registro (con valor anterior
   y nuevo en las ediciones; nunca la contraseña).
+- **Sesiones abiertas** (0.2.3): pregunta a cada equipo habilitado del ámbito quién tiene sesión
+  (`NetWkstaUserEnum`, en paralelo, descartando en 1,5 s los que no responden en el puerto 445). Vista por equipo y por
+  usuario, pestaña «Sesiones» en la ficha de equipo y «Equipos con sesión» en la de usuario. Necesita que tu cuenta sea
+  administradora en los equipos.
 - **Exportaciones con secretos**: solo a Excel cifrado con contraseña (cifrado Agile de Office, AES-256/SHA-512).
 
-Pendiente: panel de salud de la OU, acciones masivas desde CSV, usuario conectado por equipo, caché SQLite.
+Pendiente: panel de salud de la OU, acciones masivas desde CSV, caché SQLite.
 
 ## Ejecutar sin instalar
 

@@ -56,6 +56,8 @@ fn main() {
             commands::admin_set_enabled,
             commands::admin_reset_password,
             commands::admin_set_field,
+            commands::sessions_of_computer,
+            commands::sessions_scan,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Consola AD");

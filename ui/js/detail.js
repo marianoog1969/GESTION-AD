@@ -5,6 +5,7 @@ import { S, changed } from './state.js';
 import { lapsTab } from './laps.js';
 import { bitlockerTab } from './bitlocker.js';
 import { adminCard } from './admin.js';
+import { computerSessionsTab, userComputersTab } from './sessions.js';
 
 export async function openDetail(dn, tab = 'resumen') {
   const from = S.view === 'detail' ? S.detail?.from : S.view;
@@ -44,7 +45,8 @@ export function renderDetail() {
   const writable = o.inManaged && o.writableAttrs.length > 0;
   const tabs = [['resumen', 'Resumen'], ['grupos', `Miembro de (${o.memberOf.length})`]];
   if (o.kind === 'group') tabs.push(['miembros', `Miembros (${o.members.length}${o.membersTruncated ? '+' : ''})`]);
-  if (o.kind === 'computer') tabs.push(['laps', 'LAPS'], ['bitlocker', 'BitLocker']);
+  if (o.kind === 'computer') tabs.push(['laps', 'LAPS'], ['bitlocker', 'BitLocker'], ['sesiones', 'Sesiones']);
+  if (o.kind === 'user') tabs.push(['equipos', 'Equipos con sesión']);
   if (o.kind === 'user' || o.kind === 'computer') tabs.push(['inicio', 'Último inicio real']);
   if (!tabs.some(t => t[0] === d.tab)) d.tab = 'resumen';
   tabs.push(['atributos', `Atributos (${o.raw.length})`]);
@@ -79,6 +81,10 @@ export function renderDetail() {
     bodyEl = lapsTab(d);
   } else if (d.tab === 'bitlocker') {
     bodyEl = bitlockerTab(d);
+  } else if (d.tab === 'sesiones') {
+    bodyEl = computerSessionsTab(d);
+  } else if (d.tab === 'equipos') {
+    bodyEl = userComputersTab(d);
   } else if (d.tab === 'inicio') {
     bodyEl = realLogonTab(d);
   } else {

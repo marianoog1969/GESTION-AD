@@ -18,6 +18,7 @@ pub mod laps;
 pub mod model;
 pub mod predefined;
 pub mod query;
+pub mod sessions;
 pub mod store;
 
 pub use client::AdClient;
