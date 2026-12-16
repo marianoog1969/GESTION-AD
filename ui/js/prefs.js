@@ -4,6 +4,9 @@ const KEY = 'consola-ad-ui';
 
 const DEFAULTS = {
   density: 'normal',      // normal | compacta
+  look: 'normal',         // normal | cis (tema institucional)
+  centre: '',             // nombre del centro en la banda del tema institucional
+  centreOrg: '',
   fontSize: 14,           // 12–17
   widths: {},             // kind -> { colId: px }
   favorites: [],          // [{ dn, name, kind }]
@@ -30,6 +33,7 @@ export function setPref(k, v) {
 /** Aplica densidad y tamaño de letra a la ventana. */
 export function applyLook(root) {
   root.classList.toggle('compact', P.density === 'compacta');
+  root.classList.toggle('cis', P.look === 'cis');
   root.style.setProperty('--k', String(P.fontSize / 14));
 }
 
