@@ -19,6 +19,7 @@ import { renderSessions, renderHistory } from './sessions.js';
 import { renderHealth } from './health.js';
 import { renderBulk } from './bulk.js';
 import { renderCleanup } from './cleanup.js';
+import { startTour, tourPending } from './tour.js';
 
 const root = document.getElementById('app');
 
@@ -103,7 +104,7 @@ export function render() {
   const caret = act?.selectionStart ?? null;
   const focusSel = act?.dataset?.colf ? `input[data-colf="${CSS.escape(act.dataset.colf)}"]` : act?.dataset?.dn ? `tr[data-dn="${CSS.escape(act.dataset.dn)}"]` : act?.dataset?.key ? `.ol[data-key="${CSS.escape(act.dataset.key)}"]` : null;
   // Las ventanas abiertas (diálogos, contraseñas generadas…) sobreviven al repintado.
-  const keep = [...root.querySelectorAll(':scope > .overlay')];
+  const keep = [...root.querySelectorAll(':scope > .overlay, :scope > .tourlay')];
   const panel = S.view !== 'detail' && S.detail?.panel ? h('aside', { class: 'dpanel', 'aria-label': 'Ficha', 'data-dn': S.detail.dn }, renderDetail()) : null;
   root.replaceChildren(h('div', { class: 'shell withtabs' + (panel ? ' withpanel' : '') }, sidebar(), h('main', null, renderTabs(), topbar(), body()), panel), ...keep);
   const seen = {};
@@ -125,7 +126,16 @@ export function render() {
     if (el && caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret);
   }
   lastShape = shape;
+  // Primera vez (ya conectado y sin el splash delante): tour guiado.
+  if (!tourAsked && S.domain && tourPending() && !document.getElementById('splash')) {
+    tourAsked = true;
+    setTimeout(() => { if (S.view !== 'wizard') runTour(); else tourAsked = false; }, 900);
+  }
 }
+
+let tourAsked = false;
+/** Abre el tour guiado (también desde el Manual y la lista de atajos). */
+export function runTour() { startTour({ go: goSection }); }
 onChange(() => render());
 
 // ---------------------------------------------------------------- cambio de OU
@@ -216,7 +226,7 @@ function openOuMenu(anchor) {
 function navItem(id, label, ic, opts = {}) {
   const on = (S.view === 'list' || S.view === 'detail') ? (S.kind === id && !opts.view) : S.view === opts.view;
   return h('button', {
-    class: on ? 'on' : '', disabled: opts.soon,
+    class: on ? 'on' : '', disabled: opts.soon, 'data-nav': id,
     title: opts.soon ? 'Llega en la siguiente fase' : null,
     onclick: () => {
       if (S.detail?.panel || S.view === 'detail') S.detail = null;
@@ -467,6 +477,7 @@ function showKeys() {
       h('div', { class: 'keys' }, KEYS.flatMap(([k, t]) => [h('span', { class: 'kbd' }, k), h('span', null, t)])),
       h('div', { class: 'row', style: { justifyContent: 'flex-end' } },
         h('button', { class: 'btn', onclick: () => { close(); goSection('manual'); } }, icon('book', 14), 'Abrir el manual (F1)'),
+        h('button', { class: 'btn', onclick: () => { close(); runTour(); } }, icon('play', 14), 'Ver el tour guiado'),
         h('button', { class: 'btn pri', onclick: close }, 'Entendido'))));
   document.addEventListener('keydown', onKey, true);
   root.append(ov);

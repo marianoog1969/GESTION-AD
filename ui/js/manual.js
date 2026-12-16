@@ -84,6 +84,7 @@ export function renderManual() {
   draw();
   return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px' } },
     h('div', { class: 'card', style: { padding: '14px 16px', display: 'flex', gap: '12px', alignItems: 'center', flexWrap: 'wrap' } },
-      icon('book', 20), h('div', { class: 'grow' }, h('b', null, 'Manual de Consola AD'), h('div', { class: 'small muted' }, `Versión ${S.version} · también en docs/MANUAL.md del repositorio`)), search),
+      icon('book', 20), h('div', { class: 'grow' }, h('b', null, 'Manual de Consola AD'), h('div', { class: 'small muted' }, `Versión ${S.version} · también en docs/MANUAL.md del repositorio`)),
+      h('button', { class: 'btn', onclick: () => import('./app.js').then(m => m.runTour()) }, icon('play', 14), 'Ver el tour guiado'), search),
     h('div', { class: 'mwrap' }, toc, body));
 }
