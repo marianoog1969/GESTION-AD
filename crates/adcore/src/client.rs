@@ -426,7 +426,9 @@ impl AdClient {
             let dn = dn.to_string();
             async move { c.search_entries(&dn, LdapScope::Subtree, kind.base_filter(), &["1.1"], c.max_results).await.map(|(v, _)| v) }
         };
-        let (users, computers, groups) = tokio::try_join!(count(ObjectKind::User), count(ObjectKind::Computer), count(ObjectKind::Group))?;
+        // Un recuento que falle (p. ej. límite de tamaño del DC) no debe impedir usar la OU.
+        let (users, computers, groups) = tokio::join!(count(ObjectKind::User), count(ObjectKind::Computer), count(ObjectKind::Group));
+        let (users, computers, groups) = (users.unwrap_or_default(), computers.unwrap_or_default(), groups.unwrap_or_default());
         let sample = |list: &Vec<Entry>| list.first().map(|e| e.dn.clone());
         let writable_of = |dn: Option<String>| {
             let c = self.clone();

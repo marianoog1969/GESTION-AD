@@ -39,3 +39,9 @@ export function visibleColumns(kind) {
   if (saved && saved.length) return saved;
   return S.catalogs[kind]?.defaults || [];
 }
+
+/** Olvida los resultados y la ficha abiertos (p. ej. al cambiar de OU). */
+export function resetLists() {
+  S.lists = {};
+  S.detail = null;
+}

@@ -3,8 +3,10 @@ import { call } from './api.js';
 import { h, icon, chip, toast, errText, spinner } from './dom.js';
 import { S } from './state.js';
 
-export function renderWizard({ onDone, toggleTheme }) {
-  const W = { domain: S.domain, domErr: null, ous: null, ouErr: null, sel: null, check: null, checkErr: null, onlyRw: true, q: '' };
+export function renderWizard({ onDone, onCancel, toggleTheme }) {
+  const changing = !!S.cfg.managedOu;
+  // Al cambiar de OU se muestran todas: puede que quieras una de solo lectura.
+  const W = { domain: S.domain, domErr: null, ous: null, ouErr: null, sel: null, check: null, checkErr: null, onlyRw: !changing, q: '' };
   const step1 = h('section', { class: 'card step' });
   const step2 = h('section', { class: 'card step' });
   const step3 = h('section', { class: 'card step' });
@@ -113,7 +115,12 @@ export function renderWizard({ onDone, toggleTheme }) {
   function draw3() {
     step3.replaceChildren(title(3, W.check ? 'done' : (W.sel ? 'cur' : ''), '3. Prueba de conexión'));
     if (!W.sel) { step3.append(h('div', { class: 'small muted' }, 'Elige una OU para comprobar qué puedes hacer en ella.')); return; }
-    if (W.checkErr) { step3.append(h('div', { class: 'err' }, W.checkErr), h('button', { class: 'btn', onclick: runCheck }, 'Probar de nuevo')); return; }
+    if (W.checkErr) {
+      step3.append(h('div', { class: 'err' }, W.checkErr),
+        h('div', { class: 'small muted' }, 'La prueba no es obligatoria: puedes usar la OU igualmente y la consola mostrará lo que tu cuenta pueda leer.'),
+        h('div', { class: 'row' }, h('button', { class: 'btn', onclick: runCheck }, 'Probar de nuevo'), useBtn('Usar esta OU igualmente')));
+      return;
+    }
     if (!W.check) { step3.append(h('div', { class: 'empty' }, spinner(), ' Comprobando la OU…')); return; }
     const c = W.check, d = W.domain;
     const line = (tone, label, text, detail) => h('div', null, chip(label, tone), h('span', { class: 'grow' }, text), h('span', { class: 'muted small' }, detail));
@@ -132,12 +139,16 @@ export function renderWizard({ onDone, toggleTheme }) {
       h('div', { class: 'small muted' }, 'LAPS y BitLocker se comprobarán aquí cuando lleguen en la siguiente fase.'),
       h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: runCheck }, 'Probar de nuevo'),
-        h('button', { class: 'btn pri grow', style: { justifyContent: 'center' }, onclick: async () => {
-          try {
-            S.cfg = await call('set_managed_ou', { dn: W.sel.dn, label: W.sel.name });
-            onDone();
-          } catch (e) { toast(errText(e), true); }
-        } }, 'Abrir la consola')));
+        useBtn(changing ? 'Cambiar a esta OU' : 'Abrir la consola')));
+  }
+
+  function useBtn(text) {
+    return h('button', { class: 'btn pri grow', style: { justifyContent: 'center' }, onclick: async () => {
+      try {
+        S.cfg = await call('set_managed_ou', { dn: W.sel.dn, label: W.sel.name });
+        onDone();
+      } catch (e) { toast(errText(e), true); }
+    } }, text);
   }
 
   draw1(); draw2(); draw3();
@@ -147,9 +158,9 @@ export function renderWizard({ onDone, toggleTheme }) {
     h('div', { class: 'row', style: { gap: '16px' } },
       h('div', { class: 'logo', style: { width: '44px', height: '44px', borderRadius: '12px' } }, (() => { const s = icon('cube', 22); s.setAttribute('stroke', '#fff'); return s; })()),
       h('div', { class: 'grow' },
-        h('h1', { style: { fontSize: '26px' } }, 'Bienvenido a Consola AD'),
-        h('div', { class: 'muted' }, 'Configuración inicial: solo se hace una vez. Puedes cambiar la OU más adelante en Ajustes.')),
-      S.cfg.managedOu ? h('button', { class: 'btn', onclick: () => onDone() }, 'Cancelar') : null,
+        h('h1', { style: { fontSize: '26px' } }, changing ? 'Cambiar de OU' : 'Bienvenido a Consola AD'),
+        h('div', { class: 'muted' }, changing ? `Ahora administras ${S.cfg.managedOuLabel || S.cfg.managedOu}. Elige otra; las que uses quedan en el menú «Administras» de la barra lateral para volver con un clic.` : 'Configuración inicial: solo se hace una vez. Puedes cambiar de OU cuando quieras desde la barra lateral.')),
+      changing ? h('button', { class: 'btn', onclick: () => (onCancel || onDone)() }, 'Cancelar') : null,
       h('button', { class: 'btn', onclick: () => { toggleTheme(); } }, 'Tema')),
     h('div', { class: 'steps' }, step1, step2, step3));
 }
