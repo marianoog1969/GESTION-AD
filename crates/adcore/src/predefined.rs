@@ -43,6 +43,8 @@ pub fn all(inactive_days: i64) -> Vec<Predefined> {
         p("u_nunca", "Nunca iniciaron sesión", U, q(U, vec![cond("ultimo_inicio", Op::Absent, "")], None, &["nombre", "cuenta", "departamento", "estado", "creado", "ou"])),
         p("u_nuevos", "Creados últimos 30 días", U, q(U, vec![cond("creado", Op::NewerThan, "30")], None, &["nombre", "cuenta", "departamento", "estado", "creado", "ou"])),
         p("u_cuenta_caduca", "Cuenta con caducidad", U, q(U, vec![cond("cuenta_caduca", Op::Present, "")], None, &["nombre", "cuenta", "departamento", "estado", "cuenta_caduca", "ou"])),
+        p("u_con_correo", "Con correo", U, q(U, vec![cond("correo", Op::Present, "")], None, &["nombre", "cuenta", "correo", "departamento", "estado", "ou"])),
+        p("u_sin_correo", "Sin correo", U, q(U, vec![cond("correo", Op::Absent, "")], None, &["nombre", "cuenta", "correo", "departamento", "estado", "ou"])),
         p("u_pwd_no_requerida", "Contraseña no requerida", U, q(U, vec![cond("pwd_no_requerida", Op::IsTrue, "")], None, &[])),
         p("c_todos", "Todos", C, q(C, vec![], None, &[])),
         p("c_deshabilitados", "Deshabilitados", C, q(C, vec![cond("deshabilitada", Op::IsTrue, "")], None, &[])),
