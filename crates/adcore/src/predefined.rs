@@ -42,6 +42,17 @@ pub fn all(inactive_days: i64) -> Vec<Predefined> {
         p("u_inactivos", "Inactivos", U, q(U, vec![cond("ultimo_inicio", Op::OlderThan, d.clone()), cond("deshabilitada", Op::IsFalse, "")], None, &[])),
         p("u_nunca", "Nunca iniciaron sesión", U, q(U, vec![cond("ultimo_inicio", Op::Absent, "")], None, &["nombre", "cuenta", "departamento", "estado", "creado", "ou"])),
         p("u_nuevos", "Creados últimos 30 días", U, q(U, vec![cond("creado", Op::NewerThan, "30")], None, &["nombre", "cuenta", "departamento", "estado", "creado", "ou"])),
+        p("u_pwd_antigua", "Contraseña sin cambiar", U, q(U, vec![cond("pwd_cambiada", Op::OlderThan, d.clone()), cond("deshabilitada", Op::IsFalse, "")], None, &["nombre", "cuenta", "departamento", "estado", "pwd_cambiada", "pwd_edad", "ou"])),
+        p("u_recientes", "Inicio en últimos 7 días", U, q(U, vec![cond("ultimo_inicio", Op::NewerThan, "7")], None, &["nombre", "cuenta", "departamento", "estado", "ultimo_inicio", "ou"])),
+        p("u_caduca_pronto", "Cuenta caduca en 30 días", U, q(U, vec![], Some(PostFilter::AccountExpiringSoon), &["nombre", "cuenta", "departamento", "estado", "cuenta_caduca", "ou"])),
+        p("u_cuenta_caducada", "Cuenta caducada", U, q(U, vec![], Some(PostFilter::AccountExpired), &["nombre", "cuenta", "departamento", "estado", "cuenta_caduca", "ou"])),
+        p("u_datos_incompletos", "Sin departamento, cargo o teléfono", U, QuerySpec {
+            match_all: false,
+            ..q(U, vec![cond("departamento", Op::Absent, ""), cond("cargo", Op::Absent, ""), cond("telefono", Op::Absent, "")], None, &["nombre", "cuenta", "departamento", "cargo", "telefono", "estado", "ou"])
+        }),
+        p("u_privilegiados", "Privilegiados (adminCount)", U, q(U, vec![], Some(PostFilter::Privileged), &["nombre", "cuenta", "estado", "grupos", "ultimo_inicio", "ou"])),
+        p("u_debe_cambiar", "Debe cambiar la contraseña", U, q(U, vec![], Some(PostFilter::MustChangePassword), &["nombre", "cuenta", "departamento", "estado", "pwd_cambiada", "ou"])),
+        p("u_sin_grupos", "Solo en Domain Users", U, q(U, vec![], Some(PostFilter::OnlyPrimaryGroup), &["nombre", "cuenta", "departamento", "estado", "grupos", "ou"])),
         p("u_cuenta_caduca", "Cuenta con caducidad", U, q(U, vec![cond("cuenta_caduca", Op::Present, "")], None, &["nombre", "cuenta", "departamento", "estado", "cuenta_caduca", "ou"])),
         p("u_con_correo", "Con correo", U, q(U, vec![cond("correo", Op::Present, "")], None, &["nombre", "cuenta", "correo", "departamento", "estado", "ou"])),
         p("u_sin_correo", "Sin correo", U, q(U, vec![cond("correo", Op::Absent, "")], None, &["nombre", "cuenta", "correo", "departamento", "estado", "ou"])),

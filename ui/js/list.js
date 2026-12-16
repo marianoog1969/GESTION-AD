@@ -109,7 +109,7 @@ export function renderList(kind) {
   wrap.append(h('div', { class: 'pills' },
     h('span', { class: 'small muted', style: { marginRight: '4px' } }, 'Consultas rápidas'),
     presets.length ? presets.map(p => h('button', { class: 'pill' + (ls.presetId === p.id ? ' on' : ''), onclick: () => runPreset(kind, p) },
-      p.id.endsWith('inactivos') ? `${p.label} +${S.cfg.inactiveDays} días` : p.label))
+      p.id.endsWith('inactivos') || p.id === 'u_pwd_antigua' ? `${p.label} +${S.cfg.inactiveDays} días` : p.label))
       : h('button', { class: 'pill' + (!ls.spec.conditions.length ? ' on' : ''), onclick: () => runPreset(kind, null) }, 'Todas'),
     ls.savedName ? chip(`Consulta guardada: ${ls.savedName}`, 'neu') : null,
     h('span', { class: 'grow' }), createButton(kind)));
@@ -141,7 +141,11 @@ function filterCard(kind) {
 
   const conds = spec.conditions.map((c, i) => h('span', { class: 'cond' }, condText(kind, c),
     h('button', { 'aria-label': 'Quitar condición', onclick: () => { spec.conditions.splice(i, 1); ls.presetId = null; runQuery(kind); } }, '×')));
-  const postLabel = spec.post === 'lockedNow' ? 'Bloqueada ahora' : spec.post === 'passwordExpired' ? 'Contraseña caducada ahora' : null;
+  const postLabel = {
+    lockedNow: 'Bloqueada ahora', passwordExpired: 'Contraseña caducada ahora', accountExpiringSoon: 'Cuenta caduca en los próximos 30 días',
+    accountExpired: 'Cuenta ya caducada', mustChangePassword: 'Debe cambiar la contraseña al iniciar sesión',
+    privileged: 'Cuenta protegida (adminCount = 1)', onlyPrimaryGroup: 'Sin grupos aparte del principal',
+  }[spec.post] || null;
 
   const card = h('div', { class: 'card filter' },
     h('div', { class: 'row' },
