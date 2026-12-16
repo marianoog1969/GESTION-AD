@@ -51,6 +51,14 @@ export const ICONS = {
   trash: 'M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6',
   play: 'M6 4l14 8-14 8z',
   check: 'M20 6 9 17l-5-5',
+  eye: 'M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z',
+  eyeoff: 'M17.9 17.9A10 10 0 0 1 12 20c-7 0-11-8-11-8a18 18 0 0 1 5.1-5.9M9.9 4.2A9 9 0 0 1 12 4c7 0 11 8 11 8a18 18 0 0 1-2.2 3.2M1 1l22 22',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  key: 'M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8zm0 0L15.5 7.5m0 0 3 3L22 7l-3-3m-3.5 3.5L19 4',
+  unlock: 'M5 11h14v10H5zM8 11V7a4 4 0 0 1 7.8-1',
+  power: 'M18.4 6.6a9 9 0 1 1-12.8 0M12 2v10',
+  edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
+  monitor: 'M3 4h18v12H3zM8 20h8M12 16v4M7 8h4',
 };
 
 export function icon(name, size = 16, stroke = 2) {
@@ -126,4 +134,59 @@ export function askConfirm(text, okLabel = 'Aceptar') {
     document.getElementById('app').append(ov);
     ov.querySelector('.btn.pri').focus();
   });
+}
+
+/** Pide una contraseña dos veces (para cifrar un archivo). Devuelve el texto o null. */
+export function askPassword(title, text) {
+  return new Promise(resolve => {
+    const a = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', 'aria-label': 'Contraseña', style: { width: '100%' } });
+    const b = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', 'aria-label': 'Repite la contraseña', style: { width: '100%' } });
+    const msg = h('div', { class: 'small', style: { color: 'var(--bad)', minHeight: '16px' } });
+    const done = v => { ov.remove(); resolve(v); };
+    const ok = () => {
+      if (a.value.length < 8) { msg.textContent = 'Usa al menos 8 caracteres.'; return; }
+      if (a.value !== b.value) { msg.textContent = 'Las dos contraseñas no coinciden.'; return; }
+      done(a.value);
+    };
+    for (const i of [a, b]) i.addEventListener('keydown', e => { if (e.key === 'Enter') ok(); if (e.key === 'Escape') done(null); });
+    const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) done(null); } },
+      h('div', { class: 'card modal', role: 'dialog', 'aria-label': title },
+        h('h2', { style: { fontSize: '17px' } }, title),
+        h('div', { class: 'small muted' }, text),
+        h('label', { class: 'small muted' }, 'Contraseña del archivo'), a,
+        h('label', { class: 'small muted' }, 'Repítela'), b, msg,
+        h('div', { class: 'row', style: { justifyContent: 'flex-end' } },
+          h('button', { class: 'btn ghost', onclick: () => done(null) }, 'Cancelar'),
+          h('button', { class: 'btn pri', onclick: ok }, 'Exportar cifrado'))));
+    document.getElementById('app').append(ov);
+    a.focus();
+  });
+}
+
+let clipTimer = null;
+/** Copia un secreto y lo borra del portapapeles a los 30 segundos. */
+export async function copySecret(text, what = 'Contraseña') {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast(`${what} copiada. Se borrará del portapapeles en 30 s.`);
+    clearTimeout(clipTimer);
+    clipTimer = setTimeout(() => navigator.clipboard.writeText('').catch(() => {}), 30000);
+  } catch { toast('No se pudo copiar al portapapeles', true); }
+}
+
+/** Secreto oculto con botones para mostrar y copiar. `value` ya revelado (o null si aún no). */
+export function secretBox(value, { onReveal, label = 'Contraseña', big = false, shown = false } = {}) {
+  shown = shown && value != null;
+  const txt = h('span', { class: 'mono secret' + (big ? ' big' : '') }, shown ? value : '••••••••••••');
+  const eye = h('button', { class: 'btn sm ghost', 'aria-label': `Mostrar ${label.toLowerCase()}`, title: 'Mostrar u ocultar' }, icon(shown ? 'eyeoff' : 'eye', 14));
+  const cp = h('button', { class: 'btn sm ghost', 'aria-label': `Copiar ${label.toLowerCase()}`, title: 'Copiar' }, icon('copy', 14));
+  const get = async () => { if (value == null && onReveal) value = await onReveal(); return value; };
+  eye.addEventListener('click', async e => {
+    e.stopPropagation();
+    const v = await get(); if (v == null) return;
+    shown = !shown; txt.textContent = shown ? v : '••••••••••••';
+    eye.replaceChildren(icon(shown ? 'eyeoff' : 'eye', 14));
+  });
+  cp.addEventListener('click', async e => { e.stopPropagation(); const v = await get(); if (v != null) copySecret(v, label); });
+  return h('span', { class: 'row', style: { gap: '2px', flexWrap: 'nowrap' } }, txt, eye, cp);
 }

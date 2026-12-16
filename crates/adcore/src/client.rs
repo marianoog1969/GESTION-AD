@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use ldap3::adapters::{Adapter, EntriesOnly, PagedResults};
 use ldap3::exop::{WhoAmI, WhoAmIResp};
-use ldap3::{Ldap, LdapConnAsync, LdapConnSettings, Scope as LdapScope, SearchEntry, SearchOptions};
+use ldap3::{Ldap, LdapConnAsync, LdapConnSettings, Mod, Scope as LdapScope, SearchEntry, SearchOptions};
 use serde::Serialize;
 
 use crate::attrs::{self, RenderCtx};
@@ -13,7 +13,11 @@ use crate::config::AppConfig;
 use crate::decode::{self, uac};
 use crate::discovery::{self, Locator};
 use crate::error::{AdError, Result};
+use crate::admin::{self, AdminInfo};
+use crate::bitlocker::{self, BitlockerComputer, BitlockerList, RecoveryKey, RecoveryPassword};
 use crate::filter;
+use crate::sessions::{self, HostSessions};
+use crate::laps::{self, LapsDetail, LapsList, LapsRow};
 use crate::model::{Cell, Entry, ObjectKind};
 use crate::query::{self, QueryResult, QuerySpec, Scope};
 
@@ -169,6 +173,8 @@ pub struct ObjectDetail {
     pub members_truncated: bool,
     pub writable_attrs: Vec<String>,
     pub raw: Vec<DetailItem>,
+    /// Estado y permisos para las acciones de administración.
+    pub admin: Option<AdminInfo>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -187,7 +193,7 @@ pub struct RealLastLogon {
     pub per_dc: Vec<DcLogon>,
 }
 
-const BINARY_ATTRS: &[&str] = &["objectsid", "objectguid", "msexchmailboxguid", "thumbnailphoto", "usercertificate", "msds-generationid", "logonhours", "jpegphoto", "mS-DS-CreatorSID"];
+const BINARY_ATTRS: &[&str] = &["mslaps-encryptedpassword", "mslaps-encryptedpasswordhistory", "msfve-recoveryguid", "msfve-volumeguid", "objectsid", "objectguid", "msexchmailboxguid", "thumbnailphoto", "usercertificate", "msds-generationid", "logonhours", "jpegphoto", "mS-DS-CreatorSID"];
 const FILETIME_ATTRS: &[&str] = &["lastlogon", "lastlogontimestamp", "pwdlastset", "accountexpires", "lockouttime", "badpasswordtime", "lastlogoff", "msds-userpasswordexpirytimecomputed", "ms-mcs-admpwdexpirationtime", "mslaps-passwordexpirationtime"];
 
 impl AdClient {
@@ -688,6 +694,328 @@ impl AdClient {
             members_truncated,
             writable_attrs: e.all("allowedAttributesEffective").to_vec(),
             raw,
+            admin: matches!(kind, ObjectKind::User | ObjectKind::Computer | ObjectKind::Group)
+                .then(|| admin::info(&e, decode::dn_is_under_any(dn, managed))),
+        })
+    }
+
+    // ------------------------------------------------------------------ escritura
+
+    /// Modifica atributos de un objeto. Los errores de AD se traducen a mensajes claros.
+    pub async fn modify(&self, dn: &str, mods: Vec<Mod<Vec<u8>>>) -> Result<()> {
+        let mut ldap = self.ldap.clone();
+        let res = ldap.with_timeout(OP_TIMEOUT).modify(dn, mods).await?;
+        match res.rc {
+            0 => Ok(()),
+            50 => Err(AdError::Denied("no tienes permiso para hacer este cambio en este objeto".into())),
+            19 => Err(AdError::Denied(format!("AD rechazó el valor por una restricción{}", ad_reason(&res.text)))),
+            53 => Err(AdError::Denied(format!("AD no acepta el cambio{}", ad_reason(&res.text)))),
+            _ => {
+                res.success()?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Sustituye el valor (texto) de un atributo; vacío lo borra.
+    pub async fn set_text(&self, dn: &str, attr: &str, value: &str) -> Result<()> {
+        let vals: std::collections::HashSet<Vec<u8>> =
+            if value.is_empty() { Default::default() } else { [value.as_bytes().to_vec()].into() };
+        self.modify(dn, vec![Mod::Replace(attr.as_bytes().to_vec(), vals)]).await
+    }
+
+    // ------------------------------------------------------------------ administración
+
+    /// Desbloquea una cuenta.
+    pub async fn unlock(&self, dn: &str) -> Result<()> {
+        self.set_text(dn, "lockoutTime", "0").await
+    }
+
+    /// Habilita o deshabilita una cuenta de usuario o equipo. Devuelve si ha cambiado algo.
+    pub async fn set_enabled(&self, dn: &str, enabled: bool) -> Result<bool> {
+        let e = self.read(dn, &["userAccountControl", "objectClass"]).await?.ok_or_else(|| AdError::Query("el objeto ya no existe".into()))?;
+        if !matches!(e.kind(), ObjectKind::User | ObjectKind::Computer) {
+            return Err(AdError::Query("solo se pueden habilitar o deshabilitar usuarios y equipos".into()));
+        }
+        let cur = e.int("userAccountControl").unwrap_or(uac::NORMAL_ACCOUNT as i64) as u32;
+        let new = if enabled { cur & !uac::ACCOUNTDISABLE } else { cur | uac::ACCOUNTDISABLE };
+        if new == cur {
+            return Ok(false);
+        }
+        self.set_text(dn, "userAccountControl", &new.to_string()).await?;
+        Ok(true)
+    }
+
+    /// Restablece la contraseña de un usuario (requiere canal cifrado: Kerberos sellado o LDAPS).
+    pub async fn reset_password(&self, dn: &str, password: &str, must_change: bool, unlock: bool) -> Result<()> {
+        let mods = vec![Mod::Replace(b"unicodePwd".to_vec(), [admin::unicode_pwd(password)].into())];
+        if let Err(e) = self.modify(dn, mods).await {
+            let m = e.to_string();
+            return Err(if m.contains("0000052D") {
+                AdError::Denied("la contraseña no cumple la directiva del dominio (longitud, complejidad o historial)".into())
+            } else if m.contains("0000001F") || m.to_lowercase().contains("will_not_perform") {
+                AdError::Denied("AD exige un canal cifrado para cambiar contraseñas: activa «Usar LDAPS» en Ajustes".into())
+            } else {
+                e
+            });
+        }
+        if must_change {
+            self.set_text(dn, "pwdLastSet", "0").await?;
+        }
+        if unlock {
+            self.unlock(dn).await?;
+        }
+        Ok(())
+    }
+
+    /// Cambia un campo de texto permitido. Devuelve el valor anterior.
+    pub async fn set_field(&self, dn: &str, attr: &str, value: &str) -> Result<String> {
+        let e = self.read(dn, &["objectClass", attr]).await?.ok_or_else(|| AdError::Query("el objeto ya no existe".into()))?;
+        let attr = admin::editable(e.kind(), attr).ok_or_else(|| AdError::Query(format!("el campo {attr} no se puede editar desde la consola")))?;
+        let before = e.all(attr).join("\n");
+        self.set_text(dn, attr, value.trim()).await?;
+        Ok(before)
+    }
+
+    // ------------------------------------------------------------------ sesiones
+
+    /// Añade a cada cuenta con sesión su DN y nombre en AD.
+    async fn resolve_session_users(&self, hosts: &mut [HostSessions]) {
+        let mut sams: Vec<String> = hosts
+            .iter()
+            .flat_map(|h| h.users.iter().map(|u| u.account.rsplit('\\').next().unwrap_or(&u.account).to_lowercase()))
+            .collect();
+        sams.sort();
+        sams.dedup();
+        let mut found: HashMap<String, (String, String)> = HashMap::new();
+        for chunk in sams.chunks(100) {
+            let f = format!("(&(objectCategory=person)(objectClass=user)(|{}))", chunk.iter().map(|s| format!("(sAMAccountName={})", filter::escape(s))).collect::<String>());
+            if let Ok((v, _)) = self.search_entries(&self.info.default_nc, LdapScope::Subtree, &f, &["sAMAccountName", "displayName", "cn"], 1000).await {
+                for e in v {
+                    if let Some(sam) = e.first("sAMAccountName") {
+                        let name = e.first("displayName").or_else(|| e.first("cn")).unwrap_or(sam).to_string();
+                        found.insert(sam.to_lowercase(), (e.dn.clone(), name));
+                    }
+                }
+            }
+        }
+        for h in hosts.iter_mut() {
+            for u in h.users.iter_mut() {
+                let sam = u.account.rsplit('\\').next().unwrap_or(&u.account).to_lowercase();
+                if let Some((dn, name)) = found.get(&sam) {
+                    u.dn = Some(dn.clone());
+                    u.name = Some(name.clone());
+                }
+            }
+        }
+    }
+
+    /// Usuarios con sesión en un equipo.
+    pub async fn sessions_of_computer(&self, dn: &str) -> Result<HostSessions> {
+        let e = self.read(dn, &["cn", "dNSHostName", "objectClass"]).await?.ok_or_else(|| AdError::Query("el equipo ya no existe".into()))?;
+        if e.kind() != ObjectKind::Computer {
+            return Err(AdError::Query("solo se pueden consultar sesiones de equipos".into()));
+        }
+        let host = e.first("dNSHostName").unwrap_or("").to_string();
+        let mut r = sessions::scan(vec![(dn.to_string(), e.first("cn").unwrap_or("").to_string(), host)], 1, |_, _| {}).await;
+        self.resolve_session_users(&mut r).await;
+        r.pop().ok_or_else(|| AdError::Other("sin resultado".into()))
+    }
+
+    /// Sesiones en todos los equipos habilitados del ámbito.
+    pub async fn sessions_scan<F>(&self, scope: &Scope, managed: &[String], progress: F) -> Result<Vec<HostSessions>>
+    where
+        F: Fn(usize, usize) + Send + Sync + 'static,
+    {
+        let bases = self.bases_for(scope, managed)?;
+        let f = format!("(&(objectCategory=computer)(!(userAccountControl:{}:=2)))", filter::MATCH_BIT_AND);
+        let (pcs, _) = self.search_bases(&bases, &f, vec!["cn".into(), "dNSHostName".into()], 5000).await?;
+        let hosts = pcs
+            .iter()
+            .map(|e| (e.dn.clone(), e.first("cn").map(str::to_string).unwrap_or_else(|| decode::rdn_value(&e.dn)), e.first("dNSHostName").unwrap_or("").to_string()))
+            .collect();
+        let mut r = sessions::scan(hosts, 32, progress).await;
+        self.resolve_session_users(&mut r).await;
+        Ok(r)
+    }
+
+    // ------------------------------------------------------------------ LAPS
+
+    /// Comprueba qué atributos existen en el esquema.
+    pub async fn schema_has(&self, names: &[&str]) -> Vec<bool> {
+        if self.info.config_nc.is_empty() {
+            return vec![false; names.len()];
+        }
+        let base = format!("CN=Schema,{}", self.info.config_nc);
+        let f = format!("(|{})", names.iter().map(|n| format!("(lDAPDisplayName={})", filter::escape(n))).collect::<String>());
+        let found: Vec<String> = match self.search_entries(&base, LdapScope::OneLevel, &f, &["lDAPDisplayName"], 50).await {
+            Ok((v, _)) => v.iter().filter_map(|e| e.first("lDAPDisplayName").map(str::to_ascii_lowercase)).collect(),
+            Err(_) => vec![],
+        };
+        names.iter().map(|n| found.contains(&n.to_ascii_lowercase())).collect()
+    }
+
+    /// Equipos del ámbito con su estado LAPS (sin contraseñas).
+    pub async fn laps_list(&self, scope: &Scope, managed: &[String]) -> Result<LapsList> {
+        let bases = self.bases_for(scope, managed)?;
+        let attrs = laps::LIST_ATTRS.iter().map(|s| s.to_string()).collect();
+        let (entries, truncated) = self.search_bases(&bases, "(objectCategory=computer)", attrs, self.max_results).await?;
+        let schema = self.schema_has(&[laps::A_WIN_EXP, laps::A_LEGACY_EXP]).await;
+        let mut rows: Vec<LapsRow> = entries
+            .iter()
+            .map(|e| {
+                let (kind, exp, state) = laps::kind_and_state(e);
+                LapsRow {
+                    dn: e.dn.clone(),
+                    name: e.first("cn").map(str::to_string).unwrap_or_else(|| decode::rdn_value(&e.dn)),
+                    dns: e.first("dNSHostName").unwrap_or("").to_string(),
+                    os: e.first("operatingSystem").unwrap_or("").to_string(),
+                    kind,
+                    kind_label: kind.label().into(),
+                    expires: laps::expires_cell(exp),
+                    state,
+                    in_managed: decode::dn_is_under_any(&e.dn, managed),
+                }
+            })
+            .collect();
+        rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        Ok(LapsList {
+            rows,
+            schema_windows: schema[0],
+            schema_legacy: schema[1],
+            truncated,
+            base: bases.iter().map(|(b, _)| b.as_str()).collect::<Vec<_>>().join(" + "),
+        })
+    }
+
+    /// LAPS de un equipo. Con `reveal` lee y descifra la contraseña; sin él, solo el estado.
+    pub async fn laps_get(&self, dn: &str, reveal: bool) -> Result<LapsDetail> {
+        let attrs = if reveal { laps::SECRET_ATTRS } else { laps::STATUS_ATTRS };
+        let e = self.read(dn, attrs).await?.ok_or_else(|| AdError::Query("el equipo ya no existe".into()))?;
+        if e.kind() != ObjectKind::Computer {
+            return Err(AdError::Query("LAPS solo se aplica a equipos".into()));
+        }
+        if !reveal {
+            let mut d = laps::detail(&e);
+            d.note = None;
+            return Ok(d);
+        }
+        // El descifrado de DPAPI-NG habla con el DC por RPC: fuera del hilo asíncrono.
+        tokio::task::spawn_blocking(move || laps::detail(&e)).await.map_err(|e| AdError::Other(e.to_string()))
+    }
+
+    /// Fuerza el cambio de la contraseña LAPS: el equipo la renovará en el próximo ciclo de directiva.
+    pub async fn laps_rotate(&self, dn: &str) -> Result<LapsDetail> {
+        let d = self.laps_get(dn, false).await?;
+        let attr = match d.kind {
+            laps::LapsKind::Windows => laps::A_WIN_EXP,
+            laps::LapsKind::Legacy => laps::A_LEGACY_EXP,
+            laps::LapsKind::None => return Err(AdError::Query("este equipo no tiene LAPS".into())),
+        };
+        let now = decode::utc_to_filetime(chrono::Utc::now()).to_string();
+        self.set_text(dn, attr, &now).await?;
+        self.laps_get(dn, false).await
+    }
+
+    // ------------------------------------------------------------------ BitLocker
+
+    /// Claves de recuperación de un equipo (sin la clave en sí).
+    pub async fn bitlocker_keys_of(&self, computer_dn: &str, managed: &[String]) -> Result<Vec<RecoveryKey>> {
+        let (v, _) = self.search_entries(computer_dn, LdapScope::OneLevel, bitlocker::CLASS_FILTER, bitlocker::KEY_ATTRS, 500).await?;
+        let mut keys: Vec<RecoveryKey> = v.iter().map(|e| bitlocker::key_from_entry(e, managed)).collect();
+        keys.sort_by(|a, b| b.created.k.cmp(&a.created.k));
+        Ok(keys)
+    }
+
+    /// Busca claves por ID (completo o los primeros caracteres) o por nombre de equipo.
+    pub async fn bitlocker_search(&self, text: &str, scope: &Scope, managed: &[String]) -> Result<Vec<RecoveryKey>> {
+        let t = text.trim();
+        if t.len() < 3 {
+            return Err(AdError::Query("escribe al menos 4 caracteres del ID de clave o 3 del nombre del equipo".into()));
+        }
+        let bases = self.bases_for(scope, managed)?;
+        let mut keys: Vec<RecoveryKey> = if bitlocker::looks_like_key_id(t) {
+            let f = bitlocker::key_id_filter(t);
+            let attrs = bitlocker::KEY_ATTRS.iter().map(|s| s.to_string()).collect();
+            let (v, _) = self.search_bases(&bases, &f, attrs, 500).await?;
+            v.iter().map(|e| bitlocker::key_from_entry(e, managed)).collect()
+        } else {
+            let f = format!("(&(objectCategory=computer)(|(cn={e}*)(dNSHostName={e}*)))", e = filter::escape(t));
+            let (pcs, _) = self.search_bases(&bases, &f, vec!["cn".into()], 50).await?;
+            let mut out = Vec::new();
+            for pc in pcs {
+                out.extend(self.bitlocker_keys_of(&pc.dn, managed).await?);
+            }
+            out
+        };
+        keys.sort_by(|a, b| a.computer.to_lowercase().cmp(&b.computer.to_lowercase()).then(b.created.k.cmp(&a.created.k)));
+        Ok(keys)
+    }
+
+    /// Lee la clave de recuperación (atributo confidencial).
+    pub async fn bitlocker_reveal(&self, key_dn: &str) -> Result<RecoveryPassword> {
+        let mut attrs = bitlocker::KEY_ATTRS.to_vec();
+        attrs.push(bitlocker::A_PASSWORD);
+        attrs.push("objectClass");
+        let e = self.read(key_dn, &attrs).await?.ok_or_else(|| AdError::Query("la clave ya no existe".into()))?;
+        if !e.all("objectClass").iter().any(|c| c.eq_ignore_ascii_case("msFVE-RecoveryInformation")) {
+            return Err(AdError::Query("ese objeto no es una clave de recuperación de BitLocker".into()));
+        }
+        let k = bitlocker::key_from_entry(&e, &[]);
+        let password = e.first(bitlocker::A_PASSWORD).map(str::to_string);
+        Ok(RecoveryPassword {
+            dn: k.dn,
+            key_id: k.key_id,
+            computer: k.computer,
+            note: password.is_none().then(|| "No tienes permiso para leer esta clave (el atributo es confidencial y la delegación no lo incluye).".to_string()),
+            password,
+        })
+    }
+
+    /// Equipos del ámbito con sus claves de BitLocker.
+    pub async fn bitlocker_list(&self, scope: &Scope, managed: &[String]) -> Result<BitlockerList> {
+        let bases = self.bases_for(scope, managed)?;
+        let pc_attrs = vec!["cn".into(), "operatingSystem".into(), "userAccountControl".into()];
+        let key_attrs: Vec<String> = bitlocker::KEY_ATTRS.iter().map(|s| s.to_string()).collect();
+        let (pcs, t1) = self.search_bases(&bases, "(objectCategory=computer)", pc_attrs, self.max_results).await?;
+        let (ks, t2) = self.search_bases(&bases, bitlocker::CLASS_FILTER, key_attrs, self.max_results).await?;
+        let keys: Vec<RecoveryKey> = ks.iter().map(|e| bitlocker::key_from_entry(e, managed)).collect();
+        let mut per: HashMap<String, (usize, Cell)> = HashMap::new();
+        for k in &keys {
+            let slot = per.entry(k.computer_dn.to_ascii_lowercase()).or_insert((0, Cell::keyed("", "0")));
+            slot.0 += 1;
+            if k.created.k > slot.1.k {
+                slot.1 = k.created.clone();
+            }
+        }
+        let mut computers: Vec<BitlockerComputer> = pcs
+            .iter()
+            .map(|e| {
+                let (n, latest) = per.get(&e.dn.to_ascii_lowercase()).cloned().unwrap_or((0, Cell::keyed("", "0")));
+                let disabled = e.int("userAccountControl").unwrap_or(0) as u32 & uac::ACCOUNTDISABLE != 0;
+                BitlockerComputer {
+                    dn: e.dn.clone(),
+                    name: e.first("cn").map(str::to_string).unwrap_or_else(|| decode::rdn_value(&e.dn)),
+                    os: e.first("operatingSystem").unwrap_or("").to_string(),
+                    keys: n,
+                    latest,
+                    state: if n > 0 {
+                        Cell::chip(if n == 1 { "Con clave".to_string() } else { format!("{n} claves") }, "ok")
+                    } else if disabled {
+                        Cell::chip("Sin clave · deshabilitado", "neu")
+                    } else {
+                        Cell::chip("Sin clave en AD", "warn")
+                    },
+                    in_managed: decode::dn_is_under_any(&e.dn, managed),
+                }
+            })
+            .collect();
+        computers.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        Ok(BitlockerList {
+            computers,
+            keys,
+            truncated: t1 || t2,
+            base: bases.iter().map(|(b, _)| b.as_str()).collect::<Vec<_>>().join(" + "),
         })
     }
 
@@ -789,6 +1117,12 @@ impl AdClient {
             })
             .collect())
     }
+}
+
+/// Texto de error de AD («0000052D: … »), con su código para poder reconocerlo.
+fn ad_reason(text: &str) -> String {
+    let t = text.trim().trim_end_matches('\0').trim();
+    if t.is_empty() { String::new() } else { format!(": {t}") }
 }
 
 /// Algunos atributos binarios pueden llegar como texto si sus bytes resultan ser UTF-8 válido.

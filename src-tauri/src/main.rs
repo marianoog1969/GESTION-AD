@@ -45,6 +45,19 @@ fn main() {
             commands::saved_delete,
             commands::audit_list,
             commands::export_table,
+            commands::laps_list,
+            commands::laps_get,
+            commands::laps_rotate,
+            commands::bitlocker_list,
+            commands::bitlocker_keys_of,
+            commands::bitlocker_search,
+            commands::bitlocker_reveal,
+            commands::admin_unlock,
+            commands::admin_set_enabled,
+            commands::admin_reset_password,
+            commands::admin_set_field,
+            commands::sessions_of_computer,
+            commands::sessions_scan,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Consola AD");

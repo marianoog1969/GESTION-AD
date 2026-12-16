@@ -6,6 +6,12 @@ use super::ExportTable;
 use crate::error::{AdError, Result};
 
 pub fn write(t: &ExportTable, path: &Path) -> Result<()> {
+    std::fs::write(path, to_bytes(t)?)?;
+    Ok(())
+}
+
+/// Libro de Excel en memoria.
+pub fn to_bytes(t: &ExportTable) -> Result<Vec<u8>> {
     let map = |e: rust_xlsxwriter::XlsxError| AdError::Export(e.to_string());
     let mut wb = Workbook::new();
     let ws = wb.add_worksheet();
@@ -37,6 +43,5 @@ pub fn write(t: &ExportTable, path: &Path) -> Result<()> {
     ws.set_freeze_panes(first + 1, 0).map_err(map)?;
     ws.set_autofit_max_width(420);
     ws.autofit();
-    wb.save(path).map_err(map)?;
-    Ok(())
+    wb.save_to_buffer().map_err(map)
 }

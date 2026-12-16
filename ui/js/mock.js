@@ -38,6 +38,10 @@ const computers = Array.from({ length: 18 }, (_, i) => {
   const ou = i < 14 ? 'Equipos' : 'Sede Sur';
   return { kind: 'computer', dn: `CN=${name},${ouDn[ou]}`, name, sam: name + '$', os: i >= 14 ? OS[3] : pickOne(OS.slice(0, 3)), ver: '10.0 (22631)', dns: `${name.toLowerCase()}.corp.local`, disabled: i === 6, last: now - (i === 5 ? 120 : Math.floor(rnd() * 10)) * day, created: now - 400 * day, groups: [] };
 });
+// LAPS ficticio: Windows LAPS (algunos cifrados), heredado, sin LAPS y alguno caducado.
+computers.forEach((c, i) => {
+  c.laps = i % 7 === 3 ? null : { kind: i % 3 === 0 ? 'legacy' : 'windows', enc: i % 2 === 0, exp: now + (i === 5 || i === 9 ? -6 : 4 + (i % 25)) * day, pw: `Mx${(i * 7919).toString(36)}-Kq${i}#vT${(i * 31) % 97}`, upd: now - (26 - (i % 25)) * day };
+});
 const groups = ['GG-Contabilidad-Norte', 'GG-Compras-Norte', 'GG-Impresoras-Norte', 'GG-VPN', 'GL-Carpeta-Compartida', 'GG-Vacío-Pruebas'].map((name, i) => ({
   kind: 'group', dn: `CN=${name},${ouDn[i < 3 || i === 5 ? 'Grupos' : 'Servicios Centrales']}`, name, sam: name, security: i !== 4, scope: name.startsWith('GL') ? 'Dominio local' : 'Global', members: [], created: now - 600 * day,
 }));
@@ -55,6 +59,19 @@ const inScope = dn => scopeDns().some(b => under(dn, b));
 const fmt = t => t ? new Date(t).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 const ouPath = dn => dn.split(',').slice(1).filter(x => !x.startsWith('DC=')).map(x => x.split('=')[1]).reverse().join(' › ');
 const rdn = dn => dn.split(',')[0].split('=')[1];
+
+// BitLocker ficticio: claves por equipo (algunos sin clave).
+const hex = n => Array.from({ length: n }, () => Math.floor(rnd() * 16).toString(16).toUpperCase()).join('');
+const blKeys = [];
+computers.forEach((c, i) => {
+  const n = i % 5 === 2 ? 0 : i % 4 === 0 ? 2 : 1;
+  for (let k = 0; k < n; k++) {
+    const id = `${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}`;
+    const t = now - (40 + k * 200 + i * 3) * day;
+    blKeys.push({ dn: `CN=${new Date(t).toISOString().slice(0, 19)}-01:00{${id}},${c.dn}`, computerDn: c.dn, computer: c.name, keyId: id, volumeId: `${hex(8)}-${hex(4)}-${hex(4)}-${hex(4)}-${hex(12)}`, created: { t: fmt(t), k: new Date(t).toISOString() }, pw: Array.from({ length: 8 }, () => String(Math.floor(rnd() * 720000)).padStart(6, '0')).join('-') });
+  }
+});
+const blPublic = k => { const { pw, ...rest } = k; return { ...rest, inManaged: inScope(k.computerDn) }; };
 
 function status(o) {
   const c = o.kind === 'computer';
@@ -151,8 +168,41 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const P = (id, label, kind, conditions = [], post = null, columns = []) => ({ id, label, kind, spec: { kind, scope: { type: 'managed' }, matchAll: true, conditions, rawFilter: null, columns, post } });
 const C = (field, op, value = '') => ({ field, op, value });
 
+const lapsState = c => {
+  if (!c.laps) return { t: 'Sin LAPS', tone: 'bad' };
+  if (c.laps.exp < now) return { t: `Caducada hace ${Math.floor((now - c.laps.exp) / day)} días`, tone: 'warn' };
+  return { t: 'Vigente', tone: 'ok' };
+};
+const lapsLabel = c => !c.laps ? 'Sin LAPS' : c.laps.kind === 'legacy' ? 'LAPS heredado' : 'Windows LAPS';
+const lapsDetail = (c, reveal) => ({
+  dn: c.dn, name: c.name, kind: c.laps ? c.laps.kind : 'none', kindLabel: lapsLabel(c), encrypted: !!c.laps?.enc && c.laps.kind === 'windows',
+  current: reveal && c.laps ? { account: c.laps.kind === 'windows' ? 'Administrador' : null, password: c.laps.pw, updated: c.laps.kind === 'windows' ? fmt(c.laps.upd) : null } : null,
+  history: reveal && c.laps?.kind === 'windows' && c.laps.enc ? [1, 2].map(k => ({ account: 'Administrador', password: `Old${k}-${c.laps.pw.slice(2, 9)}`, updated: fmt(c.laps.upd - k * 30 * day) })) : [],
+  expires: c.laps ? fmt(c.laps.exp) : null, state: lapsState(c),
+  note: reveal && !c.laps ? 'Este equipo no tiene contraseña LAPS en el directorio.' : null, canRotate: !!c.laps && inScope(c.dn),
+});
+const mustManage = dn => {
+  const o = ALL.find(x => x.dn === dn);
+  if (!o) throw 'el objeto ya no existe';
+  if (!inScope(dn)) throw 'Permiso denegado: el objeto está fuera de tu ámbito: solo lectura';
+  return o;
+};
+const bus = {};
+export function listen(event, cb) { (bus[event] ||= new Set()).add(cb); return () => bus[event].delete(cb); }
+const emit = (event, payload) => bus[event]?.forEach(cb => cb(payload));
+const mockSessions = c => {
+  if (c.disabled) return null;
+  const i = computers.indexOf(c);
+  if (i % 6 === 4) return { err: 'no responde en el puerto 445 (apagado, fuera de la red o cortafuegos)' };
+  if (i % 9 === 7) return { err: 'acceso denegado: tu cuenta no es administradora en ese equipo' };
+  const u = users.filter((_, k) => k % 14 === i % 14 || (i === 2 && k === 0));
+  return { users: u.map(x => ({ account: `CORP\\${x.sam}`, dn: x.dn, name: x.name })) };
+};
+const hostResult = c => { const r = mockSessions(c) || { err: 'deshabilitado' }; return { dn: c.dn, name: c.name, host: c.dns, users: r.users || [], error: r.err || null, ms: r.err ? 1500 : 120 + Math.floor(rnd() * 400) }; };
+const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
+
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.1.5' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.2.3' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -226,6 +276,11 @@ const handlers = {
       status: ['user', 'computer'].includes(o.kind) ? status(o) : null, ouPath: ouPath(dn), inManaged,
       sections, memberOf: (o.groups || []).map(link), members: (o.members || []).map(link), membersTruncated: false,
       writableAttrs: inManaged ? Array(38).fill('x') : [],
+      admin: ['user', 'computer', 'group'].includes(o.kind) ? {
+        locked: !!o.locked, disabled: !!o.disabled, mustChange: false, canUnlock: inManaged && o.kind === 'user', canEnable: inManaged && o.kind !== 'group', canReset: inManaged && o.kind === 'user',
+        fields: (o.kind === 'user' ? [['displayName', 'Nombre para mostrar', o.name], ['description', 'Descripción', o.desc || ''], ['title', 'Cargo', o.title], ['department', 'Departamento', o.dept], ['telephoneNumber', 'Teléfono', o.phone || ''], ['mail', 'Correo', o.mail]]
+          : [['description', 'Descripción', o.desc || ''], ['info', 'Notas', '']]).map(([attr, label, value]) => ({ attr, label, value: value || '', writable: inManaged })),
+      } : null,
       raw: [['cn', o.name], ['distinguishedname', o.dn], ['samaccountname', o.sam || ''], ['objectclass', o.kind === 'computer' ? 'top\nperson\norganizationalPerson\nuser\ncomputer' : 'top\nperson\norganizationalPerson\nuser'], ['whencreated', new Date(o.created).toISOString()]].map(([label, value]) => ({ label, value, mono: true })),
     };
   },
@@ -235,12 +290,90 @@ const handlers = {
     const per = ['dc01.corp.local', 'dc02.corp.local', 'dc03.corp.local'].map((dc, i) => ({ dc, value: o?.last ? fmt(o.last - i * 3 * 3600000) : null, error: null }));
     return { best: per[0].value, bestDc: o?.last ? 'dc01.corp.local' : null, perDc: per };
   },
+  laps_list: async ({ scope }) => {
+    await wait(300);
+    const list = computers.filter(c => scope.type === 'domain' || inScope(c.dn));
+    return {
+      rows: list.map(c => ({ dn: c.dn, name: c.name, dns: c.dns, os: c.os, kind: c.laps ? c.laps.kind : 'none', kindLabel: lapsLabel(c), expires: c.laps ? { t: fmt(c.laps.exp), k: new Date(c.laps.exp).toISOString() } : { t: '', k: '0' }, state: lapsState(c), inManaged: inScope(c.dn) })).sort((a, b) => a.name.localeCompare(b.name)),
+      schemaWindows: true, schemaLegacy: true, truncated: false, base: scope.type === 'domain' ? DOM : scopeDns().join(' + '),
+    };
+  },
+  laps_get: async ({ dn, reveal }) => {
+    await wait(reveal ? 350 : 120);
+    const c = computers.find(x => x.dn === dn);
+    if (!c) throw 'LAPS solo se aplica a equipos';
+    if (reveal) logAudit('ver contraseña LAPS', dn, lapsLabel(c));
+    return lapsDetail(c, reveal);
+  },
+  laps_rotate: async ({ dn }) => {
+    await wait(300);
+    const c = computers.find(x => x.dn === dn);
+    if (!c?.laps) throw 'este equipo no tiene LAPS';
+    if (!inScope(dn)) throw 'Permiso denegado: no tienes permiso para hacer este cambio en este objeto';
+    c.laps.exp = now; logAudit('forzar cambio LAPS', dn, lapsLabel(c));
+    return lapsDetail(c, false);
+  },
+  bitlocker_list: async ({ scope }) => {
+    await wait(350);
+    const pcs = computers.filter(c => scope.type === 'domain' || inScope(c.dn));
+    const set = new Set(pcs.map(c => c.dn));
+    const keys = blKeys.filter(k => set.has(k.computerDn));
+    return {
+      computers: pcs.map(c => {
+        const ks = keys.filter(k => k.computerDn === c.dn);
+        const latest = ks.map(k => k.created).sort((a, b) => b.k.localeCompare(a.k))[0] || { t: '', k: '0' };
+        return { dn: c.dn, name: c.name, os: c.os, keys: ks.length, latest, inManaged: inScope(c.dn),
+          state: ks.length ? { t: ks.length === 1 ? 'Con clave' : `${ks.length} claves`, tone: 'ok' } : c.disabled ? { t: 'Sin clave · deshabilitado', tone: 'neu' } : { t: 'Sin clave en AD', tone: 'warn' } };
+      }).sort((a, b) => a.name.localeCompare(b.name)),
+      keys: keys.map(blPublic), truncated: false, base: scope.type === 'domain' ? DOM : scopeDns().join(' + '),
+    };
+  },
+  bitlocker_keys_of: async ({ dn }) => { await wait(150); return blKeys.filter(k => k.computerDn === dn).map(blPublic); },
+  bitlocker_search: async ({ text, scope }) => {
+    await wait(300);
+    const t = text.trim().replace(/[{}]/g, '').toUpperCase();
+    const isId = /^[0-9A-F-]{4,}$/.test(t);
+    logAudit('buscar clave BitLocker', text.trim());
+    return blKeys.filter(k => (scope.type === 'domain' || inScope(k.computerDn)) && (isId ? k.keyId.startsWith(t) : k.computer.toUpperCase().startsWith(t))).map(blPublic);
+  },
+  bitlocker_reveal: async ({ dn }) => {
+    await wait(250);
+    const k = blKeys.find(x => x.dn === dn);
+    if (!k) throw 'la clave ya no existe';
+    const ok = inScope(k.computerDn);
+    logAudit('ver clave BitLocker', k.computerDn, `${k.computer} · ID ${k.keyId}${ok ? '' : ' · sin acceso'}`);
+    return { dn, keyId: k.keyId, computer: k.computer, password: ok ? k.pw : null, note: ok ? null : 'No tienes permiso para leer esta clave (el atributo es confidencial y la delegación no lo incluye).' };
+  },
+  admin_unlock: async ({ dn }) => { await wait(250); const o = mustManage(dn); o.locked = false; logAudit('desbloquear', dn); },
+  admin_set_enabled: async ({ dn, enabled }) => { await wait(250); const o = mustManage(dn); const ch = o.disabled === enabled; o.disabled = !enabled; logAudit(enabled ? 'habilitar' : 'deshabilitar', dn, ch ? '' : 'ya estaba así'); return ch; },
+  admin_reset_password: async ({ dn, password, mustChange, unlock }) => {
+    await wait(400); const o = mustManage(dn);
+    if (password && password.length < 8) throw 'Permiso denegado: la contraseña no cumple la directiva del dominio (longitud, complejidad o historial)';
+    if (unlock) o.locked = false;
+    logAudit('restablecer contraseña', dn, `${password ? 'contraseña escrita a mano' : 'contraseña generada'}${mustChange ? ', debe cambiarla' : ''}${unlock ? ', desbloqueada' : ''}`);
+    return { generated: password ? null : 'Kp7#vR2m!Qx9wT4z' };
+  },
+  admin_set_field: async ({ dn, attr, value }) => {
+    await wait(200); const o = mustManage(dn);
+    const map = { displayName: 'name', description: 'desc', title: 'title', department: 'dept', telephoneNumber: 'phone', mail: 'mail' };
+    const before = o[map[attr]] || ''; if (map[attr]) o[map[attr]] = value.trim();
+    logAudit('editar', dn, `${attr}: «${before}» → «${value.trim()}»`);
+  },
+  sessions_of_computer: async ({ dn }) => { await wait(500); const c = computers.find(x => x.dn === dn); if (!c) throw 'solo se pueden consultar sesiones de equipos'; return hostResult(c); },
+  sessions_scan: async ({ scope }) => {
+    const pcs = computers.filter(c => !c.disabled && (scope.type === 'domain' || inScope(c.dn)));
+    const out = [];
+    for (let k = 0; k < pcs.length; k++) { await wait(70); out.push(hostResult(pcs[k])); emit('sessions-progress', [k + 1, pcs.length]); }
+    logAudit('consultar sesiones', `${out.length} equipos`, `${out.filter(r => !r.error).length} respondieron`);
+    return out;
+  },
   saved_list: () => saved,
   saved_save: ({ name, spec }) => { saved = saved.filter(s => s.name !== name); saved.push({ id: saved.length + 1, name, spec, created: new Date().toISOString() }); return saved.length; },
   saved_delete: ({ id }) => { saved = saved.filter(s => s.id !== id); },
   audit_list: () => audit,
-  export_table: ({ table, format }) => {
-    audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action: 'exportar', target: table.title, detail: `${format}, ${table.rows.length} filas (demostración: no se guarda archivo)` });
+  export_table: ({ table, format, password }) => {
+    if (table.secret && (format !== 'xlsx' || !password)) throw 'esta tabla contiene contraseñas o claves: solo se puede exportar a Excel cifrado';
+    audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action: 'exportar', target: table.title, detail: `${format}${password ? ' cifrado' : ''}, ${table.rows.length} filas (demostración: no se guarda archivo)` });
     return null;
   },
 };

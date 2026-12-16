@@ -24,8 +24,27 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
 - **Registro** local de conexiones, cambio de OU y exportaciones.
 - Modo claro/oscuro.
 
-Pendiente (fase 2): LAPS (Windows LAPS y legacy), BitLocker, panel de salud de la OU, acciones masivas desde CSV,
-usuario conectado por equipo, acciones de administración (desbloquear, restablecer, habilitar, editar), caché SQLite.
+## Fase 2 (en curso)
+
+- **LAPS** (0.2.0): Windows LAPS (en claro y **cifrada con DPAPI-NG**, descifrada por Windows con tu cuenta, con
+  historial) y LAPS heredado (`ms-Mcs-AdmPwd`). Pestaña LAPS en la ficha de equipo (mostrar, copiar con borrado del
+  portapapeles a los 30 s, forzar cambio) y listado con variante, caducidad y estado. Cada consulta de contraseña
+  queda en el Registro.
+- **BitLocker** (0.2.1): búsqueda de claves de recuperación por ID de clave (los primeros caracteres que muestra la
+  pantalla de recuperación) o por nombre de equipo; listado de equipos del ámbito con nº de claves y los que no tienen
+  copia en AD; pestaña BitLocker en la ficha de equipo. Las claves están ocultas y cada lectura queda en el Registro.
+- **Administración** (0.2.2) en la ficha, solo para objetos de tu ámbito: desbloquear, restablecer contraseña
+  (generada de 16 caracteres o escrita; obligar a cambiarla; desbloquear a la vez), habilitar/deshabilitar usuarios y
+  equipos, y editar campos de texto (descripción, cargo, departamento, teléfono, correo…). Los botones se activan
+  según tus permisos efectivos; si AD rechaza algo se muestra el motivo. Todo queda en el Registro (con valor anterior
+  y nuevo en las ediciones; nunca la contraseña).
+- **Sesiones abiertas** (0.2.3): pregunta a cada equipo habilitado del ámbito quién tiene sesión
+  (`NetWkstaUserEnum`, en paralelo, descartando en 1,5 s los que no responden en el puerto 445). Vista por equipo y por
+  usuario, pestaña «Sesiones» en la ficha de equipo y «Equipos con sesión» en la de usuario. Necesita que tu cuenta sea
+  administradora en los equipos.
+- **Exportaciones con secretos**: solo a Excel cifrado con contraseña (cifrado Agile de Office, AES-256/SHA-512).
+
+Pendiente: panel de salud de la OU, acciones masivas desde CSV, caché SQLite.
 
 ## Ejecutar sin instalar
 

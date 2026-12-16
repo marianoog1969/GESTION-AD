@@ -9,11 +9,14 @@ use adcore::config::AppConfig;
 use adcore::export::{self, ExportTable, Format};
 use adcore::model::{Cell, ObjectKind};
 use adcore::predefined::{self, Predefined};
-use adcore::query::{QueryResult, QuerySpec};
+use adcore::bitlocker::{BitlockerList, RecoveryKey, RecoveryPassword};
+use adcore::laps::{LapsDetail, LapsList};
+use adcore::sessions::HostSessions;
+use adcore::query::{QueryResult, QuerySpec, Scope};
 use adcore::store::{AuditEntry, SavedQuery};
 use adcore::{AdClient, AdError};
 use serde::{Deserialize, Serialize};
-use tauri::State;
+use tauri::{Emitter, State};
 use tauri_plugin_dialog::DialogExt;
 
 use crate::AppState;
@@ -256,7 +259,20 @@ pub async fn export_table(
     table: ExportTable,
     format: Format,
     file_name: String,
+    password: Option<String>,
 ) -> R<Option<String>> {
+    // Las tablas con secretos solo salen en Excel cifrado con contraseña.
+    let password = if table.secret {
+        if format != Format::Xlsx {
+            return Err(AdError::Export("esta tabla contiene contraseñas o claves: solo se puede exportar a Excel cifrado".into()));
+        }
+        match password.filter(|p| !p.is_empty()) {
+            Some(p) => Some(p),
+            None => return Err(AdError::Export("falta la contraseña para cifrar el archivo".into())),
+        }
+    } else {
+        None
+    };
     let (label, ext) = match format {
         Format::Csv => ("CSV (separado por ;)", "csv"),
         Format::Xlsx => ("Libro de Excel", "xlsx"),
@@ -276,7 +292,11 @@ pub async fn export_table(
     let style = cfg(&state).pdf_style;
     let t2 = table.clone();
     let p2 = path.clone();
-    tauri::async_runtime::spawn_blocking(move || export::export(&t2, format, &p2, &style))
+    let pw = password.clone();
+    tauri::async_runtime::spawn_blocking(move || match pw {
+        Some(pw) => export::export_encrypted(&t2, &p2, &pw),
+        None => export::export(&t2, format, &p2, &style),
+    })
         .await
         .map_err(|e| AdError::Export(e.to_string()))??;
     let user = state.client.read().await.as_ref().map(who).unwrap_or_default();
@@ -284,7 +304,175 @@ pub async fn export_table(
         &user,
         "exportar",
         &table.title,
-        &format!("{ext}, {} filas → {}", table.rows.len(), path.display()),
+        &format!("{ext}{}, {} filas → {}", if password.is_some() { " cifrado" } else { "" }, table.rows.len(), path.display()),
     );
     Ok(Some(path.display().to_string()))
+}
+
+// ---------------------------------------------------------------------- LAPS
+
+#[tauri::command]
+pub async fn laps_list(state: State<'_, AppState>, scope: Scope) -> R<LapsList> {
+    let c = client(&state).await?;
+    c.laps_list(&scope, &cfg(&state).managed_dns()).await
+}
+
+/// Estado LAPS de un equipo; con `reveal` también la contraseña (queda en el registro).
+#[tauri::command]
+pub async fn laps_get(state: State<'_, AppState>, dn: String, reveal: Option<bool>) -> R<LapsDetail> {
+    let c = client(&state).await?;
+    let reveal = reveal.unwrap_or(false);
+    let d = c.laps_get(&dn, reveal).await?;
+    if reveal {
+        let detail = match (&d.current, &d.note) {
+            (Some(_), _) => format!("{}{}{}", d.kind_label, if d.encrypted { " (cifrada)" } else { "" }, if d.history.is_empty() { String::new() } else { format!(", {} anteriores", d.history.len()) }),
+            (None, Some(n)) => format!("sin acceso: {n}"),
+            _ => "sin contraseña".into(),
+        };
+        let _ = state.store.audit(&who(&c), "ver contraseña LAPS", &dn, &detail);
+    }
+    Ok(d)
+}
+
+#[tauri::command]
+pub async fn laps_rotate(state: State<'_, AppState>, dn: String) -> R<LapsDetail> {
+    let c = client(&state).await?;
+    let r = c.laps_rotate(&dn).await;
+    let _ = state.store.audit(&who(&c), "forzar cambio LAPS", &dn, &match &r { Ok(d) => d.kind_label.clone(), Err(e) => format!("error: {}", e.friendly()) });
+    r
+}
+
+// ---------------------------------------------------------------------- BitLocker
+
+#[tauri::command]
+pub async fn bitlocker_list(state: State<'_, AppState>, scope: Scope) -> R<BitlockerList> {
+    let c = client(&state).await?;
+    c.bitlocker_list(&scope, &cfg(&state).managed_dns()).await
+}
+
+#[tauri::command]
+pub async fn bitlocker_keys_of(state: State<'_, AppState>, dn: String) -> R<Vec<RecoveryKey>> {
+    let c = client(&state).await?;
+    c.bitlocker_keys_of(&dn, &cfg(&state).managed_dns()).await
+}
+
+#[tauri::command]
+pub async fn bitlocker_search(state: State<'_, AppState>, text: String, scope: Scope) -> R<Vec<RecoveryKey>> {
+    let c = client(&state).await?;
+    let r = c.bitlocker_search(&text, &scope, &cfg(&state).managed_dns()).await?;
+    let _ = state.store.audit(&who(&c), "buscar clave BitLocker", text.trim(), &format!("{} resultado(s)", r.len()));
+    Ok(r)
+}
+
+/// Lee una clave de recuperación; queda en el registro.
+#[tauri::command]
+pub async fn bitlocker_reveal(state: State<'_, AppState>, dn: String) -> R<RecoveryPassword> {
+    let c = client(&state).await?;
+    let r = c.bitlocker_reveal(&dn).await?;
+    let detail = format!("{} · ID {}{}", r.computer, r.key_id, if r.password.is_some() { "" } else { " · sin acceso" });
+    let _ = state.store.audit(&who(&c), "ver clave BitLocker", &adcore::decode::parent_dn(&dn), &detail);
+    Ok(r)
+}
+
+// ---------------------------------------------------------------------- administración
+
+/// Solo se modifica lo que está dentro del ámbito administrado.
+fn ensure_in_scope(state: &AppState, dn: &str) -> R<()> {
+    if adcore::decode::dn_is_under_any(dn, &cfg(state).managed_dns()) {
+        Ok(())
+    } else {
+        Err(AdError::Denied("el objeto está fuera de tu ámbito: solo lectura".into()))
+    }
+}
+
+fn audited<T>(state: &AppState, c: &AdClient, action: &str, dn: &str, ok: &str, r: R<T>) -> R<T> {
+    let detail = match &r {
+        Ok(_) => ok.to_string(),
+        Err(e) => format!("error: {}", e.friendly()),
+    };
+    let _ = state.store.audit(&who(c), action, dn, &detail);
+    r
+}
+
+#[tauri::command]
+pub async fn admin_unlock(state: State<'_, AppState>, dn: String) -> R<()> {
+    ensure_in_scope(&state, &dn)?;
+    let c = client(&state).await?;
+    let r = c.unlock(&dn).await;
+    audited(&state, &c, "desbloquear", &dn, "", r)
+}
+
+#[tauri::command]
+pub async fn admin_set_enabled(state: State<'_, AppState>, dn: String, enabled: bool) -> R<bool> {
+    ensure_in_scope(&state, &dn)?;
+    let c = client(&state).await?;
+    let r = c.set_enabled(&dn, enabled).await;
+    let ok = match &r { Ok(false) => "ya estaba así", _ => "" };
+    audited(&state, &c, if enabled { "habilitar" } else { "deshabilitar" }, &dn, ok, r)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetOut {
+    /// Contraseña generada (solo si no la escribió el usuario).
+    generated: Option<String>,
+}
+
+#[tauri::command]
+pub async fn admin_reset_password(
+    state: State<'_, AppState>,
+    dn: String,
+    password: Option<String>,
+    must_change: bool,
+    unlock: bool,
+) -> R<ResetOut> {
+    ensure_in_scope(&state, &dn)?;
+    let c = client(&state).await?;
+    let (pw, generated) = match password.filter(|p| !p.is_empty()) {
+        Some(p) => (p, false),
+        None => (adcore::admin::generate_password(16), true),
+    };
+    let r = c.reset_password(&dn, &pw, must_change, unlock).await;
+    let ok = format!(
+        "{}{}{}",
+        if generated { "contraseña generada" } else { "contraseña escrita a mano" },
+        if must_change { ", debe cambiarla" } else { "" },
+        if unlock { ", desbloqueada" } else { "" }
+    );
+    audited(&state, &c, "restablecer contraseña", &dn, &ok, r)?;
+    Ok(ResetOut { generated: generated.then_some(pw) })
+}
+
+#[tauri::command]
+pub async fn admin_set_field(state: State<'_, AppState>, dn: String, attr: String, value: String) -> R<()> {
+    ensure_in_scope(&state, &dn)?;
+    let c = client(&state).await?;
+    let r = c.set_field(&dn, &attr, &value).await;
+    let ok = match &r {
+        Ok(before) => format!("{attr}: «{}» → «{}»", before.replace('\n', " / "), value.trim().replace('\n', " / ")),
+        Err(_) => attr.clone(),
+    };
+    audited(&state, &c, "editar", &dn, &ok, r).map(|_| ())
+}
+
+// ---------------------------------------------------------------------- sesiones
+
+#[tauri::command]
+pub async fn sessions_of_computer(state: State<'_, AppState>, dn: String) -> R<HostSessions> {
+    let c = client(&state).await?;
+    c.sessions_of_computer(&dn).await
+}
+
+/// Recorre los equipos del ámbito. Avisa del progreso con el evento `sessions-progress` ([hechos, total]).
+#[tauri::command]
+pub async fn sessions_scan(app: tauri::AppHandle, state: State<'_, AppState>, scope: Scope) -> R<Vec<HostSessions>> {
+    let c = client(&state).await?;
+    let r = c
+        .sessions_scan(&scope, &cfg(&state).managed_dns(), move |done, total| {
+            let _ = app.emit("sessions-progress", (done, total));
+        })
+        .await?;
+    let ok = r.iter().filter(|h| h.error.is_none()).count();
+    let _ = state.store.audit(&who(&c), "consultar sesiones", &format!("{} equipos", r.len()), &format!("{ok} respondieron"));
+    Ok(r)
 }
