@@ -42,6 +42,9 @@ const computers = Array.from({ length: 18 }, (_, i) => {
 computers.forEach((c, i) => {
   c.laps = i % 7 === 3 ? null : { kind: i % 3 === 0 ? 'legacy' : 'windows', enc: i % 2 === 0, exp: now + (i === 5 || i === 9 ? -6 : 4 + (i % 25)) * day, pw: `Mx${(i * 7919).toString(36)}-Kq${i}#vT${(i * 31) % 97}`, upd: now - (26 - (i % 25)) * day };
 });
+// Cuenta creada y nunca unida, y un conflicto de replicación con el mismo nombre que otro equipo.
+computers.push({ kind: 'computer', dn: `CN=PC-NOR-020,${ouDn.Equipos}`, name: 'PC-NOR-020', sam: 'PC-NOR-020$', os: '', ver: '', dns: '', disabled: false, last: null, created: now - 45 * day, groups: [], laps: null, desc: 'Preparado para el aula 3' });
+computers.push({ kind: 'computer', dn: `CN=PC-NOR-004\\0ACNF:8a1f,${ouDn.Equipos}`, name: 'PC-NOR-004', sam: 'PC-NOR-004CNF$', os: 'Windows 10 Pro', ver: '10.0 (19045)', dns: 'pc-nor-004.corp.local', disabled: false, last: now - 200 * day, created: now - 900 * day, groups: [], laps: null });
 const groups = ['GG-Contabilidad-Norte', 'GG-Compras-Norte', 'GG-Impresoras-Norte', 'GG-VPN', 'GL-Carpeta-Compartida', 'GG-Vacío-Pruebas'].map((name, i) => ({
   kind: 'group', dn: `CN=${name},${ouDn[i < 3 || i === 5 ? 'Grupos' : 'Servicios Centrales']}`, name, sam: name, security: i !== 4, scope: name.startsWith('GL') ? 'Dominio local' : 'Global', members: [], created: now - 600 * day,
 }));
@@ -96,6 +99,8 @@ function cell(col, o) {
     case 'so_version': return { t: o.ver || '' };
     case 'dns': return { t: o.dns || '' };
     case 'estado': return status(o);
+    case 'descripcion': return { t: o.desc || '' };
+    case 'laps_caduca': return o.laps ? { t: fmt(o.laps.exp), k: new Date(o.laps.exp).toISOString() } : { t: 'Sin LAPS' };
     case 'ultimo_inicio': return o.last ? { t: fmt(o.last), k: new Date(o.last).toISOString() } : { t: 'Nunca', k: '0' };
     case 'pwd_edad': return o.neverExp ? { t: 'No caduca', tone: 'warn' } : { t: `${o.pwdDays} días`, k: String(o.pwdDays).padStart(8, '0') };
     case 'creado': return { t: fmt(o.created), k: new Date(o.created).toISOString() };
@@ -136,7 +141,7 @@ const defaults = {
   group: ['nombre', 'cuenta', 'tipo_grupo', 'miembros', 'ou'],
   ou: ['nombre', 'descripcion', 'ou'],
 };
-const LABELS = { nombre: 'Nombre', cuenta: 'Cuenta', upn: 'Inicio de sesión (UPN)', correo: 'Correo', departamento: 'Departamento', cargo: 'Cargo', so: 'Sistema operativo', so_version: 'Versión SO', dns: 'Nombre DNS', estado: 'Estado', ultimo_inicio: 'Último inicio (replicado)', pwd_edad: 'Edad contraseña', creado: 'Creado', ou: 'OU', dn: 'DN', tipo_grupo: 'Tipo de grupo', miembros: 'Miembros', grupos: 'Nº grupos', descripcion: 'Descripción' };
+const LABELS = { nombre: 'Nombre', cuenta: 'Cuenta', upn: 'Inicio de sesión (UPN)', correo: 'Correo', departamento: 'Departamento', cargo: 'Cargo', so: 'Sistema operativo', so_version: 'Versión SO', dns: 'Nombre DNS', laps_caduca: 'LAPS caduca', estado: 'Estado', ultimo_inicio: 'Último inicio (replicado)', pwd_edad: 'Edad contraseña', creado: 'Creado', ou: 'OU', dn: 'DN', tipo_grupo: 'Tipo de grupo', miembros: 'Miembros', grupos: 'Nº grupos', descripcion: 'Descripción' };
 const MONO = new Set(['cuenta', 'upn', 'dns', 'so_version', 'dn']);
 const COLS_BY_KIND = {
   user: ['nombre', 'cuenta', 'upn', 'correo', 'departamento', 'cargo', 'descripcion', 'estado', 'ultimo_inicio', 'pwd_edad', 'grupos', 'creado', 'ou', 'dn'],
@@ -189,6 +194,17 @@ const mustManage = dn => {
 };
 const bus = {};
 let cancelFlag = false;
+// Historial de sesiones (en la app real va a SQLite; aquí, al almacenamiento local).
+const HKEY = 'consola-ad-demo-hist';
+const hist = (() => { try { return JSON.parse(localStorage.getItem(HKEY) || '[]'); } catch { return []; } })();
+function recordSessions(hosts) {
+  const now = new Date().toISOString();
+  for (const h of hosts.filter(x => !x.error)) for (const u of h.users) {
+    const k = hist.find(x => x.computerDn === h.dn.toLowerCase() && x.account === u.account.toLowerCase());
+    if (k) { k.lastSeen = now; k.times++; } else hist.push({ computerDn: h.dn.toLowerCase(), computer: h.name, account: u.account.toLowerCase(), userDn: u.dn, userName: u.name, firstSeen: now, lastSeen: now, times: 1 });
+  }
+  try { localStorage.setItem(HKEY, JSON.stringify(hist)); } catch { /* sin almacenamiento */ }
+}
 export function listen(event, cb) { (bus[event] ||= new Set()).add(cb); return () => bus[event].delete(cb); }
 const emit = (event, payload) => bus[event]?.forEach(cb => cb(payload));
 const mockSessions = c => {
@@ -269,7 +285,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.6.0' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.7.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -296,6 +312,12 @@ const handlers = {
     P('c_todos', 'Todos', 'computer'), P('c_deshabilitados', 'Deshabilitados', 'computer', [C('deshabilitada', 'isTrue')]),
     P('c_inactivos', 'Inactivos', 'computer', [C('ultimo_inicio', 'olderThan', String(cfg.inactiveDays)), C('deshabilitada', 'isFalse')]),
     P('c_servidores', 'Servidores', 'computer', [C('so', 'contains', 'Server')]), P('c_win11', 'Windows 11', 'computer', [C('so', 'contains', 'Windows 11')]),
+    P('c_win10', 'Windows 10', 'computer', [C('so', 'contains', 'Windows 10')]),
+    P('c_so_sin_soporte', 'Sistema sin soporte', 'computer', [], 'unsupportedOs', ['nombre', 'so', 'so_version', 'estado', 'ultimo_inicio', 'ou']),
+    P('c_sin_bitlocker', 'Sin clave BitLocker en AD', 'computer', [], 'noBitlocker', ['nombre', 'so', 'estado', 'ultimo_inicio', 'ou']),
+    P('c_laps_caducado', 'LAPS caducado', 'computer', [], 'lapsExpired', ['nombre', 'so', 'estado', 'laps_caduca', 'ultimo_inicio', 'ou']),
+    P('c_nunca_unidos', 'Nunca unidos al dominio', 'computer', [], 'neverJoined', ['nombre', 'cuenta', 'creado', 'descripcion', 'ou']),
+    P('c_duplicados', 'Nombres duplicados', 'computer', [], 'duplicateNames', ['nombre', 'cuenta', 'dns', 'estado', 'ultimo_inicio', 'ou']),
     P('g_todos', 'Todos', 'group'), P('g_vacios', 'Vacíos', 'group', [C('tiene_miembros', 'isFalse')]), P('g_seguridad', 'De seguridad', 'group', [C('seguridad', 'isTrue')]),
   ],
   run_query: async ({ spec }) => {
@@ -307,6 +329,11 @@ const handlers = {
     if (spec.post === 'lockedNow') list = list.filter(o => o.locked);
     if (['accountExpiringSoon', 'accountExpired', 'mustChangePassword'].includes(spec.post)) list = [];
     if (spec.post === 'privileged') list = list.filter(o => /admin/i.test(o.sam || ''));
+    if (spec.post === 'unsupportedOs') list = list.filter(o => !o.disabled && /^Windows (XP|Vista|7|8|10|Server 200[38]|Server 2012|2000)/.test(o.os || ''));
+    if (spec.post === 'noBitlocker') list = list.filter(o => !o.disabled && !blKeys.some(k => k.computerDn === o.dn));
+    if (spec.post === 'lapsExpired') list = list.filter(o => !o.disabled && o.laps && o.laps.exp < Date.now());
+    if (spec.post === 'neverJoined') list = list.filter(o => !o.os && !o.last);
+    if (spec.post === 'duplicateNames') { const n = {}; list.forEach(o => { n[o.name.toLowerCase()] = (n[o.name.toLowerCase()] || 0) + 1; }); list = list.filter(o => n[o.name.toLowerCase()] > 1 || /CNF:/.test(o.dn)); }
     if (spec.post === 'onlyPrimaryGroup') list = list.filter(o => !(o.groups || []).length);
     const cols = spec.columns.length ? spec.columns : defaults[spec.kind];
     return {
@@ -357,7 +384,7 @@ const handlers = {
       sections, memberOf: (o.groups || []).map(link), members: (o.members || []).map(link), membersTruncated: false,
       writableAttrs: inManaged ? Array(38).fill('x') : [],
       admin: ['user', 'computer', 'group'].includes(o.kind) ? {
-        locked: !!o.locked, disabled: !!o.disabled, mustChange: false, canUnlock: inManaged && o.kind === 'user', canEnable: inManaged && o.kind !== 'group', canReset: inManaged && o.kind === 'user',
+        locked: !!o.locked, disabled: !!o.disabled, mustChange: false, canUnlock: inManaged && o.kind === 'user', canEnable: inManaged && o.kind !== 'group', canReset: inManaged && (o.kind === 'user' || o.kind === 'computer'),
         fields: (o.kind === 'user' ? [['displayName', 'Nombre para mostrar', o.name], ['description', 'Descripción', o.desc || ''], ['title', 'Cargo', o.title], ['department', 'Departamento', o.dept], ['telephoneNumber', 'Teléfono', o.phone || ''], ['mail', 'Correo', o.mail]]
           : [['description', 'Descripción', o.desc || ''], ['info', 'Notas', '']]).map(([attr, label, value]) => ({ attr, label, value: value || '', writable: inManaged })),
       } : null,
@@ -459,12 +486,16 @@ const handlers = {
     if (m) m.groups = add ? [...(m.groups || []), group] : (m.groups || []).filter(x => x !== group);
     logAudit(add ? 'añadir a grupo' : 'quitar de grupo', group, member); return true;
   },
-  sessions_of_computer: async ({ dn }) => { await wait(500); const c = computers.find(x => x.dn === dn); if (!c) throw 'solo se pueden consultar sesiones de equipos'; return hostResult(c); },
+  sessions_of_computer: async ({ dn }) => { await wait(500); const c = computers.find(x => x.dn === dn); if (!c) throw 'solo se pueden consultar sesiones de equipos'; const r = hostResult(c); recordSessions([r]); return r; },
+  session_history: async ({ computer, user }) => { await wait(80); return hist.filter(x => (!computer || x.computerDn === computer.toLowerCase()) && (!user || (x.userDn || '').toLowerCase() === user.toLowerCase())).sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)); },
+  session_history_clear: async ({ olderThanDays }) => { const lim = olderThanDays ? new Date(Date.now() - olderThanDays * day).toISOString() : null; const before = hist.length; for (let i = hist.length - 1; i >= 0; i--) if (!lim || hist[i].lastSeen < lim) hist.splice(i, 1); localStorage.setItem(HKEY, JSON.stringify(hist)); return before - hist.length; },
+  admin_reset_computer: async ({ dn }) => { await wait(300); const o = mustManage(dn); if (o.kind !== 'computer') throw 'solo se puede restablecer la cuenta de un equipo'; logAudit('restablecer cuenta de equipo', dn, 'contraseña de máquina inicial; hay que volver a unirlo'); },
   sessions_scan: async ({ scope }) => {
     const pcs = computers.filter(c => !c.disabled && (scope.type === 'domain' || inScope(c.dn)));
     const out = [];
     cancelFlag = false;
     for (let k = 0; k < pcs.length; k++) { await wait(70); out.push(cancelFlag ? { ...hostResult(pcs[k]), users: [], error: 'Cancelado: no se ha consultado' } : hostResult(pcs[k])); emit('sessions-progress', [k + 1, pcs.length]); }
+    recordSessions(out);
     logAudit('consultar sesiones', `${out.length} equipos`, `${out.filter(r => !r.error).length} respondieron`);
     return out;
   },

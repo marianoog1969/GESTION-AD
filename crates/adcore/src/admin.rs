@@ -74,12 +74,18 @@ pub fn info(e: &Entry, in_managed: bool) -> AdminInfo {
         can_enable: matches!(kind, ObjectKind::User | ObjectKind::Computer) && can("userAccountControl"),
         // Restablecer es un derecho extendido que AD no publica en allowedAttributesEffective:
         // se ofrece si se puede escribir pwdLastSet, que suele ir en la misma delegación.
-        can_reset: kind == ObjectKind::User && can("pwdLastSet"),
+        can_reset: matches!(kind, ObjectKind::User | ObjectKind::Computer) && can("pwdLastSet"),
         fields: fields_for(kind)
             .iter()
             .map(|(a, l)| EditField { attr: a, label: l, value: e.all(a).join("\n"), writable: can(a) })
             .collect(),
     }
+}
+
+/// Contraseña inicial de una cuenta de equipo restablecida, como hace «Restablecer cuenta» de la consola
+/// clásica: el nombre del equipo en minúsculas, sin el `$` y con 14 caracteres como mucho.
+pub fn computer_reset_password(sam: &str) -> String {
+    sam.trim_end_matches('$').to_lowercase().chars().take(14).collect()
 }
 
 /// Valor de `unicodePwd`: la contraseña entre comillas en UTF-16LE.
@@ -222,5 +228,11 @@ mod tests {
         assert_eq!(editable(ObjectKind::User, "DESCRIPTION"), Some("description"));
         assert_eq!(editable(ObjectKind::User, "unicodePwd"), None);
         assert_eq!(editable(ObjectKind::Computer, "title"), None);
+    }
+
+    #[test]
+    fn computer_reset() {
+        assert_eq!(computer_reset_password("PC-NOR-001$"), "pc-nor-001");
+        assert_eq!(computer_reset_password("EQUIPOMUYLARGO123$"), "equipomuylargo");
     }
 }

@@ -1,6 +1,6 @@
 // Sesiones abiertas: quién está conectado en cada equipo y en qué equipos está cada usuario.
 import { call, listen } from './api.js';
-import { h, icon, errText, spinner } from './dom.js';
+import { h, icon, errText, spinner, askConfirm, toast } from './dom.js';
 import { S, changed, scopeName } from './state.js';
 import { dataTable, tableState, viewHead, kpi } from './table.js';
 import { openDetail } from './detail.js';
@@ -86,24 +86,53 @@ export function renderSessions() {
 }
 
 // ------------------------------------------------------------------ pestañas de la ficha
+const when = iso => (iso ? new Date(iso).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+
+/** Historial guardado en este equipo: quién se ha visto con sesión, cuándo por primera y última vez. */
+function historyCard(st, args, mode) {
+  if (!st.hist && !st.histLoading) {
+    st.histLoading = true;
+    call('session_history', args).then(x => { st.hist = x; }).catch(e => { st.histErr = errText(e); }).finally(() => { st.histLoading = false; changed(); });
+  }
+  const rows = st.hist || [];
+  return h('div', { class: 'card' }, h('h3', null, mode === 'pc' ? `Historial de sesiones en este equipo (${rows.length})` : `Equipos donde se le ha visto (${rows.length})`),
+    st.histErr ? h('div', { class: 'err', style: { margin: '12px 16px' } }, st.histErr)
+      : st.histLoading && !st.hist ? h('div', { class: 'empty' }, spinner(), ' Leyendo el historial…')
+        : rows.length ? h('div', { class: 'tbl-wrap', style: { minHeight: 0 } }, h('table', { class: 't' },
+          h('thead', null, h('tr', null, h('th', null, mode === 'pc' ? 'Usuario' : 'Equipo'), h('th', null, 'Última vez'), h('th', null, 'Primera vez'), h('th', null, 'Veces'))),
+          h('tbody', null, rows.map(x => h('tr', { tabindex: 0, onclick: () => { const t = mode === 'pc' ? x.userDn : x.computerDn; if (t) openDetail(t, mode === 'pc' ? 'resumen' : 'sesiones', { nested: true }); } },
+            h('td', null, mode === 'pc' ? (x.userName || x.account) : x.computer, mode === 'pc' ? h('span', { class: 'small muted mono' }, ` ${x.account}`) : null),
+            h('td', null, when(x.lastSeen)), h('td', null, when(x.firstSeen)), h('td', null, String(x.times)))))))
+          : h('div', { class: 'empty' }, 'Aún no hay historial. Se va llenando cada vez que la consola consulta las sesiones (en la ficha o en «Sesiones abiertas»).'),
+    h('div', { class: 'small muted', style: { padding: '8px 16px 12px' } }, 'El historial se guarda solo en este equipo y recoge lo que la consola ha visto al consultar, no todos los inicios de sesión.'));
+}
+
 export function computerSessionsTab(det) {
   const st = (det.sess ||= { data: null, loading: false, error: null });
   const load = () => {
     st.loading = true; st.error = null; changed();
-    call('sessions_of_computer', { dn: det.dn }).then(x => { st.data = x; }).catch(e => { st.error = errText(e); }).finally(() => { st.loading = false; changed(); });
+    call('sessions_of_computer', { dn: det.dn }).then(x => { st.data = x; }).catch(e => { st.error = errText(e); }).finally(() => { st.loading = false; st.hist = null; changed(); });
   };
   if (!st.data && !st.loading && !st.error) load();
-  if (st.loading) return h('div', { class: 'card empty' }, spinner(), ' Preguntando al equipo…');
-  if (st.error) return h('div', { class: 'err' }, st.error);
+  const hist = historyCard(st, { computer: det.dn, user: null }, 'pc');
+  const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } });
+  if (st.loading) return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } }, h('div', { class: 'card empty' }, spinner(), ' Preguntando al equipo…'), hist);
+  if (st.error) return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } }, h('div', { class: 'err' }, st.error), hist);
   const r = st.data;
-  return h('div', { class: 'card' }, h('h3', null, 'Usuarios con sesión ahora'),
+  wrap.append(h('div', { class: 'card' }, h('h3', null, 'Usuarios con sesión ahora'),
     r.error ? h('div', { class: 'note', style: { margin: '12px 16px' } }, `No se pudo consultar ${r.host || r.name}: ${r.error}.`)
       : r.users.length ? h('div', { class: 'list' }, r.users.map(u => h('a', { tabindex: 0, onclick: () => u.dn && openDetail(u.dn) }, h('span', null, u.name || u.account), h('span', { class: 'small muted mono' }, u.account))))
         : h('div', { class: 'empty' }, 'No hay nadie con sesión iniciada en este equipo.'),
-    h('div', { class: 'actions' }, h('button', { class: 'btn sm', onclick: load }, icon('refresh', 14), 'Volver a consultar'), h('span', { class: 'small muted' }, `Respuesta en ${(r.ms / 1000).toFixed(1).replace('.', ',')} s`)));
+    h('div', { class: 'actions' }, h('button', { class: 'btn sm', onclick: load }, icon('refresh', 14), 'Volver a consultar'), h('span', { class: 'small muted' }, `Respuesta en ${(r.ms / 1000).toFixed(1).replace('.', ',')} s`))), hist);
+  return wrap;
 }
 
 export function userComputersTab(det) {
+  const hst = (det.uhist ||= {});
+  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px' } }, userNow(det), historyCard(hst, { computer: null, user: det.dn }, 'user'));
+}
+
+function userNow(det) {
   const v = V();
   if (v.loading) return progressBox(v);
   if (v.error) return h('div', { class: 'err' }, v.error);
@@ -120,3 +149,45 @@ export function userComputersTab(det) {
       h('span', { class: 'small muted' }, `${v.data.length} equipos consultados${v.at ? ' a las ' + v.at.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }) : ''}${silent ? ` · ${silent} sin respuesta` : ''}`)));
 }
 
+
+// ---------------------------------------------------------------- historial completo
+const HV = () => (S.history ||= { rows: null, loading: false, error: null, tbl: tableState() });
+
+async function loadHistory() {
+  const v = HV();
+  v.loading = true; v.error = null; changed();
+  try { v.rows = await call('session_history', { computer: null, user: null }); } catch (e) { v.error = errText(e); }
+  v.loading = false; changed();
+}
+
+export function renderHistory() {
+  const v = HV();
+  if (!v.rows && !v.loading && !v.error) loadHistory();
+  const clear = async days => {
+    const ok = await askConfirm(days ? `¿Borrar del historial lo que no se ha visto en los últimos ${days} días?` : '¿Borrar todo el historial de sesiones de este equipo?', 'Borrar');
+    if (!ok) return;
+    try { const n = await call('session_history_clear', { olderThanDays: days }); toast(`${n} registro${n === 1 ? '' : 's'} borrado${n === 1 ? '' : 's'}`); loadHistory(); }
+    catch (e) { toast(errText(e), true); }
+  };
+  const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px' } },
+    viewHead('Historial de sesiones', 'Quién se ha visto con sesión en cada equipo. Se guarda en este equipo cada vez que la consola consulta sesiones (en la ficha de un equipo o en «Sesiones abiertas»).',
+      [h('button', { class: 'btn', onclick: loadHistory }, icon('refresh', 14), 'Actualizar'),
+        h('button', { class: 'btn', onclick: () => clear(180) }, icon('trash', 14), 'Borrar lo de hace +180 días'),
+        h('button', { class: 'btn ghost', onclick: () => clear(null) }, 'Borrar todo')]));
+  if (v.loading && !v.rows) { wrap.append(h('div', { class: 'card empty' }, spinner(), ' Leyendo el historial…')); return wrap; }
+  if (v.error) { wrap.append(h('div', { class: 'err' }, v.error)); return wrap; }
+  const cols = [
+    { id: 'equipo', label: 'Equipo', get: r => r.computer },
+    { id: 'usuario', label: 'Usuario', get: r => r.userName || r.account },
+    { id: 'cuenta', label: 'Cuenta', mono: true, get: r => r.account },
+    { id: 'ultima', label: 'Última vez', get: r => ({ t: when(r.lastSeen), k: r.lastSeen }) },
+    { id: 'primera', label: 'Primera vez', get: r => ({ t: when(r.firstSeen), k: r.firstSeen }) },
+    { id: 'veces', label: 'Veces', get: r => ({ t: String(r.times), k: String(r.times).padStart(8, '0') }) },
+  ];
+  wrap.append(dataTable(v.tbl, cols, v.rows || [], {
+    onOpen: r => openDetail(r.computerDn, 'sesiones'),
+    emptyText: 'Aún no hay historial. Consulta las sesiones de un equipo o usa «Sesiones abiertas» para empezar a llenarlo.',
+    exportTitle: 'Historial de sesiones',
+  }));
+  return wrap;
+}

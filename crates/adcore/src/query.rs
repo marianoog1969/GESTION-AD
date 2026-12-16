@@ -44,7 +44,56 @@ pub enum PostFilter {
     Privileged,
     /// Sin más grupos que el principal (Domain Users): memberOf vacío.
     OnlyPrimaryGroup,
+    /// Equipos habilitados con un sistema operativo que ya no tiene soporte de Microsoft.
+    UnsupportedOs,
+    /// Equipos habilitados sin ninguna clave de recuperación de BitLocker guardada en AD.
+    NoBitlocker,
+    /// Equipos habilitados cuya contraseña LAPS ya ha caducado (no se ha renovado).
+    LapsExpired,
+    /// Cuentas de equipo creadas pero nunca unidas: sin sistema operativo ni inicio de sesión.
+    NeverJoined,
+    /// Equipos con el mismo nombre o el mismo nombre DNS que otro (incluye conflictos de replicación CNF).
+    DuplicateNames,
 }
+
+/// Sistemas sin soporte (fin del soporte extendido de Microsoft). Windows 10 terminó el 14/10/2025
+/// (salvo LTSC/ESU) y Windows Server 2012/2012 R2 el 10/10/2023.
+/// Solo cuentas habilitadas.
+fn enabled_only() -> String {
+    format!("(!(userAccountControl:{}:={}))", filter::MATCH_BIT_AND, uac::ACCOUNTDISABLE)
+}
+
+/// Nombre sin el sufijo de conflicto de replicación («PC01\nCNF:guid» → «pc01»).
+pub fn base_name(cn: &str) -> String {
+    cn.split('\n').next().unwrap_or(cn).split("\\0ACNF:").next().unwrap_or(cn).trim().to_lowercase()
+}
+
+/// Deja solo los equipos cuyo nombre (cn sin sufijo CNF) o nombre DNS se repite.
+pub fn keep_duplicates(entries: Vec<Entry>) -> Vec<Entry> {
+    use std::collections::HashMap;
+    let mut by_cn: HashMap<String, usize> = HashMap::new();
+    let mut by_dns: HashMap<String, usize> = HashMap::new();
+    for e in &entries {
+        *by_cn.entry(base_name(e.first("cn").unwrap_or(""))).or_default() += 1;
+        if let Some(d) = e.first("dNSHostName") {
+            *by_dns.entry(d.to_lowercase()).or_default() += 1;
+        }
+    }
+    entries
+        .into_iter()
+        .filter(|e| {
+            let cn = e.first("cn").unwrap_or("");
+            cn.contains("CNF:")
+                || by_cn.get(&base_name(cn)).copied().unwrap_or(0) > 1
+                || e.first("dNSHostName").is_some_and(|d| by_dns.get(&d.to_lowercase()).copied().unwrap_or(0) > 1)
+        })
+        .collect()
+}
+
+pub const UNSUPPORTED_OS: &[&str] = &[
+    "Windows XP", "Windows Vista", "Windows 7", "Windows 8", "Windows 10",
+    "Windows Server 2003", "Windows Server 2008", "Windows Server 2012", "Windows 2000",
+];
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -124,6 +173,24 @@ impl QuerySpec {
             Some(PostFilter::MustChangePassword) => parts.push("(pwdLastSet=0)".into()),
             Some(PostFilter::Privileged) => parts.push("(adminCount=1)".into()),
             Some(PostFilter::OnlyPrimaryGroup) => parts.push("(!(memberOf=*))".into()),
+            Some(PostFilter::UnsupportedOs) => {
+                let any = UNSUPPORTED_OS.iter().map(|o| format!("(operatingSystem={}*)", filter::escape(o))).collect::<String>();
+                parts.push(format!("(|{any})"));
+                parts.push(enabled_only());
+            }
+            Some(PostFilter::NoBitlocker | PostFilter::DuplicateNames) => {
+                if self.post == Some(PostFilter::NoBitlocker) {
+                    parts.push(enabled_only());
+                }
+            }
+            Some(PostFilter::LapsExpired) => {
+                let now = attrs::now_filetime_minus_days(0);
+                parts.push(format!(
+                    "(|(&(msLAPS-PasswordExpirationTime>=1)(msLAPS-PasswordExpirationTime<={now}))(&(ms-Mcs-AdmPwdExpirationTime>=1)(ms-Mcs-AdmPwdExpirationTime<={now})))"
+                ));
+                parts.push(enabled_only());
+            }
+            Some(PostFilter::NeverJoined) => parts.push("(&(!(lastLogonTimestamp=*))(!(operatingSystem=*)))".into()),
             None => {}
         }
         Ok(filter::combine(&parts, true).unwrap_or_default())
@@ -137,13 +204,33 @@ impl QuerySpec {
                 a.push(extra.into());
             }
         }
+        if self.post == Some(PostFilter::DuplicateNames) {
+            for extra in ["cn", "dNSHostName"] {
+                if !a.iter().any(|x| x.eq_ignore_ascii_case(extra)) {
+                    a.push(extra.into());
+                }
+            }
+        }
         a
     }
 
     pub fn post_filter_keeps(&self, e: &Entry) -> bool {
         let computed = e.int("msDS-User-Account-Control-Computed").unwrap_or(0) as u32;
         match self.post {
-            None | Some(PostFilter::AccountExpiringSoon | PostFilter::AccountExpired | PostFilter::MustChangePassword | PostFilter::Privileged | PostFilter::OnlyPrimaryGroup) => true,
+            // Los de equipos se resuelven en el filtro LDAP o, si necesitan ver todo el conjunto, en `AdClient::run_query`.
+            None
+            | Some(
+                PostFilter::AccountExpiringSoon
+                | PostFilter::AccountExpired
+                | PostFilter::MustChangePassword
+                | PostFilter::Privileged
+                | PostFilter::OnlyPrimaryGroup
+                | PostFilter::UnsupportedOs
+                | PostFilter::NoBitlocker
+                | PostFilter::LapsExpired
+                | PostFilter::NeverJoined
+                | PostFilter::DuplicateNames,
+            ) => true,
             Some(PostFilter::LockedNow) => computed & uac::LOCKOUT != 0,
             Some(PostFilter::PasswordExpired) => computed & uac::PASSWORD_EXPIRED != 0,
         }
@@ -230,5 +317,39 @@ mod tests {
         let cols = q.effective_columns();
         assert!(cols.contains(&"so".to_string()));
         assert!(q.attrs().iter().any(|a| a == "operatingSystem"));
+    }
+
+    #[test]
+    fn computer_presets() {
+        let mut p = QuerySpec { kind: ObjectKind::Computer, scope: Scope::default(), match_all: true, conditions: vec![], raw_filter: None, columns: vec![], post: Some(PostFilter::UnsupportedOs) };
+        let f = p.build_filter().unwrap();
+        assert!(f.contains("(operatingSystem=Windows 7*)") && f.contains("(operatingSystem=Windows Server 2012*)") && f.contains(":=2)"), "{f}");
+        p.post = Some(PostFilter::NeverJoined);
+        assert!(p.build_filter().unwrap().contains("(!(operatingSystem=*))"));
+        p.post = Some(PostFilter::LapsExpired);
+        assert!(p.build_filter().unwrap().contains("msLAPS-PasswordExpirationTime<="));
+        p.post = Some(PostFilter::DuplicateNames);
+        assert!(p.attrs().iter().any(|a| a == "dNSHostName"));
+    }
+
+    #[test]
+    fn duplicates() {
+        let mk = |dn: &str, cn: &str, dns: Option<&str>| {
+            let mut e = Entry { dn: dn.into(), ..Default::default() };
+            e.attrs.insert("cn".into(), vec![cn.into()]);
+            if let Some(d) = dns { e.attrs.insert("dnshostname".into(), vec![d.into()]); }
+            e
+        };
+        let v = vec![
+            mk("CN=PC01,OU=A", "PC01", Some("pc01.corp.local")),
+            mk("CN=PC01\\0ACNF:1234,OU=B", "PC01\nCNF:1234", None),
+            mk("CN=PC02,OU=A", "PC02", Some("pc02.corp.local")),
+            mk("CN=PC03,OU=A", "PC03", Some("PC02.corp.local")),
+            mk("CN=PC04,OU=A", "PC04", Some("pc04.corp.local")),
+        ];
+        let names: Vec<String> = keep_duplicates(v).into_iter().map(|e| e.dn).collect();
+        assert_eq!(names.len(), 4, "{names:?}");
+        assert!(!names.iter().any(|n| n.starts_with("CN=PC04")));
+        assert_eq!(base_name("PC01\nCNF:1234"), "pc01");
     }
 }

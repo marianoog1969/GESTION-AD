@@ -144,9 +144,9 @@ const PRESET_GROUPS = {
     ['Grupos y privilegios', ['u_privilegiados', 'u_sin_grupos']],
   ],
   computer: [
-    ['Estado', ['c_deshabilitados', 'c_inactivos']],
-    ['Sistema', ['c_servidores', 'c_win11', 'c_win10']],
-    ['Seguridad', ['c_delegacion']],
+    ['Estado', ['c_deshabilitados', 'c_inactivos', 'c_nunca_unidos', 'c_duplicados']],
+    ['Sistema', ['c_servidores', 'c_win11', 'c_win10', 'c_so_sin_soporte']],
+    ['Seguridad', ['c_sin_bitlocker', 'c_laps_caducado', 'c_delegacion']],
   ],
   group: [
     ['Tipo', ['g_seguridad', 'g_distribucion']],

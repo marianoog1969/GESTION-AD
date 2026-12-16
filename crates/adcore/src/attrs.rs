@@ -22,6 +22,8 @@ pub enum Render {
     Count(&'static str),
     Status,
     PwdAge,
+    /// Caducidad de la contraseña LAPS (Windows LAPS o la antigua).
+    LapsExpiry,
     GroupType,
     OuPath,
     Dn,
@@ -69,6 +71,7 @@ pub static COLUMNS: &[ColumnDef] = &[
     col!("so_version", "Versión SO", [C], ["operatingSystemVersion"], Render::Text("operatingSystemVersion"), false, true),
     col!("dns", "Nombre DNS", [C], ["dNSHostName"], Render::Text("dNSHostName"), false, true),
     col!("ubicacion", "Ubicación", [C], ["location"], Render::Text("location"), false, false),
+    col!("laps_caduca", "LAPS caduca", [C], ["msLAPS-PasswordExpirationTime", "ms-Mcs-AdmPwdExpirationTime"], Render::LapsExpiry, false, false),
     col!("tipo_grupo", "Tipo de grupo", [G], ["groupType"], Render::GroupType, true, false),
     col!("miembros", "Miembros", [G], ["member"], Render::Count("member"), true, false),
     col!("descripcion", "Descripción", [U, C, G, K, O], ["description"], Render::Multi("description"), false, false),
@@ -124,6 +127,13 @@ pub fn render(col: &ColumnDef, e: &Entry, ctx: &RenderCtx) -> Cell {
         ),
         Render::Multi(a) => Cell::text(e.all(a).join("; ")),
         Render::FileTime(a) => filetime_cell(e, a),
+        Render::LapsExpiry => {
+            let a = ["msLAPS-PasswordExpirationTime", "ms-Mcs-AdmPwdExpirationTime"].into_iter().find(|a| e.first(a).is_some());
+            match a {
+                Some(a) => filetime_cell(e, a),
+                None => Cell::text("Sin LAPS"),
+            }
+        }
         Render::GenTime(a) => match e.first(a).and_then(decode::gentime_to_utc) {
             Some(dt) => Cell::keyed(decode::fmt_local(dt), dt.to_rfc3339()),
             None => Cell::empty(),

@@ -1,4 +1,4 @@
-//! Almacenamiento local (SQLite): consultas guardadas y registro de auditoría.
+//! Almacenamiento local (SQLite): consultas guardadas, registro de auditoría e historial de sesiones.
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -23,6 +23,20 @@ pub struct SavedQuery {
     pub created: String,
 }
 
+/// Quién se ha visto con sesión en qué equipo (cada vez que la consola consulta sesiones).
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionSeen {
+    pub computer_dn: String,
+    pub computer: String,
+    pub account: String,
+    pub user_dn: Option<String>,
+    pub user_name: Option<String>,
+    pub first_seen: String,
+    pub last_seen: String,
+    pub times: i64,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AuditEntry {
@@ -44,7 +58,12 @@ impl Store {
              CREATE TABLE IF NOT EXISTS audit(
                 id INTEGER PRIMARY KEY, ts TEXT NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL,
                 target TEXT NOT NULL, detail TEXT NOT NULL);
-             CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);",
+             CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);
+             CREATE TABLE IF NOT EXISTS session_history(
+                computer_dn TEXT NOT NULL, computer TEXT NOT NULL, account TEXT NOT NULL, user_dn TEXT, user_name TEXT,
+                first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, times INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY(computer_dn, account));
+             CREATE INDEX IF NOT EXISTS sh_last ON session_history(last_seen);",
         )?;
         Ok(Self { db: Mutex::new(db) })
     }
@@ -53,7 +72,12 @@ impl Store {
         let s = Self { db: Mutex::new(Connection::open_in_memory()?) };
         s.db.lock().unwrap().execute_batch(
             "CREATE TABLE saved_queries(id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, spec TEXT NOT NULL, created TEXT NOT NULL);
-             CREATE TABLE audit(id INTEGER PRIMARY KEY, ts TEXT NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL);",
+             CREATE TABLE audit(id INTEGER PRIMARY KEY, ts TEXT NOT NULL, user TEXT NOT NULL, action TEXT NOT NULL, target TEXT NOT NULL, detail TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS session_history(
+                computer_dn TEXT NOT NULL, computer TEXT NOT NULL, account TEXT NOT NULL, user_dn TEXT, user_name TEXT,
+                first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, times INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY(computer_dn, account));
+             CREATE INDEX IF NOT EXISTS sh_last ON session_history(last_seen);",
         )?;
         Ok(s)
     }
@@ -99,6 +123,53 @@ impl Store {
         Ok(())
     }
 
+    /// Guarda las sesiones vistas en una consulta: alta la primera vez, después actualiza la última y suma una.
+    pub fn record_sessions(&self, hosts: &[crate::sessions::HostSessions]) -> Result<usize> {
+        let now = Utc::now().to_rfc3339();
+        let mut db = self.db.lock().unwrap();
+        let tx = db.transaction()?;
+        let mut n = 0;
+        {
+            let mut st = tx.prepare(
+                "INSERT INTO session_history(computer_dn, computer, account, user_dn, user_name, first_seen, last_seen, times)
+                 VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?6, 1)
+                 ON CONFLICT(computer_dn, account) DO UPDATE SET last_seen = excluded.last_seen, times = times + 1,
+                   computer = excluded.computer, user_dn = COALESCE(excluded.user_dn, user_dn), user_name = COALESCE(excluded.user_name, user_name)",
+            )?;
+            for h in hosts.iter().filter(|h| h.error.is_none()) {
+                for u in &h.users {
+                    st.execute(params![h.dn.to_lowercase(), h.name, u.account.to_lowercase(), u.dn, u.name, now])?;
+                    n += 1;
+                }
+            }
+        }
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Historial de sesiones, lo más reciente primero. `computer_dn` o `user_dn` filtran; sin ninguno, todo.
+    pub fn session_history(&self, computer_dn: Option<&str>, user_dn: Option<&str>, limit: i64) -> Result<Vec<SessionSeen>> {
+        let db = self.db.lock().unwrap();
+        let mut st = db.prepare(
+            "SELECT computer_dn, computer, account, user_dn, user_name, first_seen, last_seen, times FROM session_history
+             WHERE (?1 IS NULL OR computer_dn = lower(?1)) AND (?2 IS NULL OR lower(user_dn) = lower(?2))
+             ORDER BY last_seen DESC LIMIT ?3",
+        )?;
+        let rows = st.query_map(params![computer_dn, user_dn, limit], |r| {
+            Ok(SessionSeen {
+                computer_dn: r.get(0)?, computer: r.get(1)?, account: r.get(2)?, user_dn: r.get(3)?, user_name: r.get(4)?,
+                first_seen: r.get(5)?, last_seen: r.get(6)?, times: r.get(7)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    /// Borra el historial de sesiones (todo o lo visto por última vez antes de `before`, RFC 3339).
+    pub fn clear_session_history(&self, before: Option<&str>) -> Result<usize> {
+        let db = self.db.lock().unwrap();
+        Ok(db.execute("DELETE FROM session_history WHERE ?1 IS NULL OR last_seen < ?1", params![before])?)
+    }
+
     pub fn audit_list(&self, limit: i64) -> Result<Vec<AuditEntry>> {
         let db = self.db.lock().unwrap();
         let mut st = db.prepare("SELECT id, ts, user, action, target, detail FROM audit ORDER BY id DESC LIMIT ?1")?;
@@ -127,5 +198,24 @@ mod tests {
         assert!(s.list_queries().unwrap().is_empty());
         s.audit("CORP\\yo", "exportar", "Usuarios", "csv, 10 filas").unwrap();
         assert_eq!(s.audit_list(10).unwrap()[0].action, "exportar");
+    }
+
+    #[test]
+    fn session_history() {
+        use crate::sessions::{HostSessions, SessionUser};
+        let s = Store::open_memory().unwrap();
+        let host = |users: Vec<&str>| HostSessions {
+            dn: "CN=PC01,OU=Equipos,DC=corp,DC=local".into(), name: "PC01".into(), host: "pc01.corp.local".into(),
+            users: users.into_iter().map(|a| SessionUser { account: a.into(), dn: Some(format!("CN={a},DC=corp,DC=local")), name: Some(a.into()) }).collect(),
+            error: None, ms: 5,
+        };
+        assert_eq!(s.record_sessions(&[host(vec!["CORP\\ana", "CORP\\luis"])]).unwrap(), 2);
+        s.record_sessions(&[host(vec!["CORP\\Ana"])]).unwrap();
+        let all = s.session_history(None, None, 100).unwrap();
+        assert_eq!(all.len(), 2);
+        assert_eq!(all.iter().find(|x| x.account == "corp\\ana").unwrap().times, 2);
+        assert_eq!(s.session_history(Some("cn=pc01,ou=equipos,dc=corp,dc=local"), None, 10).unwrap().len(), 2);
+        assert_eq!(s.session_history(None, Some("CN=CORP\\luis,DC=corp,DC=local"), 10).unwrap().len(), 1);
+        assert_eq!(s.clear_session_history(None).unwrap(), 2);
     }
 }
