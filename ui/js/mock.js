@@ -267,7 +267,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.4.0' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.4.1' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -284,7 +284,7 @@ const handlers = {
     P('u_todos', 'Todos', 'user'), P('u_bloqueados', 'Bloqueados', 'user', [], 'lockedNow'), P('u_deshabilitados', 'Deshabilitados', 'user', [C('deshabilitada', 'isTrue')]),
     P('u_pwd_no_caduca', 'Contraseña no caduca', 'user', [C('pwd_no_caduca', 'isTrue'), C('deshabilitada', 'isFalse')]),
     P('u_inactivos', 'Inactivos', 'user', [C('ultimo_inicio', 'olderThan', String(cfg.inactiveDays)), C('deshabilitada', 'isFalse')]),
-    P('u_nunca', 'Nunca iniciaron sesión', 'user', [C('ultimo_inicio', 'absent')]), P('u_nuevos', 'Creados últimos 30 días', 'user', [C('creado', 'newerThan', '30')]),
+    P('u_nunca', 'Nunca iniciaron sesión', 'user', [C('ultimo_inicio', 'absent')]), P('u_con_correo', 'Con correo', 'user', [C('correo', 'present')]), P('u_sin_correo', 'Sin correo', 'user', [C('correo', 'absent')]), P('u_nuevos', 'Creados últimos 30 días', 'user', [C('creado', 'newerThan', '30')]),
     P('c_todos', 'Todos', 'computer'), P('c_deshabilitados', 'Deshabilitados', 'computer', [C('deshabilitada', 'isTrue')]),
     P('c_inactivos', 'Inactivos', 'computer', [C('ultimo_inicio', 'olderThan', String(cfg.inactiveDays)), C('deshabilitada', 'isFalse')]),
     P('c_servidores', 'Servidores', 'computer', [C('so', 'contains', 'Server')]), P('c_win11', 'Windows 11', 'computer', [C('so', 'contains', 'Windows 11')]),
