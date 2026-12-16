@@ -86,6 +86,8 @@ export function adminCard(o) {
       onclick: () => setEnabledObj(o, a.disabled) }, icon('power', 14), a.disabled ? 'Habilitar' : 'Deshabilitar'));
   }
   const editable = a.fields.filter(f => f.writable);
+  if (o.kind !== 'group') btns.push(h('button', { class: 'btn', title: 'Abre un buscador para elegir el grupo', onclick: () => import('./ctxmenu.js').then(m => m.addToGroup([{ dn: o.dn, name: o.name, kind: o.kind, inManaged: o.inManaged }])) }, icon('group', 14), 'Añadir a un grupo…'));
+  else btns.push(h('button', { class: 'btn', onclick: () => import('./ctxmenu.js').then(m => m.addMembers({ dn: o.dn, name: o.name })) }, icon('plus', 14), 'Añadir miembros…'));
   btns.push(h('button', { class: 'btn', disabled: !editable.length, title: editable.length ? null : 'No tienes permiso para editar campos de este objeto', onclick: () => editModal(o) }, icon('edit', 14), 'Editar campos'));
   card.append(h('div', { class: 'actions' }, btns),
     h('div', { class: 'small muted', style: { padding: '0 16px 12px' } }, 'Cada cambio queda en el Registro. Si AD lo rechaza verás el motivo.'));
