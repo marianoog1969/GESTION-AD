@@ -6,6 +6,7 @@ import { kpi, tableState, pool } from './table.js';
 import { openDetail } from './detail.js';
 import { reload } from './admin.js';
 import { objectMenu } from './ctxmenu.js';
+import { prefs } from './prefs.js';
 
 const V = () => (S.home ||= { data: null, loading: false, error: null, at: null, audit: null, stale: false });
 
@@ -112,7 +113,18 @@ export function renderHome() {
       h('button', { class: 'btn', onclick: () => { S.view = 'masivas'; changed(); } }, icon('bulk', 14), 'Acciones masivas')),
     h('div', { class: 'small muted', style: { padding: '0 16px 14px' } }, 'Pulsa ', h('span', { class: 'kbd' }, '?'), ' para ver todos los atajos de teclado.'));
 
-  wrap.append(h('div', { class: 'home2' }, lockedCard, actCard), quick);
+  const P = prefs();
+  const kindIcon = k => ({ user: 'user', computer: 'computer', group: 'group', ou: 'ou' })[k] || 'cube';
+  const objRow = x => h('div', { oncontextmenu: e => { e.preventDefault(); objectMenu(e.clientX, e.clientY, x.dn); } },
+    icon(kindIcon(x.kind), 14, 1.8),
+    h('a', { class: 'grow', tabindex: 0, title: x.dn, onclick: () => openDetail(x.dn), onkeydown: e => { if (e.key === 'Enter') openDetail(x.dn); } }, x.name));
+  const favCard = h('div', { class: 'card' }, h('h3', null, '★ Favoritos'),
+    P.favorites.length ? h('div', { class: 'mini' }, P.favorites.slice(0, 10).map(objRow))
+      : h('div', { class: 'empty small', style: { padding: '22px' } }, 'Pulsa ☆ en una ficha (o «Añadir a favoritos» con clic derecho) para tenerla a mano aquí y en Ctrl+K.'));
+  const recCard = h('div', { class: 'card' }, h('h3', null, 'Abiertos recientemente'),
+    P.history.length ? h('div', { class: 'mini' }, P.history.slice(0, 10).map(x => { const r = objRow(x); r.append(h('span', { class: 'small muted' }, fmtDate(new Date(x.at)))); return r; }))
+      : h('div', { class: 'empty small', style: { padding: '22px' } }, 'Aún no has abierto ninguna ficha.'));
+  wrap.append(h('div', { class: 'home2' }, lockedCard, actCard), h('div', { class: 'home2' }, favCard, recCard), quick);
   if (v.data.truncated) wrap.append(h('div', { class: 'note' }, 'Algún recuento se ha recortado por el límite de resultados de Ajustes.'));
   return wrap;
 }

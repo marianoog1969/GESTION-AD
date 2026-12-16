@@ -725,6 +725,53 @@ impl AdClient {
         self.modify(dn, vec![Mod::Replace(attr.as_bytes().to_vec(), vals)]).await
     }
 
+    // ------------------------------------------------------------------ mover y pertenencia a grupos
+
+    /// Mueve un objeto a otra OU o contenedor. Devuelve el DN nuevo.
+    pub async fn move_object(&self, dn: &str, new_parent: &str) -> Result<String> {
+        let parts = decode::split_dn(dn);
+        let rdn = parts.first().cloned().ok_or_else(|| AdError::Query("DN vacío".into()))?;
+        if decode::parent_dn(dn).eq_ignore_ascii_case(new_parent) {
+            return Ok(dn.to_string());
+        }
+        if decode::dn_is_under(new_parent, dn) {
+            return Err(AdError::Query("no se puede mover un objeto dentro de sí mismo".into()));
+        }
+        let mut ldap = self.ldap.clone();
+        let res = ldap.with_timeout(OP_TIMEOUT).modifydn(dn, &rdn, true, Some(new_parent)).await?;
+        match res.rc {
+            0 => Ok(format!("{rdn},{new_parent}")),
+            50 => Err(AdError::Denied("no tienes permiso para mover este objeto a esa OU (hace falta poder borrarlo en el origen y crearlo en el destino)".into())),
+            68 => Err(AdError::Denied(format!("ya existe un objeto con ese nombre en la OU de destino{}", ad_reason(&res.text)))),
+            32 => Err(AdError::Query("la OU de destino no existe".into())),
+            53 => Err(AdError::Denied(format!("AD no acepta el cambio{}", ad_reason(&res.text)))),
+            _ => {
+                res.success()?;
+                Ok(format!("{rdn},{new_parent}"))
+            }
+        }
+    }
+
+    /// Añade o quita un miembro de un grupo. Devuelve si ha cambiado algo.
+    pub async fn set_membership(&self, group: &str, member: &str, add: bool) -> Result<bool> {
+        let g = self.read(group, &["objectClass"]).await?.ok_or_else(|| AdError::Query("el grupo ya no existe".into()))?;
+        if g.kind() != ObjectKind::Group {
+            return Err(AdError::Query("el destino no es un grupo".into()));
+        }
+        if add && group.eq_ignore_ascii_case(member) {
+            return Err(AdError::Query("un grupo no puede ser miembro de sí mismo".into()));
+        }
+        let f = format!("(member={})", filter::escape(member));
+        let (v, _) = self.search_entries(group, LdapScope::Base, &f, &["1.1"], 1).await?;
+        if v.is_empty() != add {
+            return Ok(false);
+        }
+        let m = [member.as_bytes().to_vec()].into();
+        let op = if add { Mod::Add(b"member".to_vec(), m) } else { Mod::Delete(b"member".to_vec(), m) };
+        self.modify(group, vec![op]).await?;
+        Ok(true)
+    }
+
     // ------------------------------------------------------------------ administración
 
     /// Desbloquea una cuenta.

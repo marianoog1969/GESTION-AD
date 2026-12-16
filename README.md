@@ -72,6 +72,22 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   - **Avisos** con icono, botón de cerrar y **Deshacer** en los cambios reversibles (habilitar/deshabilitar, editar
     campos, quitar o añadir OUs al ámbito, cambiar de OU, borrar una consulta guardada). Desbloquear y restablecer
     contraseña no se pueden deshacer.
+- **Interfaz 0.4.0**:
+  - **Columnas**: arrastra el borde de una cabecera para cambiar el ancho (doble clic: automático) y la cabecera
+    entera para cambiar el orden. Se recuerda por tipo de objeto.
+  - **Pestañas de trabajo** encima de la cabecera: cada una guarda su vista, filtros, selección y ficha. Ctrl+T
+    duplica la vista actual, Ctrl+W cierra, Ctrl+Tab cambia; clic central en una fila la abre en pestaña nueva.
+  - **Edición en la tabla**: doble clic o F2 en correo, departamento, cargo, empresa, oficina, teléfono, móvil,
+    nº de empleado, descripción o ubicación (solo objetos de tu ámbito). Intro guarda, Esc cancela, con Deshacer.
+  - **Arrastrar y soltar**: filas (o la selección) sobre una OU del árbol para moverlas, o sobre la ficha de un
+    grupo para añadirlas. También «Mover a otra OU…» y «Añadir a un grupo…» en el clic derecho. Con Deshacer.
+    Origen y destino tienen que estar en tu ámbito; queda en el Registro (`admin_move`, `admin_group_member`).
+  - **Favoritos e historial**: ☆ en la ficha o en el clic derecho (también OUs del árbol). Se ven en Ctrl+K sin
+    escribir y en Inicio.
+  - **Apariencia** (Ajustes): densidad compacta y tamaño de letra de 12 a 17 px.
+  - **Comparar dos objetos**: selecciona dos filas y «Comparar los dos», o «Comparar con…». Muestra campos distintos
+    y grupos de cada uno, con botón para igualar los grupos que faltan.
+  - **Campana de avisos**: cada pocos minutos (configurable) busca cuentas bloqueadas nuevas en tu ámbito y avisa.
 - **Exportaciones con secretos**: solo a Excel cifrado con contraseña (cifrado Agile de Office, AES-256/SHA-512).
 
 Pendiente: caché SQLite.

@@ -131,7 +131,7 @@ pub fn dn_is_under(dn: &str, base: &str) -> bool {
     d == b || d.ends_with(&format!(",{b}"))
 }
 
-fn split_dn(dn: &str) -> Vec<String> {
+pub fn split_dn(dn: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut esc = false;

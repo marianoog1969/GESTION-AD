@@ -175,3 +175,63 @@ export function editModal(o) {
   });
 }
 
+
+/**
+ * Mueve objetos a una OU, con confirmación y botón para deshacer (vuelven a su OU de origen).
+ * `items`: [{ dn, name }], `ou`: { dn, name }.
+ */
+export async function moveObjects(items, ou) {
+  if (!items.length) return;
+  const n = items.length;
+  const what = n === 1 ? `«${items[0].name}»` : `${n} objetos`;
+  if (!(await askConfirm(`¿Mover ${what} a la OU «${ou.name}»? Puede cambiar qué directivas de grupo se les aplican.`, 'Mover'))) return;
+  const { pool } = await import('./table.js');
+  const { renameDn } = await import('./prefs.js');
+  const moved = [], errs = [];
+  await pool(items, 3, async o => {
+    try {
+      const r = await call('admin_move', { dn: o.dn, target: ou.dn });
+      if (r.dn.toLowerCase() !== o.dn.toLowerCase()) { moved.push({ ...o, newDn: r.dn, from: r.from }); renameDn(o.dn, r.dn); }
+    } catch (e) { errs.push([o, errText(e)]); }
+  });
+  if (S.detail) { const m = moved.find(x => x.dn === S.detail.dn); if (m) S.detail.dn = m.newDn; }
+  for (const ls of Object.values(S.lists)) ls.multi?.clear?.();
+  const undo = moved.length ? async () => {
+    const { pool } = await import('./table.js');
+    await pool(moved, 3, async o => { await call('admin_move', { dn: o.newDn, target: o.from }); renameDn(o.newDn, o.dn); });
+    if (S.detail) { const m = moved.find(x => x.newDn === S.detail.dn); if (m) S.detail.dn = m.dn; }
+    await reload();
+  } : null;
+  toast(`${moved.length === 1 && n === 1 ? `${items[0].name} movido` : `${moved.length} de ${n} movidos`} a ${ou.name}${errs.length ? ' · ' + errSummary(errs) : ''}`, { bad: !moved.length && errs.length > 0, undo });
+  await reload();
+}
+
+/** Añade (o quita) objetos de un grupo, con botón para deshacer. `group`: { dn, name }. */
+export async function groupMembers(items, group, add = true) {
+  if (!items.length) return;
+  const { pool } = await import('./table.js');
+  const changedList = [], errs = [];
+  await pool(items.filter(o => o.dn.toLowerCase() !== group.dn.toLowerCase()), 4, async o => {
+    try { if (await call('admin_group_member', { group: group.dn, member: o.dn, add })) changedList.push(o); }
+    catch (e) { errs.push([o, errText(e)]); }
+  });
+  const same = items.length - changedList.length - errs.length;
+  const undo = changedList.length ? async () => {
+    const { pool } = await import('./table.js');
+    await pool(changedList, 4, o => call('admin_group_member', { group: group.dn, member: o.dn, add: !add }));
+    await reload();
+  } : null;
+  const verb = add ? 'añadido' : 'quitado';
+  const msg = items.length === 1
+    ? (changedList.length ? `${items[0].name} ${verb} ${add ? 'a' : 'de'} ${group.name}` : errs.length ? `${items[0].name}: ${errs[0][1]}` : `${items[0].name} ${add ? 'ya era' : 'no era'} miembro de ${group.name}`)
+    : `${changedList.length} de ${items.length} ${verb}s ${add ? 'a' : 'de'} ${group.name}${same > 0 ? ` · ${same} ${add ? 'ya eran' : 'no eran'} miembros` : ''}${errs.length ? ' · ' + errSummary(errs) : ''}`;
+  toast(msg, { bad: !changedList.length && errs.length > 0, undo });
+  await reload();
+}
+
+/** Guarda un campo desde la tabla, con deshacer. `before`: valor anterior. */
+export async function setFieldInline(o, attr, label, value, before) {
+  await call('admin_set_field', { dn: o.dn, attr, value });
+  toast(`${o.name}: ${label} actualizado`, { undo: async () => { await call('admin_set_field', { dn: o.dn, attr, value: before }); await reload(); } });
+  await reload();
+}
