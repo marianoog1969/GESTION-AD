@@ -137,7 +137,7 @@ function sidebar() {
   const d = S.domain;
   return h('aside', { class: 'side' },
     h('div', { class: 'brand' }, h('div', { class: 'logo' }, iconWhite('cube', 18)),
-      h('div', null, h('b', null, 'Consola AD'), h('span', null, d?.locator?.dnsDomain || '…'))),
+      h('div', null, h('b', null, 'Consola AD'), h('span', null, `${d?.locator?.dnsDomain || '…'} · v${S.version}`))),
     h('button', { class: 'scope', title: `${S.cfg.managedOu || ''}\nPulsa para cambiar de OU`, 'aria-haspopup': 'menu', onclick: e => openOuMenu(e.currentTarget) },
       h('div', { class: 'k row', style: { justifyContent: 'space-between' } }, 'Administras', h('span', { class: 'chg' }, 'Cambiar ▾')),
       h('div', { class: 'v' }, S.cfg.managedOuLabel || S.cfg.managedOu || '—'),
