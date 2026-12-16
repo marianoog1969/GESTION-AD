@@ -8,6 +8,7 @@ import { renderLaps } from './laps.js';
 import { renderBitlocker } from './bitlocker.js';
 import { renderSessions } from './sessions.js';
 import { renderHealth } from './health.js';
+import { renderBulk } from './bulk.js';
 
 const root = document.getElementById('app');
 
@@ -189,9 +190,7 @@ function sidebar() {
       navItem('bitlocker', 'BitLocker', 'lock', { view: 'bitlocker' }),
       navItem('sesiones', 'Sesiones abiertas', 'monitor', { view: 'sesiones' }),
       navItem('salud', 'Salud del ámbito', 'health', { view: 'salud' }),
-      h('div', { class: 'sep' }, 'PRÓXIMAMENTE'),
-
-      navItem('masivas', 'Acciones masivas', 'bulk', { soon: true }),
+      navItem('masivas', 'Acciones masivas', 'bulk', { view: 'masivas' }),
       h('div', { class: 'sep' }, 'HERRAMIENTA'),
       navItem('audit', 'Registro', 'log', { view: 'audit' }),
       navItem('settings', 'Ajustes', 'settings', { view: 'settings' }),
@@ -205,7 +204,7 @@ function sidebar() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito' };
+  const titles = { saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -236,6 +235,7 @@ function body() {
   else if (S.view === 'bitlocker') wrap.append(renderBitlocker());
   else if (S.view === 'sesiones') wrap.append(renderSessions());
   else if (S.view === 'salud') wrap.append(renderHealth());
+  else if (S.view === 'masivas') wrap.append(renderBulk());
   else if (S.view === 'audit') wrap.append(renderAudit());
   else if (S.view === 'settings') wrap.append(renderSettings());
   return wrap;

@@ -51,9 +51,14 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   (inactivos, contraseña de equipo sin renovar, SO sin soporte, Windows 10, sin LAPS, LAPS caducada, sin clave
   BitLocker, deshabilitados) y grupos (vacíos, sin responsable), más reparto de sistemas operativos. Cada indicador se
   pulsa para ver la lista, abrir fichas y exportar.
+- **Acciones masivas** (0.2.6): desde un CSV (UTF-8 o ANSI de Excel; separador `;`, `,` o tabulador) o pegando
+  columnas: desbloquear, habilitar/deshabilitar, restablecer contraseñas (del CSV o generadas), cambiar campos (una
+  columna por campo), añadir/quitar de un grupo, crear usuarios o equipos en una OU del ámbito y forzar cambio LAPS.
+  Primero se comprueba cada línea sin tocar nada; después se aplica. Hasta 5.000 líneas, cada cambio va al registro y
+  las contraseñas generadas solo se guardan en Excel cifrado.
 - **Exportaciones con secretos**: solo a Excel cifrado con contraseña (cifrado Agile de Office, AES-256/SHA-512).
 
-Pendiente: acciones masivas desde CSV, caché SQLite.
+Pendiente: caché SQLite.
 
 ## Ejecutar sin instalar
 

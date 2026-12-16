@@ -60,6 +60,10 @@ fn main() {
             commands::admin_create_computer,
             commands::sessions_of_computer,
             commands::sessions_scan,
+            commands::bulk_open_csv,
+            commands::bulk_parse_text,
+            commands::bulk_preview,
+            commands::bulk_run,
             commands::ou_health,
         ])
         .run(tauri::generate_context!())

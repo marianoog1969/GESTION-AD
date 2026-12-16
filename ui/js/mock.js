@@ -199,10 +199,75 @@ const mockSessions = c => {
   return { users: u.map(x => ({ account: `CORP\\${x.sam}`, dn: x.dn, name: x.name })) };
 };
 const hostResult = c => { const r = mockSessions(c) || { err: 'deshabilitado' }; return { dn: c.dn, name: c.name, host: c.dns, users: r.users || [], error: r.err || null, ms: r.err ? 1500 : 120 + Math.floor(rnd() * 400) }; };
+// ---- acciones masivas (demo)
+function mockCsv(text, name) {
+  const lines = text.replace(/^﻿/, '').split(/\r?\n/).filter(l => l.trim());
+  if (!lines.length) throw 'el texto está vacío';
+  const first = lines[0];
+  const d = ['\t', ';', ','].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+  const rows = lines.map(l => l.split(d).map(x => x.trim().replace(/^"(.*)"$/, '$1')));
+  return { headers: rows[0], rows: rows.slice(1), info: `${name} · UTF-8 · separador «${d === '\t' ? 'tab' : d}»` };
+}
+async function bulkProcess(table, plan, execute, progress) {
+  const a = plan.action, out = [];
+  const nh = table.headers.map(x => x.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase());
+  const col = (row, ...names) => { const i = nh.findIndex(x => names.includes(x)); return i >= 0 ? (row[i] || '').trim() : ''; };
+  const group = a.group ? groups.find(g => g.dn === a.group) : null;
+  if ((a.type === 'addToGroup' || a.type === 'removeFromGroup') && group && !inScope(group.dn)) throw 'Permiso denegado: el grupo está fuera de tu ámbito: solo lectura';
+  if (a.parent && !inScope(a.parent)) throw 'Permiso denegado: la OU de destino está fuera de tu ámbito';
+  for (let i = 0; i < table.rows.length; i++) {
+    const row = table.rows[i], id = (row[plan.idColumn] || '').trim();
+    const r = { line: i + 2, id, dn: null, name: id, status: 'ok', message: '', password: null };
+    const skip = m => { r.status = 'skip'; r.message = m; };
+    try {
+      if (!id) skip('línea sin identificador');
+      else if (a.type === 'createUsers' || a.type === 'createComputers') {
+        if (a.type === 'createUsers') {
+          if (users.some(u => u.sam === id.toLowerCase())) throw `la cuenta ${id} ya existe`;
+          r.name = `${col(row, 'nombre')} ${col(row, 'apellidos')}`.trim() || id;
+          if (execute) { const o = { kind: 'user', dn: `CN=${r.name},${a.parent}`, name: r.name, sam: id.toLowerCase(), mail: '', dept: col(row, 'departamento'), title: col(row, 'cargo'), disabled: !a.enabled, locked: false, neverExp: false, pwdDays: 0, last: null, created: Date.now(), groups: [] }; users.push(o); ALL.push(o); r.dn = o.dn; r.message = 'creado'; if (!col(row, 'contrasena', 'password')) r.password = 'Zr8!' + Math.random().toString(36).slice(2, 12) + 'Q#'; }
+          else r.message = `se creará en ${a.parent.split(',')[0].slice(3)}`;
+        } else {
+          const n = id.toUpperCase();
+          if (computers.some(c => c.name === n)) throw `ya existe un equipo ${n} en el dominio`;
+          if (execute) { const o = { kind: 'computer', dn: `CN=${n},${a.parent}`, name: n, sam: n + '$', os: '', ver: '', dns: '', disabled: false, last: null, created: Date.now(), groups: [], laps: null }; computers.push(o); ALL.push(o); r.dn = o.dn; r.message = 'creado'; }
+          else r.message = `se creará en ${a.parent.split(',')[0].slice(3)}`;
+        }
+      } else {
+        const lid = id.toLowerCase();
+        const o = ALL.find(x => x.dn.toLowerCase() === lid || (x.sam || '').toLowerCase() === lid || (x.sam || '').toLowerCase() === lid + '$' || x.name.toLowerCase() === lid);
+        if (!o) throw 'no se encuentra en el dominio';
+        r.dn = o.dn; r.name = o.name;
+        const okKind = { unlock: ['user'], resetPassword: ['user'], lapsRotate: ['computer'], enable: ['user', 'computer'], disable: ['user', 'computer'] }[a.type] || ['user', 'computer', 'group'];
+        if (!okKind.includes(o.kind)) throw `no se puede aplicar a un objeto de tipo ${o.kind === 'group' ? 'grupo' : o.kind === 'user' ? 'usuario' : 'equipo'}`;
+        if (!inScope(o.dn)) throw 'Permiso denegado: fuera de tu ámbito: solo lectura';
+        if (a.type === 'unlock') { if (!o.locked) skip('no está bloqueada'); else { if (execute) o.locked = false; r.message = execute ? 'desbloqueada' : 'se desbloqueará'; } }
+        else if (a.type === 'enable' || a.type === 'disable') { const want = a.type === 'enable'; if (o.disabled !== want) skip(want ? 'ya está habilitada' : 'ya está deshabilitada'); else { if (execute) o.disabled = !want; r.message = execute ? (want ? 'habilitada' : 'deshabilitada') : `se ${want ? 'habilitará' : 'deshabilitará'}`; } }
+        else if (a.type === 'resetPassword') { const g = col(row, 'contrasena', 'password'); r.message = execute ? (g ? 'contraseña del CSV' : 'contraseña generada') : (g ? 'se pondrá la contraseña del CSV' : 'se generará una contraseña'); if (execute && !g) r.password = 'Wq3#' + Math.random().toString(36).slice(2, 12) + 'K!'; if (execute && a.unlock) o.locked = false; }
+        else if (a.type === 'setFields') {
+          const map = { descripcion: 'desc', cargo: 'title', departamento: 'dept', telefono: 'phone', correo: 'mail' };
+          const ch = nh.map((x, k) => [x, (row[k] || '').trim(), table.headers[k]]).filter(([x, val]) => map[x] && val);
+          if (!ch.length) skip('sin valores que cambiar'); else { if (execute) ch.forEach(([x, val]) => { o[map[x]] = val; }); r.message = ch.map(([, val, lab]) => `${lab}: ${val}`).join(' · '); }
+        }
+        else if (a.type === 'addToGroup' || a.type === 'removeFromGroup') {
+          const add = a.type === 'addToGroup', is = group.members.includes(o.dn);
+          if (is === add) skip(add ? 'ya es miembro' : 'no es miembro');
+          else { if (execute) { if (add) { group.members.push(o.dn); o.groups?.push(group.dn); } else { group.members = group.members.filter(m => m !== o.dn); if (o.groups) o.groups = o.groups.filter(g => g !== group.dn); } } r.message = `${execute ? (add ? 'añadido a' : 'quitado de') : (add ? 'se añadirá a' : 'se quitará de')} ${group.name}`; }
+        }
+        else if (a.type === 'lapsRotate') { if (!o.laps) skip('sin LAPS'); else r.message = execute ? 'marcada para cambio' : 'se forzará el cambio'; }
+        if (execute && r.status === 'ok') logAudit(`masiva: ${a.type}`, o.dn, `línea ${r.line}: hecho`);
+      }
+    } catch (e) { r.status = 'error'; r.message = String(e); }
+    out.push(r);
+    if (progress) { await wait(60); progress(i + 1, table.rows.length); }
+  }
+  return out;
+}
+
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.2.5' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.2.6' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -385,6 +450,14 @@ const handlers = {
     const o = { kind: 'computer', dn: `CN=${name},${computer.parent}`, name, sam: name + '$', os: '', ver: '', dns: '', disabled: false, last: null, created: Date.now(), groups: [], laps: null };
     computers.push(o); ALL.push(o); logAudit('crear equipo', o.dn);
     return { dn: o.dn, generated: null, warning: null };
+  },
+  bulk_parse_text: async ({ text }) => mockCsv(text, 'texto pegado'),
+  bulk_open_csv: async () => { await wait(200); return mockCsv('Cuenta;Descripción;Departamento\nagarcia;Aula 2;Compras\nbmartin;Aula 3;\nnoexiste;Aula 4;\nplopez;;Informática\ncortega;;', 'altas-aulas.csv'); },
+  bulk_preview: async ({ table, plan }) => { await wait(300); return bulkProcess(table, plan, false); },
+  bulk_run: async ({ table, plan }) => {
+    const out = await bulkProcess(table, plan, true, (d, t) => emit('bulk-progress', [d, t]));
+    logAudit(`masiva: ${plan.action.type}`, `${out.length} líneas`, `${out.filter(r => r.status === 'ok').length} hechas`);
+    return out;
   },
   ou_health: async ({ scope }) => {
     await wait(500);

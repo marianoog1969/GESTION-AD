@@ -7,6 +7,7 @@
 pub mod admin;
 pub mod attrs;
 pub mod bitlocker;
+pub mod bulk;
 pub mod client;
 pub mod config;
 pub mod decode;
