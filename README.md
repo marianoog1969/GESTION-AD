@@ -56,6 +56,22 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   columna por campo), añadir/quitar de un grupo, crear usuarios o equipos en una OU del ámbito y forzar cambio LAPS.
   Primero se comprueba cada línea sin tocar nada; después se aplica. Hasta 5.000 líneas, cada cambio va al registro y
   las contraseñas generadas solo se guardan en Excel cifrado.
+- **Interfaz 0.3.0**:
+  - **Inicio** con resumen del ámbito: cuentas bloqueadas (con «Desbloquear»), contraseñas caducadas o a punto de
+    caducar, usuarios y equipos inactivos, equipos sin LAPS y actividad reciente; cada indicador abre su lista.
+  - **Panel lateral**: al pulsar una fila la ficha se abre a la derecha sin salir de la lista (botón para pasar a
+    pantalla completa; Esc lo cierra).
+  - **Menú con clic derecho** (o tecla Menú / Mayús+F10) en las filas: desbloquear, restablecer contraseña, LAPS,
+    BitLocker, sesiones, habilitar/deshabilitar, editar campos, copiar nombre o DN.
+  - **Árbol de OUs** fijo en la barra lateral: pulsar una OU muestra lo que hay directamente en ella (casilla
+    «Incluir subOU»); con clic derecho, ver usuarios/equipos/grupos, administrarla o añadirla al ámbito.
+  - **Selección múltiple** con Ctrl/Mayús+clic, casillas, Espacio o Ctrl+A, y acciones sobre todas (desbloquear,
+    habilitar, deshabilitar, copiar, exportar la selección).
+  - **Atajos**: Ctrl+K buscar, / o Ctrl+F filtrar, F5 repetir la consulta, Alt+1…9 secciones, flechas e Intro en las
+    tablas, Ctrl+Z deshacer, ? para ver la lista.
+  - **Avisos** con icono, botón de cerrar y **Deshacer** en los cambios reversibles (habilitar/deshabilitar, editar
+    campos, quitar o añadir OUs al ámbito, cambiar de OU, borrar una consulta guardada). Desbloquear y restablecer
+    contraseña no se pueden deshacer.
 - **Exportaciones con secretos**: solo a Excel cifrado con contraseña (cifrado Agile de Office, AES-256/SHA-512).
 
 Pendiente: caché SQLite.

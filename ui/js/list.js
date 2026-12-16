@@ -5,6 +5,7 @@ import { S, KINDS, listState, visibleColumns, changed, extraOus, scopeName } fro
 import { pickOu } from './oupicker.js';
 import { openDetail } from './detail.js';
 import { createButton } from './create.js';
+import { rowSelection, keepFocus } from './rowsel.js';
 
 const PAGE = 200;
 
@@ -74,7 +75,7 @@ export async function runQuery(kind) {
 
 function scopeLabel(spec) {
   if (spec.scope.type === 'domain') return 'Todo el dominio';
-  if (spec.scope.type === 'custom') return spec.scope.dn;
+  if (spec.scope.type === 'custom') return spec.scope.dn + (spec.scope.subtree === false ? ' (solo esta OU)' : '');
   return scopeName();
 }
 
@@ -143,6 +144,8 @@ function filterCard(kind) {
       h('button', { class: 'btn sm dashed', onclick: () => { ls.editing = !ls.editing; changed(); } }, '+ Añadir condición'),
       h('span', { class: 'grow' }),
       h('span', { class: 'small muted' }, 'Ámbito'), scopeSel,
+      spec.scope.type === 'custom' ? h('label', { class: 'check small', title: 'Si no se marca, solo los objetos que están directamente en esa OU (como en la consola clásica)' },
+        h('input', { type: 'checkbox', checked: spec.scope.subtree !== false, onchange: e => { spec.scope = { ...spec.scope, subtree: e.target.checked }; runQuery(kind); } }), 'Incluir subOU') : null,
       h('button', { class: 'btn sm', onclick: () => saveQuery(kind) }, icon('save', 14), 'Guardar consulta')),
     ls.editing ? conditionEditor(kind) : null);
   return card;
@@ -243,9 +246,10 @@ function resultsBlock(kind) {
   const tableBox = h('div', { class: 'card' });
   const pager = h('div', { class: 'pager' });
   const countLine = h('div', { class: 'small muted grow' });
-  const draw = () => drawTable(kind, tableBox, pager, countLine);
+  const selBox = h('div');
+  const draw = () => drawTable(kind, tableBox, pager, countLine, selBox);
 
-  const quick = h('input', { class: 'input', placeholder: 'Filtrar en los resultados…', value: ls.quick, 'aria-label': 'Filtrar en los resultados', style: { width: '220px' } });
+  const quick = h('input', { class: 'input quickf', placeholder: 'Filtrar en los resultados…', value: ls.quick, 'aria-label': 'Filtrar en los resultados', style: { width: '220px' } });
   quick.addEventListener('input', () => { ls.quick = quick.value; ls.page = 0; draw(); });
 
   const realBtn = ['user', 'computer'].includes(kind)
@@ -263,14 +267,19 @@ function resultsBlock(kind) {
     h('div', { class: 'row', style: { gap: '10px' } }, countLine, quick, realBtn, colsBtn,
       h('span', { style: { width: '1px', height: '24px', background: 'var(--line)' } }), exp('csv'), exp('xlsx'), exp('pdf')),
     r.truncated ? h('div', { class: 'note' }, `Se han traído los primeros ${r.rows.length} resultados (límite de Ajustes). Afina el filtro para ver el resto.`) : null,
-    tableBox, pager);
+    selBox, tableBox, pager);
   draw();
   return wrap;
 }
 
 function add(el, ...kids) { el.append(...kids.filter(Boolean)); }
 
-function drawTable(kind, box, pager, countLine) {
+function drawTable(kind, box, pager, countLine, selBox) {
+  const ls = listState(kind);
+  keepFocus(ls, box, () => drawTableInner(kind, box, pager, countLine, selBox));
+}
+
+function drawTableInner(kind, box, pager, countLine, selBox) {
   const ls = listState(kind);
   const r = ls.result;
   const { cols, rows } = viewRows(ls);
@@ -289,14 +298,14 @@ function drawTable(kind, box, pager, countLine) {
     } else box.replaceChildren(h('div', { class: 'empty' }, 'Ningún objeto cumple el filtro.'));
     box.append(h('details', { class: 'small muted', style: { padding: '0 16px 14px' } }, h('summary', { style: { cursor: 'pointer' } }, 'Detalles de la búsqueda'),
       h('div', { class: 'mono', style: { marginTop: '6px', wordBreak: 'break-all' } }, `Base: ${r.base}`), h('div', { class: 'mono', style: { wordBreak: 'break-all' } }, `Filtro: ${r.filter}`)));
-    pager.replaceChildren(); return;
+    pager.replaceChildren(); selBox.replaceChildren(); return;
   }
   const pages = Math.ceil(rows.length / PAGE);
   ls.page = Math.min(ls.page, pages - 1);
   const slice = rows.slice(ls.page * PAGE, (ls.page + 1) * PAGE);
   const th = c => h('th', { scope: 'col', onclick: () => {
     ls.sort = ls.sort?.i === c.i ? { i: c.i, dir: -ls.sort.dir } : { i: c.i, dir: 1 };
-    drawTable(kind, box, pager, countLine);
+    drawTable(kind, box, pager, countLine, selBox);
   } }, c.label, ls.sort?.i === c.i ? h('span', { class: 'arr' }, ls.sort.dir > 0 ? '▲' : '▼') : null);
   const td = (c, cell, row, first) => {
     let content = cell?.tone ? chip(cell.t, cell.tone) : (cell?.t || '');
@@ -304,20 +313,29 @@ function drawTable(kind, box, pager, countLine) {
       row.inManaged ? null : h('span', { class: 'lock', title: 'Fuera de tu OU delegada: solo lectura' }, icon('lock', 12)));
     return h('td', { class: c.mono ? 'mono' : null, title: cell?.t || null }, content);
   };
+  const byDn = new Map(rows.map(r => [r.dn, r]));
+  const sel = rowSelection(ls, {
+    keys: () => slice.map(r => r.dn),
+    rowOf: dn => { const r = byDn.get(dn); return r && { dn, name: r.cells[0]?.t || dn, kind: ls.spec.kind, inManaged: r.inManaged }; },
+    open: dn => openDetail(dn),
+    redraw: () => drawTable(kind, box, pager, countLine, selBox),
+    extraMenu: sel => [{ label: 'Exportar selección a Excel', icon: 'download', onclick: () => doExport(kind, 'xlsx', new Set(sel.map(r => r.dn))) },
+      { label: 'Exportar selección a CSV', icon: 'download', onclick: () => doExport(kind, 'csv', new Set(sel.map(r => r.dn))) }],
+  });
+  // La selección solo conserva filas que siguen en los resultados.
+  for (const dn of [...ls.multi]) if (!byDn.has(dn)) ls.multi.delete(dn);
   const table = h('table', { class: 't' },
-    h('thead', null, h('tr', null, cols.map(th))),
-    h('tbody', null, slice.map(row => h('tr', {
-      class: ls.selected === row.dn ? 'sel' : null, tabindex: 0,
-      onclick: () => { ls.selected = row.dn; openDetail(row.dn); },
-      onkeydown: e => { if (e.key === 'Enter') { ls.selected = row.dn; openDetail(row.dn); } },
-    }, cols.map((c, j) => td(c, row.cells[c.i], row, j === 0))))));
+    h('thead', null, h('tr', null, sel.headCell(), cols.map(th))),
+    h('tbody', null, slice.map(row => h('tr', sel.attrs(row.dn),
+      sel.checkCell(row.dn), cols.map((c, j) => td(c, row.cells[c.i], row, j === 0))))));
   box.replaceChildren(h('div', { class: 'tbl-wrap' }, table));
+  selBox.replaceChildren(sel.bar() || '');
   pager.replaceChildren(
-    h('span', null, 'El candado marca objetos fuera de tu OU delegada: se pueden consultar, no modificar.'),
+    h('span', null, 'Clic: vista rápida · Ctrl/Mayús+clic: seleccionar varias · clic derecho: acciones. El candado marca objetos de solo lectura.'),
     pages > 1 ? h('span', { class: 'row' },
-      h('button', { class: 'btn sm', disabled: ls.page === 0, onclick: () => { ls.page--; drawTable(kind, box, pager, countLine); } }, 'Anterior'),
+      h('button', { class: 'btn sm', disabled: ls.page === 0, onclick: () => { ls.page--; drawTable(kind, box, pager, countLine, selBox); } }, 'Anterior'),
       `Mostrando ${ls.page * PAGE + 1}–${Math.min((ls.page + 1) * PAGE, rows.length)} de ${rows.length}`,
-      h('button', { class: 'btn sm', disabled: ls.page >= pages - 1, onclick: () => { ls.page++; drawTable(kind, box, pager, countLine); } }, 'Siguiente'))
+      h('button', { class: 'btn sm', disabled: ls.page >= pages - 1, onclick: () => { ls.page++; drawTable(kind, box, pager, countLine, selBox); } }, 'Siguiente'))
       : h('span', null, `Mostrando ${rows.length}`));
 }
 
@@ -353,11 +371,13 @@ async function realLastLogon(kind) {
   ls.realLoading = false; changed();
 }
 
-async function doExport(kind, format) {
+async function doExport(kind, format, only = null) {
   const ls = listState(kind);
-  const { cols, rows } = viewRows(ls);
+  const { cols } = viewRows(ls);
+  let { rows } = viewRows(ls);
+  if (only) rows = rows.filter(r => only.has(r.dn));
   const preset = S.predefined.find(p => p.id === ls.presetId);
-  const title = `${KINDS[kind].label}${preset && preset.label !== 'Todos' ? ' · ' + preset.label : ''}${ls.savedName ? ' · ' + ls.savedName : ''}`;
+  const title = `${KINDS[kind].label}${preset && preset.label !== 'Todos' ? ' · ' + preset.label : ''}${ls.savedName ? ' · ' + ls.savedName : ''}${only ? ' · selección' : ''}`;
   const table = {
     title,
     meta: [

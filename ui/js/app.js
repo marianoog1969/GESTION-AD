@@ -1,9 +1,12 @@
 import { call, isDemo } from './api.js';
-import { h, icon, chip, toast, initials, errText, spinner, debounce, fmtDate, askConfirm } from './dom.js';
+import { h, icon, chip, toast, undoLast, initials, errText, spinner, debounce, fmtDate, askConfirm } from './dom.js';
 import { S, KINDS, onChange, changed, listState, resetLists, extraOus, scopeName } from './state.js';
 import { renderWizard } from './wizard.js';
 import { renderList, runPreset, addScopeOu } from './list.js';
-import { renderDetail, openDetail } from './detail.js';
+import { renderDetail, openDetail, closePanel } from './detail.js';
+import { renderHome } from './home.js';
+import { renderOuTree } from './outree.js';
+import { closeMenu } from './ctxmenu.js';
 import { renderLaps } from './laps.js';
 import { renderBitlocker } from './bitlocker.js';
 import { renderSessions } from './sessions.js';
@@ -38,7 +41,7 @@ async function boot() {
   if (!S.cfg.managedOu) {
     S.view = 'wizard';
   } else {
-    S.view = 'list';
+    S.view = 'inicio';
     connectQuiet();
   }
   render();
@@ -62,14 +65,39 @@ export function firstPreset(kind) {
 }
 
 // ---------------------------------------------------------------- render principal
+let lastShape = '';
 export function render() {
+  closeMenu();
   if (S.view === 'wizard') {
     root.replaceChildren(renderWizard({ onDone: ouChanged, onCancel: () => { S.view = S.prevView || 'list'; render(); }, toggleTheme }));
+    lastShape = 'wizard';
     return;
   }
+  // Repintar no debe mover al usuario: se guardan los desplazamientos y el foco y se restauran después.
+  const shape = `${S.view}|${S.kind}`;
+  const sameView = shape === lastShape;
+  const panelDn = S.detail?.panel ? S.detail.dn : null;
+  const scrolls = [...root.querySelectorAll('.side, .otree, .tbl-wrap, .dpanel')].map(el => [el.className.split(' ')[0], el.scrollTop, el.scrollLeft, el.dataset.dn || null]);
+  const winY = scrollY;
+  const act = document.activeElement;
+  const focusSel = act?.dataset?.dn ? `tr[data-dn="${CSS.escape(act.dataset.dn)}"]` : act?.dataset?.key ? `.ol[data-key="${CSS.escape(act.dataset.key)}"]` : null;
   // Las ventanas abiertas (diálogos, contraseñas generadas…) sobreviven al repintado.
   const keep = [...root.querySelectorAll(':scope > .overlay')];
-  root.replaceChildren(h('div', { class: 'shell' }, sidebar(), h('main', null, topbar(), body())), ...keep);
+  const panel = S.view !== 'detail' && S.detail?.panel ? h('aside', { class: 'dpanel', 'aria-label': 'Ficha', 'data-dn': S.detail.dn }, renderDetail()) : null;
+  root.replaceChildren(h('div', { class: 'shell' + (panel ? ' withpanel' : '') }, sidebar(), h('main', null, topbar(), body()), panel), ...keep);
+  const seen = {};
+  for (const el of root.querySelectorAll('.side, .otree, .tbl-wrap, .dpanel')) {
+    const cls = el.className.split(' ')[0];
+    const i = seen[cls] = (seen[cls] ?? -1) + 1;
+    const prev = scrolls.filter(x => x[0] === cls)[i];
+    if (!prev) continue;
+    if (cls === 'tbl-wrap' && !sameView) continue;
+    if (cls === 'dpanel' && prev[3] !== panelDn) continue;
+    el.scrollTop = prev[1]; el.scrollLeft = prev[2];
+  }
+  if (sameView) window.scrollTo(0, winY);
+  if (focusSel) root.querySelector(focusSel)?.focus({ preventScroll: true });
+  lastShape = shape;
 }
 onChange(() => render());
 
@@ -119,9 +147,10 @@ async function switchOu(o) {
   S.view = 'list';
   root.replaceChildren(h('div', { class: 'empty' }, spinner(), ` Cambiando a ${o.label}…`));
   try {
+    const before = S.cfg.managedOu ? { dn: S.cfg.managedOu, label: S.cfg.managedOuLabel || S.cfg.managedOu } : null;
     const counts = await call('check_ou', { dn: o.dn }).catch(() => null);
     S.cfg = await call('set_managed_ou', { dn: o.dn, label: o.label });
-    toast(`Ahora administras ${o.label}`);
+    toast(`Ahora administras ${o.label}`, before ? { undo: () => switchOu(before), undoLabel: `Volver a ${before.label}` } : {});
     await ouChanged(counts);
   } catch (e) { toast(errText(e), true); render(); }
 }
@@ -161,6 +190,7 @@ function navItem(id, label, ic, opts = {}) {
     class: on ? 'on' : '', disabled: opts.soon,
     title: opts.soon ? 'Llega en la siguiente fase' : null,
     onclick: () => {
+      if (S.detail?.panel || S.view === 'detail') S.detail = null;
       if (opts.view) { S.view = opts.view; render(); return; }
       S.kind = id; S.view = 'list'; render();
       const ls = listState(id);
@@ -180,6 +210,7 @@ function sidebar() {
       extraOus().length ? h('div', { class: 'v', style: { fontWeight: 400 } }, '+ ' + extraOus().map(o => o.label).join(', ')) : null,
       h('div', { class: 'k', style: { marginTop: '4px' } }, 'Resto del dominio: solo lectura')),
     h('nav', { class: 'nav', 'aria-label': 'Secciones' },
+      navItem('inicio', 'Inicio', 'home', { view: 'inicio' }),
       navItem('user', 'Usuarios', 'user'),
       navItem('computer', 'Equipos', 'computer'),
       navItem('group', 'Grupos', 'group'),
@@ -195,6 +226,7 @@ function sidebar() {
       navItem('audit', 'Registro', 'log', { view: 'audit' }),
       navItem('settings', 'Ajustes', 'settings', { view: 'settings' }),
     ),
+    renderOuTree({ onManage: switchOu }),
     h('div', { class: 'me' }, h('div', { class: 'avatar' }, initials((d?.identity || '').split('\\').pop())),
       h('div', { class: 'who' }, h('b', null, d?.identity || 'Sin conectar'),
         h('span', null, d ? `${d.channel.split(' · ')[0]} · ${(d.server || '').split('.')[0].toUpperCase()}` : '')))
@@ -204,7 +236,7 @@ function sidebar() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas' };
+  const titles = { inicio: 'Inicio', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -219,6 +251,7 @@ function topbar() {
       h('span', { class: 'row' }, icon('search'), 'Buscar usuarios, equipos, grupos…'), h('span', { class: 'kbd' }, 'Ctrl K')),
     conn,
     isDemo() ? chip('Modo demostración', 'warn') : null,
+    h('button', { class: 'iconbtn', title: 'Atajos de teclado (?)', 'aria-label': 'Atajos de teclado', onclick: showKeys }, icon('keyboard', 18)),
     h('button', { class: 'btn', onclick: toggleTheme }, root.classList.contains('dk') ? 'Modo claro' : 'Modo oscuro'),
   );
 }
@@ -228,7 +261,8 @@ function body() {
   if (S.connError && !S.domain) {
     wrap.append(h('div', { class: 'err' }, h('b', null, 'No se pudo conectar con el dominio. '), S.connError));
   }
-  if (S.view === 'list') wrap.append(renderList(S.kind));
+  if (S.view === 'inicio') wrap.append(renderHome());
+  else if (S.view === 'list') wrap.append(renderList(S.kind));
   else if (S.view === 'detail') wrap.append(renderDetail());
   else if (S.view === 'saved') wrap.append(renderSaved());
   else if (S.view === 'laps') wrap.append(renderLaps());
@@ -288,8 +322,94 @@ function openPalette() {
   root.append(ov);
   input.focus();
 }
+// ---------------------------------------------------------------- atajos de teclado
+const SECTIONS = [
+  ['1', 'inicio', 'Inicio'], ['2', 'user', 'Usuarios'], ['3', 'computer', 'Equipos'], ['4', 'group', 'Grupos'], ['5', 'ou', 'Unidades org.'],
+  ['6', 'laps', 'LAPS'], ['7', 'bitlocker', 'BitLocker'], ['8', 'salud', 'Salud del ámbito'], ['9', 'masivas', 'Acciones masivas'],
+];
+const LIST_KINDS = new Set(['user', 'computer', 'group', 'ou']);
+
+function goSection(id) {
+  if (S.detail?.panel || S.view === 'detail') S.detail = null;
+  if (LIST_KINDS.has(id)) {
+    S.kind = id; S.view = 'list'; render();
+    const ls = listState(id);
+    if (!ls.result && !ls.loading && S.domain) runPreset(id, firstPreset(id));
+  } else { S.view = id; render(); }
+}
+
+async function refreshView() {
+  if (S.view === 'detail' && S.detail) { openDetail(S.detail.dn, S.detail.tab, { reload: true }); return; }
+  if (S.view === 'list') { const m = await import('./list.js'); m.runQuery(S.kind); }
+  else if (S.view === 'inicio') { if (S.home) { S.home.stale = true; changed(); } }
+  else if (S.view === 'salud') { if (S.health) { S.health.stale = true; changed(); } }
+  else if (S.view === 'laps' && S.laps) { S.laps.data = null; S.laps.error = null; changed(); }
+  else if (S.view === 'bitlocker' && S.bitlocker) { S.bitlocker.data = null; S.bitlocker.error = null; changed(); }
+  else render();
+  toast('Vista actualizada', { ms: 1500 });
+}
+
+const KEYS = [
+  ['Ctrl K', 'Buscar en todo el dominio'],
+  ['/  o  Ctrl F', 'Filtrar en los resultados de la lista'],
+  ['F5', 'Volver a consultar la vista actual'],
+  ['Alt 1 … 9', 'Ir a Inicio, Usuarios, Equipos, Grupos, OUs, LAPS, BitLocker, Salud, Masivas'],
+  ['↑ ↓  Inicio  Fin', 'Moverse por las filas'],
+  ['Intro', 'Abrir la fila en el panel lateral'],
+  ['Espacio', 'Marcar o desmarcar la fila'],
+  ['Mayús ↑ ↓  ·  Mayús clic', 'Seleccionar un rango'],
+  ['Ctrl clic', 'Añadir o quitar una fila de la selección'],
+  ['Ctrl A', 'Seleccionar todas las filas visibles'],
+  ['Menú  o  Mayús F10', 'Acciones de la fila (como el clic derecho)'],
+  ['Esc', 'Quitar la selección, cerrar menús o el panel'],
+  ['Ctrl Z', 'Deshacer el último cambio mientras su aviso está visible'],
+  ['?', 'Mostrar esta ayuda'],
+];
+
+function showKeys() {
+  if (root.querySelector(':scope > .overlay.keys-ov')) return;
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = e => { if (e.key === 'Escape' || e.key === '?') { e.preventDefault(); e.stopPropagation(); close(); } };
+  const ov = h('div', { class: 'overlay keys-ov', onclick: e => { if (e.target === ov) close(); } },
+    h('div', { class: 'card modal', role: 'dialog', 'aria-label': 'Atajos de teclado', style: { width: '600px' } },
+      h('h2', { style: { fontSize: '17px' } }, 'Atajos de teclado'),
+      h('div', { class: 'keys' }, KEYS.flatMap(([k, t]) => [h('span', { class: 'kbd' }, k), h('span', null, t)])),
+      h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn pri', onclick: close }, 'Entendido'))));
+  document.addEventListener('keydown', onKey, true);
+  root.append(ov);
+  ov.querySelector('.btn').focus();
+}
+
+const typing = el => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+
 document.addEventListener('keydown', e => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && S.view !== 'wizard') { e.preventDefault(); openPalette(); }
+  if (S.view === 'wizard') return;
+  const k = e.key;
+  const mod = e.ctrlKey || e.metaKey;
+  const overlay = root.querySelector(':scope > .overlay') || document.querySelector('.ctx');
+  if (mod && k.toLowerCase() === 'k') { e.preventDefault(); if (!overlay) openPalette(); return; }
+  // F5 / Ctrl+R recargarían la ventana entera: aquí repiten la consulta.
+  if (k === 'F5' || (mod && k.toLowerCase() === 'r')) { e.preventDefault(); if (!overlay) refreshView(); return; }
+  if (overlay) return;
+  if (mod && k.toLowerCase() === 'f') { const q = document.querySelector('main .quickf'); if (q) { e.preventDefault(); q.focus(); q.select(); } return; }
+  if (e.altKey && !mod && /^[1-9]$/.test(k)) { e.preventDefault(); goSection(SECTIONS.find(x => x[0] === k)[1]); return; }
+  if (typing(e.target)) {
+    if (k === 'Escape' && e.target.classList.contains('quickf')) { e.target.blur(); document.querySelector('main tbody tr')?.focus(); }
+    return;
+  }
+  if (mod && k.toLowerCase() === 'z') { if (undoLast()) e.preventDefault(); else toast('No hay nada que deshacer', { ms: 2000 }); return; }
+  if (k === '/') { const q = document.querySelector('main .quickf'); if (q) { e.preventDefault(); q.focus(); q.select(); } return; }
+  if (k === '?') { e.preventDefault(); showKeys(); return; }
+  if (k === 'Escape') {
+    if (S.detail?.panel) { e.preventDefault(); const dn = S.detail.dn; closePanel(); root.querySelector(`tr[data-dn="${CSS.escape(dn)}"]`)?.focus(); }
+    else if (S.view === 'detail') { e.preventDefault(); root.querySelector('main .content .btn')?.click(); }
+    return;
+  }
+  // Flechas sin foco en la tabla: entran en la primera fila.
+  if ((k === 'ArrowDown' || k === 'j') && !e.target.closest?.('tr,.dpanel,.side')) {
+    const tr = document.querySelector('main tbody tr[tabindex]');
+    if (tr) { e.preventDefault(); tr.focus(); }
+  }
 });
 
 // ---------------------------------------------------------------- Mis consultas
@@ -309,7 +429,9 @@ function renderSaved() {
           h('button', { class: 'btn sm ghost', 'aria-label': `Eliminar ${q.name}`, onclick: async e => {
             e.stopPropagation();
             if (!(await askConfirm(`¿Eliminar la consulta «${q.name}»?`, 'Eliminar'))) return;
-            await call('saved_delete', { id: q.id }); toast('Consulta eliminada'); render();
+            await call('saved_delete', { id: q.id });
+            toast(`Consulta «${q.name}» eliminada`, { undo: async () => { await call('saved_save', { name: q.name, spec: q.spec }); render(); } });
+            render();
           } }, icon('trash', 14)))))));
     box.replaceChildren(h('div', { style: { overflowX: 'auto' } }, t));
   }).catch(e => box.replaceChildren(h('div', { class: 'err' }, errText(e))));
@@ -382,7 +504,11 @@ function renderSettings() {
       line('OUs adicionales', h('div', { style: { display: 'flex', flexDirection: 'column', gap: '6px' } },
         ...extraOus().map(o => h('div', { class: 'row' }, h('span', { class: 'mono grow', title: o.dn }, o.dn),
           h('button', { class: 'btn sm ghost', 'aria-label': `Quitar ${o.label} del ámbito`, onclick: async () => {
-            try { S.cfg = await call('remove_extra_ou', { dn: o.dn }); for (const k of Object.keys(S.lists)) S.lists[k].result = null; toast(`${o.label} quitada del ámbito`); render(); } catch (e) { toast(errText(e), true); }
+            try {
+              S.cfg = await call('remove_extra_ou', { dn: o.dn }); for (const k of Object.keys(S.lists)) S.lists[k].result = null;
+              toast(`${o.label} quitada del ámbito`, { undo: async () => { S.cfg = await call('add_extra_ou', { dn: o.dn, label: o.label }); for (const k of Object.keys(S.lists)) S.lists[k].result = null; render(); } });
+              render();
+            } catch (e) { toast(errText(e), true); }
           } }, icon('trash', 14)))),
         h('div', null, h('button', { class: 'btn sm', onclick: () => addScopeOu(null) }, 'Añadir OU…'))),
         'Úsalo si tus usuarios y tus equipos están en OUs distintas: «Mi ámbito» buscará en todas.')),

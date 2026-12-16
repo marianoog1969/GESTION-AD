@@ -70,7 +70,7 @@ export function renderSessions() {
       { id: 'state', label: 'Estado', get: stateCell },
       { id: 'why', label: 'Detalle', get: r => r.error || '' },
     ];
-    wrap.append(dataTable(v.tbl, cols, d, { onOpen: r => openDetail(r.dn, 'sesiones'), exportTitle: 'Sesiones por equipo', exportMeta: meta }));
+    wrap.append(dataTable(v.tbl, cols, d, { onOpen: r => openDetail(r.dn, 'sesiones'), objects: { kind: () => 'computer', name: r => r.name }, exportTitle: 'Sesiones por equipo', exportMeta: meta }));
   } else {
     const rows = [...byUser.values()];
     const cols = [

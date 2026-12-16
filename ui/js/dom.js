@@ -59,6 +59,15 @@ export const ICONS = {
   power: 'M18.4 6.6a9 9 0 1 1-12.8 0M12 2v10',
   edit: 'M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z',
   monitor: 'M3 4h18v12H3zM8 20h8M12 16v4M7 8h4',
+  home: 'M3 11 12 3l9 8M5 10v10h5v-6h4v6h5V10',
+  alert: 'M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z',
+  undo: 'M3 7v6h6M3 13a9 9 0 1 0 3-7.7L3 8',
+  chev: 'M9 6l6 6-6 6',
+  chevd: 'M6 9l6 6 6-6',
+  panel: 'M3 4h18v16H3zM15 4v16',
+  expand: 'M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7',
+  x: 'M18 6 6 18M6 6l12 12',
+  keyboard: 'M2 6h20v12H2zM6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10',
 };
 
 export function icon(name, size = 16, stroke = 2) {
@@ -76,10 +85,48 @@ export function chip(text, tone = 'neu') {
   return h('span', { class: `chip ${tone}` }, text);
 }
 
-export function toast(msg, bad = false) {
-  const t = h('div', { class: 'toast' + (bad ? ' bad' : ''), role: bad ? 'alert' : 'status' }, msg);
-  document.getElementById('toasts').append(t);
-  setTimeout(() => t.remove(), bad ? 7000 : 3500);
+/**
+ * Aviso en la esquina. `opts` puede ser `true` (error) o un objeto:
+ * { bad, undo: async () => {}, undoLabel, action: { label, fn }, ms }.
+ * Con `undo` aparece el botón «Deshacer» (también Ctrl+Z mientras el aviso está visible).
+ */
+let undoStack = [];
+export function toast(msg, opts = {}) {
+  if (typeof opts === 'boolean') opts = { bad: opts };
+  const { bad = false, undo = null, undoLabel = 'Deshacer', action = null } = opts;
+  const ms = opts.ms || (bad ? 9000 : undo ? 10000 : 4000);
+  const box = document.getElementById('toasts');
+  while (box.children.length >= 4) box.firstChild.remove();
+  const bar = h('span', { class: 'tbar', style: { animationDuration: `${ms}ms` } });
+  let timer = null, left = ms, started = Date.now();
+  const entry = undo ? { run: () => doUndo() } : null;
+  const close = () => { clearTimeout(timer); t.remove(); if (entry) undoStack = undoStack.filter(x => x !== entry); };
+  const doUndo = async () => {
+    close();
+    try { await undo(); toast('Cambio deshecho'); }
+    catch (e) { toast(`No se pudo deshacer: ${errText(e)}`, true); }
+  };
+  const t = h('div', { class: 'toast' + (bad ? ' bad' : ''), role: bad ? 'alert' : 'status' },
+    h('span', { class: 'ti' }, icon(bad ? 'alert' : 'check', 16, 2.2)),
+    h('span', { class: 'tm' }, msg),
+    undo ? h('button', { class: 'tb', onclick: doUndo, title: 'Ctrl+Z' }, icon('undo', 14), undoLabel) : null,
+    action ? h('button', { class: 'tb', onclick: () => { close(); action.fn(); } }, action.label) : null,
+    h('button', { class: 'tx', 'aria-label': 'Cerrar aviso', onclick: close }, '×'),
+    bar);
+  const arm = () => { started = Date.now(); timer = setTimeout(close, left); bar.style.animationPlayState = 'running'; };
+  t.addEventListener('mouseenter', () => { clearTimeout(timer); left -= Date.now() - started; bar.style.animationPlayState = 'paused'; });
+  t.addEventListener('mouseleave', arm);
+  box.append(t);
+  if (entry) undoStack.push(entry);
+  arm();
+}
+
+/** Deshace la última acción cuyo aviso sigue visible. Devuelve false si no hay ninguna. */
+export function undoLast() {
+  const e = undoStack.pop();
+  if (!e) return false;
+  e.run();
+  return true;
 }
 
 export function initials(name) {

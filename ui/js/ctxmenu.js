@@ -1,0 +1,139 @@
+// Menú contextual (clic derecho, tecla Menú o Mayús+F10) para filas de objetos y nodos del árbol de OUs.
+import { call } from './api.js';
+import { h, icon, toast, errText, spinner } from './dom.js';
+import { openDetail } from './detail.js';
+import { unlockObj, setEnabledObj, resetModal, editModal, bulkAction } from './admin.js';
+
+let current = null;
+
+export function closeMenu() {
+  if (!current) return;
+  current.remove();
+  document.removeEventListener('keydown', onKey, true);
+  document.removeEventListener('mousedown', onDown, true);
+  window.removeEventListener('blur', closeMenu);
+  window.removeEventListener('resize', closeMenu);
+  current = null;
+}
+
+function onDown(e) { if (current && !current.contains(e.target)) closeMenu(); }
+
+function onKey(e) {
+  if (!current) return;
+  const items = [...current.querySelectorAll('button:not(:disabled)')];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); const back = current._from; closeMenu(); back?.focus?.(); }
+  else if (e.key === 'ArrowDown') { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
+  else if (e.key === 'ArrowUp') { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
+  else if (e.key === 'Tab') { e.preventDefault(); }
+}
+
+/**
+ * Muestra un menú en (x, y). `items`: { label, icon, onclick, disabled, title, danger, kbd } | 'sep' | { header }.
+ * `items` puede ser una promesa: se muestra un indicador mientras llega.
+ */
+export function showMenu(x, y, items, from = null) {
+  closeMenu();
+  const menu = h('div', { class: 'card ctx', role: 'menu' });
+  menu._from = from;
+  const fill = list => {
+    menu.replaceChildren(...list.filter(Boolean).map(it => {
+      if (it === 'sep') return h('div', { class: 'cs', role: 'separator' });
+      if (it.header) return h('div', { class: 'ch', title: it.header }, it.header);
+      return h('button', {
+        role: 'menuitem', class: it.danger ? 'danger' : null, disabled: !!it.disabled, title: it.title || null,
+        onclick: () => { closeMenu(); it.onclick(); },
+      }, icon(it.icon || 'chev', 15, 1.8), h('span', null, it.label), it.kbd ? h('span', { class: 'kb' }, it.kbd) : null);
+    }));
+    place();
+    menu.querySelector('button:not(:disabled)')?.focus();
+  };
+  const place = () => {
+    const r = menu.getBoundingClientRect();
+    menu.style.left = `${Math.max(6, Math.min(x, innerWidth - r.width - 6))}px`;
+    menu.style.top = `${Math.max(6, Math.min(y, innerHeight - r.height - 6))}px`;
+  };
+  (document.getElementById('app') || document.body).append(menu);
+  current = menu;
+  document.addEventListener('keydown', onKey, true);
+  document.addEventListener('mousedown', onDown, true);
+  window.addEventListener('blur', closeMenu);
+  window.addEventListener('resize', closeMenu);
+  if (Array.isArray(items)) fill(items);
+  else {
+    menu.replaceChildren(h('div', { class: 'ch' }, spinner(), ' Comprobando permisos…'));
+    place();
+    items.then(l => { if (current === menu) fill(l); })
+      .catch(e => { if (current === menu) fill([{ header: errText(e) }]); });
+  }
+  return menu;
+}
+
+/** Posición para abrir el menú desde el teclado: bajo el elemento. */
+export function anchorPoint(el) {
+  const r = el.getBoundingClientRect();
+  return [r.left + 24, r.top + Math.min(r.height, 30)];
+}
+
+async function copy(text, msg) {
+  try { await navigator.clipboard.writeText(text); toast(msg); }
+  catch { toast('No se pudo copiar al portapapeles', true); }
+}
+
+/** Menú de un objeto (usuario, equipo, grupo, OU). Lee la ficha para saber qué se puede hacer. */
+export function objectMenu(x, y, dn, from = null) {
+  const items = call('get_object', { dn }).then(o => {
+    const a = o.admin;
+    const inScope = o.inManaged && a;
+    const why = !o.inManaged ? 'Fuera de tu OU: solo lectura' : null;
+    const out = [{ header: `${o.kindLabel} · ${o.name}` },
+      { label: 'Ver en el panel', icon: 'panel', kbd: 'Intro', onclick: () => openDetail(dn) },
+      { label: 'Abrir ficha completa', icon: 'expand', onclick: () => openDetail(dn, 'resumen', { full: true }) }];
+    if (o.kind === 'user' || o.kind === 'computer') out.push('sep');
+    if (o.kind === 'user') {
+      out.push({ label: 'Desbloquear', icon: 'unlock', disabled: !inScope || !a.locked || !a.canUnlock,
+        title: why || (!a?.locked ? 'La cuenta no está bloqueada' : !a.canUnlock ? 'Tus permisos no permiten desbloquearla' : null),
+        onclick: () => unlockObj(o) });
+      out.push({ label: 'Restablecer contraseña…', icon: 'key', disabled: !inScope || !a.canReset,
+        title: why || (!a?.canReset ? 'Tus permisos no permiten restablecerla' : null), onclick: () => resetModal(o) });
+    }
+    if (o.kind === 'computer') {
+      out.push({ label: 'Ver contraseña LAPS', icon: 'laps', onclick: () => openDetail(dn, 'laps') });
+      out.push({ label: 'Ver claves BitLocker', icon: 'lock', onclick: () => openDetail(dn, 'bitlocker') });
+      out.push({ label: 'Sesiones abiertas', icon: 'monitor', onclick: () => openDetail(dn, 'sesiones') });
+    }
+    if (o.kind === 'user' || o.kind === 'computer') {
+      const dis = a?.disabled;
+      out.push({ label: dis ? 'Habilitar' : 'Deshabilitar', icon: 'power', danger: !dis, disabled: !inScope || !a.canEnable,
+        title: why || (!a?.canEnable ? 'Tus permisos no permiten cambiar el estado' : null), onclick: () => setEnabledObj(o, !!dis) });
+    }
+    if (a) {
+      const editable = a.fields.some(f => f.writable);
+      out.push({ label: 'Editar campos…', icon: 'edit', disabled: !inScope || !editable, title: why || (!editable ? 'No tienes permiso para editar campos' : null), onclick: () => editModal(o) });
+    }
+    out.push('sep',
+      { label: 'Copiar nombre', icon: 'copy', onclick: () => copy(o.name, 'Nombre copiado') },
+      { label: 'Copiar DN', icon: 'copy', onclick: () => copy(o.dn, 'DN copiado') });
+    return out;
+  });
+  return showMenu(x, y, items, from);
+}
+
+/**
+ * Menú para varias filas seleccionadas. `rows`: [{ dn, name, kind, inManaged }].
+ * `extra`: entradas añadidas al final (p. ej. exportar la selección).
+ */
+export function selectionMenu(x, y, rows, kind, extra = [], from = null) {
+  const own = rows.filter(r => r.inManaged !== false);
+  const ro = rows.length - own.length;
+  const note = ro ? ` · ${ro} fuera de tu OU` : '';
+  const list = [{ header: `${rows.length} seleccionados${note}` }];
+  if (kind === 'user') list.push({ label: `Desbloquear (${own.length})`, icon: 'unlock', disabled: !own.length, onclick: () => bulkAction(own, 'unlock') });
+  if (kind === 'user' || kind === 'computer') {
+    list.push({ label: `Habilitar (${own.length})`, icon: 'power', disabled: !own.length, onclick: () => bulkAction(own, 'enable') });
+    list.push({ label: `Deshabilitar (${own.length})`, icon: 'power', danger: true, disabled: !own.length, onclick: () => bulkAction(own, 'disable') });
+  }
+  list.push('sep', { label: 'Copiar nombres', icon: 'copy', onclick: () => copy(rows.map(r => r.name).join('\n'), `${rows.length} nombres copiados`) },
+    { label: 'Copiar DN', icon: 'copy', onclick: () => copy(rows.map(r => r.dn).join('\n'), `${rows.length} DN copiados`) }, ...extra);
+  return showMenu(x, y, list, from);
+}
