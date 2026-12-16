@@ -13,7 +13,7 @@ use crate::config::AppConfig;
 use crate::decode::{self, uac};
 use crate::discovery::{self, Locator};
 use crate::error::{AdError, Result};
-use crate::admin::{self, AdminInfo};
+use crate::admin::{self, AdminInfo, NewComputer, NewUser};
 use crate::bitlocker::{self, BitlockerComputer, BitlockerList, RecoveryKey, RecoveryPassword};
 use crate::filter;
 use crate::sessions::{self, HostSessions};
@@ -766,6 +766,99 @@ impl AdClient {
             self.unlock(dn).await?;
         }
         Ok(())
+    }
+
+    /// ¿Hay ya un objeto con ese sAMAccountName en el dominio?
+    async fn sam_taken(&self, sam: &str) -> Result<Option<String>> {
+        let f = format!("(sAMAccountName={})", filter::escape(sam));
+        let (v, _) = self.search_entries(&self.info.default_nc, LdapScope::Subtree, &f, &["1.1"], 1).await?;
+        Ok(v.into_iter().next().map(|e| e.dn))
+    }
+
+    async fn add_entry(&self, dn: &str, attrs: Vec<(&str, Vec<String>)>) -> Result<()> {
+        let attrs: Vec<(Vec<u8>, std::collections::HashSet<Vec<u8>>)> = attrs
+            .into_iter()
+            .filter(|(_, v)| v.iter().any(|x| !x.trim().is_empty()))
+            .map(|(k, v)| (k.as_bytes().to_vec(), v.into_iter().filter(|x| !x.trim().is_empty()).map(|x| x.trim().as_bytes().to_vec()).collect()))
+            .collect();
+        let mut ldap = self.ldap.clone();
+        let res = ldap.with_timeout(OP_TIMEOUT).add(dn, attrs).await?;
+        match res.rc {
+            0 => Ok(()),
+            68 => Err(AdError::Query("ya existe un objeto con ese nombre en esa OU".into())),
+            50 => Err(AdError::Denied("no tienes permiso para crear objetos de ese tipo en esa OU".into())),
+            19 | 53 => Err(AdError::Denied(format!("AD no acepta el alta{}", ad_reason(&res.text)))),
+            _ => {
+                res.success()?;
+                Ok(())
+            }
+        }
+    }
+
+    /// Crea un usuario. Se crea deshabilitado, se le pone la contraseña y después se habilita.
+    /// Devuelve el DN y, si hubo problema con la contraseña, un aviso (la cuenta queda deshabilitada).
+    pub async fn create_user(&self, u: &NewUser, password: &str) -> Result<(String, Option<String>)> {
+        let sam = u.sam.trim();
+        admin::check_sam(sam).map_err(AdError::Query)?;
+        if u.given_name.trim().is_empty() && u.surname.trim().is_empty() {
+            return Err(AdError::Query("falta el nombre o los apellidos".into()));
+        }
+        if let Some(dn) = self.sam_taken(sam).await? {
+            return Err(AdError::Query(format!("la cuenta {sam} ya existe ({})", decode::rdn_value(&dn))));
+        }
+        let display = if u.display_name.trim().is_empty() {
+            format!("{} {}", u.given_name.trim(), u.surname.trim()).trim().to_string()
+        } else {
+            u.display_name.trim().to_string()
+        };
+        let dn = format!("CN={},{}", admin::escape_rdn(&display), u.parent);
+        let suffix = if u.upn_suffix.trim().is_empty() { self.info.locator.dns_domain.clone() } else { u.upn_suffix.trim().to_string() };
+        let one = |v: &str| vec![v.to_string()];
+        self.add_entry(&dn, vec![
+            ("objectClass", vec!["top".into(), "person".into(), "organizationalPerson".into(), "user".into()]),
+            ("cn", one(&display)),
+            ("sAMAccountName", one(sam)),
+            ("userPrincipalName", one(&format!("{sam}@{suffix}"))),
+            ("givenName", one(u.given_name.trim())),
+            ("sn", one(u.surname.trim())),
+            ("displayName", one(&display)),
+            ("description", one(&u.description)),
+            ("mail", one(&u.mail)),
+            ("department", one(&u.department)),
+            ("title", one(&u.title)),
+            ("userAccountControl", one(&(uac::NORMAL_ACCOUNT | uac::ACCOUNTDISABLE).to_string())),
+        ])
+        .await?;
+        if let Err(e) = self.reset_password(&dn, password, u.must_change, false).await {
+            return Ok((dn, Some(format!("la cuenta se creó deshabilitada porque no se pudo poner la contraseña: {}", e.friendly()))));
+        }
+        if u.enabled {
+            if let Err(e) = self.set_enabled(&dn, true).await {
+                return Ok((dn, Some(format!("la cuenta se creó pero no se pudo habilitar: {}", e.friendly()))));
+            }
+        }
+        Ok((dn, None))
+    }
+
+    /// Crea una cuenta de equipo para unirlo después al dominio con ese nombre.
+    pub async fn create_computer(&self, c: &NewComputer) -> Result<String> {
+        let name = admin::check_computer_name(&c.name).map_err(AdError::Query)?;
+        let sam = format!("{name}$");
+        if let Some(dn) = self.sam_taken(&sam).await? {
+            return Err(AdError::Query(format!("ya existe un equipo {name} en el dominio ({})", decode::ou_path(&dn))));
+        }
+        let dn = format!("CN={},{}", admin::escape_rdn(&name), c.parent);
+        let one = |v: &str| vec![v.to_string()];
+        self.add_entry(&dn, vec![
+            ("objectClass", vec!["top".into(), "person".into(), "organizationalPerson".into(), "user".into(), "computer".into()]),
+            ("cn", one(&name)),
+            ("sAMAccountName", one(&sam)),
+            ("description", one(&c.description)),
+            ("location", one(&c.location)),
+            ("userAccountControl", one(&uac::WORKSTATION_TRUST_ACCOUNT.to_string())),
+        ])
+        .await?;
+        Ok(dn)
     }
 
     /// Cambia un campo de texto permitido. Devuelve el valor anterior.

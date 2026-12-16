@@ -42,6 +42,10 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   (`NetWkstaUserEnum`, en paralelo, descartando en 1,5 s los que no responden en el puerto 445). Vista por equipo y por
   usuario, pestaña «Sesiones» en la ficha de equipo y «Equipos con sesión» en la de usuario. Necesita que tu cuenta sea
   administradora en los equipos.
+- **Altas** (0.2.4): «Nuevo usuario» (nombre, apellidos, cuenta propuesta, UPN, datos de organización; contraseña
+  generada o escrita; se crea deshabilitado, se le pone la contraseña y se habilita) y «Nuevo equipo» (cuenta de equipo
+  preparada para unirlo al dominio con ese nombre). Solo en OUs de tu ámbito; las OUs donde tu delegación permite crear
+  salen primero. Queda en el Registro.
 - **Exportaciones con secretos**: solo a Excel cifrado con contraseña (cifrado Agile de Office, AES-256/SHA-512).
 
 Pendiente: panel de salud de la OU, acciones masivas desde CSV, caché SQLite.

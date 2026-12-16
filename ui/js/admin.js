@@ -46,7 +46,7 @@ export function adminCard(o) {
   return card;
 }
 
-function modal(title, body, okLabel, onOk) {
+export function modal(title, body, okLabel, onOk) {
   const msg = h('div', { class: 'small', style: { color: 'var(--bad)', minHeight: '16px' } });
   const ok = h('button', { class: 'btn pri' }, okLabel);
   const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
@@ -97,7 +97,7 @@ function resetModal(o) {
   return m;
 }
 
-function showGenerated(o, pw) {
+export function showGenerated(o, pw) {
   const ov = h('div', { class: 'overlay' },
     h('div', { class: 'card modal', role: 'dialog', 'aria-label': 'Contraseña generada' },
       h('h2', { style: { fontSize: '17px' } }, 'Contraseña generada'),

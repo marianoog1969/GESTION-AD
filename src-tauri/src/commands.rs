@@ -443,6 +443,43 @@ pub async fn admin_reset_password(
     Ok(ResetOut { generated: generated.then_some(pw) })
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedOut {
+    dn: String,
+    generated: Option<String>,
+    warning: Option<String>,
+}
+
+#[tauri::command]
+pub async fn admin_create_user(state: State<'_, AppState>, user: adcore::admin::NewUser) -> R<CreatedOut> {
+    ensure_in_scope(&state, &user.parent)?;
+    let c = client(&state).await?;
+    let (pw, generated) = match user.password.clone().filter(|p| !p.is_empty()) {
+        Some(p) => (p, false),
+        None => (adcore::admin::generate_password(16), true),
+    };
+    let r = c.create_user(&user, &pw).await;
+    let target = r.as_ref().map(|(dn, _)| dn.clone()).unwrap_or_else(|_| format!("{} en {}", user.sam, user.parent));
+    let ok = match &r {
+        Ok((_, Some(w))) => format!("cuenta {} · aviso: {w}", user.sam),
+        Ok(_) => format!("cuenta {}{}", user.sam, if user.enabled { "" } else { ", deshabilitada" }),
+        Err(_) => String::new(),
+    };
+    let (dn, warning) = audited(&state, &c, "crear usuario", &target, &ok, r)?;
+    Ok(CreatedOut { dn, generated: (generated && warning.is_none()).then_some(pw), warning })
+}
+
+#[tauri::command]
+pub async fn admin_create_computer(state: State<'_, AppState>, computer: adcore::admin::NewComputer) -> R<CreatedOut> {
+    ensure_in_scope(&state, &computer.parent)?;
+    let c = client(&state).await?;
+    let r = c.create_computer(&computer).await;
+    let target = r.as_ref().cloned().unwrap_or_else(|_| format!("{} en {}", computer.name, computer.parent));
+    let dn = audited(&state, &c, "crear equipo", &target, "", r)?;
+    Ok(CreatedOut { dn, generated: None, warning: None })
+}
+
 #[tauri::command]
 pub async fn admin_set_field(state: State<'_, AppState>, dn: String, attr: String, value: String) -> R<()> {
     ensure_in_scope(&state, &dn)?;
