@@ -19,8 +19,23 @@ export async function moveTo(items) {
 }
 
 export async function addToGroup(items) {
-  const g = await pickObject(items.length === 1 ? `Añadir «${items[0].name}» al grupo…` : `Añadir ${items.length} objetos al grupo…`, ['group']);
+  const g = await pickObject(items.length === 1 ? `Añadir «${items[0].name}» a un grupo: escribe parte del nombre del grupo` : `Añadir ${items.length} objetos a un grupo: escribe parte del nombre del grupo`, ['group']);
   if (g) groupMembers(items, { dn: g.dn, name: g.name }, true);
+}
+
+/** Añadir miembros a un grupo: buscador de usuarios, equipos o grupos. */
+export async function addMembers(group) {
+  const m = await pickObject(`Añadir a «${group.name}»: busca el usuario, equipo o grupo`, ['user', 'computer', 'group']);
+  if (m) groupMembers([m], { dn: group.dn, name: group.name }, true);
+}
+
+/** Menú con los grupos del objeto para quitarlo de uno. */
+export function removeFromGroupMenu(x, y, o) {
+  if (!o.memberOf?.length) { toast(`${o.name} no es miembro directo de ningún grupo`, { ms: 2500 }); return; }
+  showMenu(x, y, [{ header: `Quitar a ${o.name} de…` }, ...o.memberOf.slice(0, 40).map(g => ({
+    label: g.name, icon: 'group', title: g.dn,
+    onclick: () => groupMembers([{ dn: o.dn, name: o.name }], { dn: g.dn, name: g.name }, false),
+  }))]);
 }
 
 export async function compareWith(o) {
@@ -141,11 +156,9 @@ export function objectMenu(x, y, dn, from = null) {
     if (o.kind !== 'ou') {
       out.push({ label: 'Mover a otra OU…', icon: 'move', disabled: !o.inManaged, title: why, onclick: () => moveTo([me]) });
       out.push({ label: 'Añadir a un grupo…', icon: 'group', onclick: () => addToGroup([me]) });
+      out.push({ label: 'Quitar de un grupo…', icon: 'x', disabled: !o.memberOf?.length, title: o.memberOf?.length ? null : 'No es miembro directo de ningún grupo', onclick: () => removeFromGroupMenu(x, y, o) });
     }
-    if (o.kind === 'group') out.push({ label: 'Añadir miembros…', icon: 'plus', disabled: !o.inManaged, title: why || 'También puedes arrastrar filas sobre el panel de este grupo', onclick: async () => {
-      const m = await pickObject(`Añadir a «${o.name}»…`, ['user', 'computer', 'group']);
-      if (m) groupMembers([m], { dn: o.dn, name: o.name }, true);
-    } });
+    if (o.kind === 'group') out.push({ label: 'Añadir miembros…', icon: 'plus', disabled: !o.inManaged, title: why || 'También puedes arrastrar filas sobre el panel de este grupo', onclick: () => addMembers(o) });
     if (['user', 'computer', 'group'].includes(o.kind)) out.push({ label: 'Comparar con…', icon: 'compare', onclick: () => compareWith(me) });
     out.push({ label: isFavorite(o.dn) ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: 'star', onclick: () => { const on = toggleFavorite(me); toast(on ? `${o.name} añadido a favoritos` : `${o.name} quitado de favoritos`); changed(); } });
     out.push('sep',
@@ -172,7 +185,11 @@ export function selectionMenu(x, y, rows, kind, extra = [], from = null) {
   }
   list.push('sep',
     { label: `Mover a otra OU… (${own.length})`, icon: 'move', disabled: !own.length, onclick: () => moveTo(own) },
-    { label: `Añadir a un grupo… (${rows.length})`, icon: 'group', onclick: () => addToGroup(rows) });
+    { label: `Añadir a un grupo… (${rows.length})`, icon: 'group', onclick: () => addToGroup(rows) },
+    { label: `Quitar de un grupo… (${rows.length})`, icon: 'x', onclick: async () => {
+      const g = await pickObject(`Quitar ${rows.length} objetos de un grupo: escribe parte del nombre del grupo`, ['group']);
+      if (g) groupMembers(rows, { dn: g.dn, name: g.name }, false);
+    } });
   if (rows.length === 2 && kind && kind !== 'ou') list.push({ label: 'Comparar los dos', icon: 'compare', onclick: () => import('./compare.js').then(m => m.openCompare(rows[0].dn, rows[1].dn)) });
   list.push('sep', { label: 'Copiar nombres', icon: 'copy', onclick: () => copy(rows.map(r => r.name).join('\n'), `${rows.length} nombres copiados`) },
     { label: 'Copiar DN', icon: 'copy', onclick: () => copy(rows.map(r => r.dn).join('\n'), `${rows.length} DN copiados`) }, ...extra);

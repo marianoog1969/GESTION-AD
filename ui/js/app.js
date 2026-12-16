@@ -9,8 +9,10 @@ import { renderOuTree } from './outree.js';
 import { closeMenu } from './ctxmenu.js';
 import { renderTabs, newTab, closeTab, cycleTab, resetAllTabs } from './tabs.js';
 import { renderCompare } from './compare.js';
+import { renderManual } from './manual.js';
 import { bellButton, startNotify, resetNotify } from './notify.js';
 import { prefs, setPref, applyLook } from './prefs.js';
+import { splash, splashVersion, hideSplash } from './splash.js';
 import { renderLaps } from './laps.js';
 import { renderBitlocker } from './bitlocker.js';
 import { renderSessions } from './sessions.js';
@@ -36,26 +38,37 @@ async function toggleTheme() {
 
 // ---------------------------------------------------------------- arranque
 async function boot() {
-  root.replaceChildren(h('div', { class: 'empty' }, spinner(), ' Iniciando…'));
+  splash('Leyendo la configuración…', 15);
   const st = await call('get_state');
   S.cfg = st.config; S.domain = st.domain; S.version = st.version;
+  splashVersion(st.version, S.cfg.managedOuLabel);
   applyTheme();
   applyLook(root);
+  splash('Cargando consultas y columnas…', 30);
   S.predefined = await call('predefined');
   for (const k of Object.keys(KINDS)) S.catalogs[k] = await call('catalog', { kind: k });
   if (!S.cfg.managedOu) {
     S.view = 'wizard';
+    splash('Primera vez: vamos a elegir la OU que administras', 100);
+    hideSplash(400);
   } else {
     S.view = 'inicio';
-    connectQuiet();
+    splash('Buscando un controlador de dominio…', 55);
+    connectQuiet(() => {
+      splash(`Conectado a ${(S.domain.server || '').split('.')[0].toUpperCase()} · ${S.domain.channel.includes('LDAPS') ? 'LDAPS' : 'Kerberos'}`, 100);
+      hideSplash(350);
+    }).then(() => { if (!S.domain) { splash(`No se pudo conectar: ${S.connError || 'error desconocido'}`, 100, true); hideSplash(2200); } });
+    // Si el dominio tarda, se entra igualmente: la cabecera sigue mostrando «Conectando…».
+    setTimeout(() => { splash('El dominio tarda en responder; entrando…', 80); hideSplash(600); }, 8000);
   }
   render();
 }
 
-async function connectQuiet() {
+async function connectQuiet(onConnected = null) {
   try {
     S.domain = await call('connect', {});
     changed();
+    onConnected?.();
     startNotify();
     const ls = listState(S.kind);
     if (!ls.result && !ls.loading) await runPreset(S.kind, firstPreset(S.kind));
@@ -102,7 +115,9 @@ export function render() {
     el.scrollTop = prev[1]; el.scrollLeft = prev[2];
   }
   if (sameView) window.scrollTo(0, winY);
-  if (focusSel) root.querySelector(focusSel)?.focus({ preventScroll: true });
+  // Mover una ventana abierta al repintar le quita el foco: se le devuelve al mismo control.
+  if (act && keep.some(o => o.contains(act))) act.focus({ preventScroll: true });
+  else if (focusSel) root.querySelector(focusSel)?.focus({ preventScroll: true });
   lastShape = shape;
 }
 onChange(() => render());
@@ -233,6 +248,7 @@ function sidebar() {
       h('div', { class: 'sep' }, 'HERRAMIENTA'),
       navItem('audit', 'Registro', 'log', { view: 'audit' }),
       navItem('settings', 'Ajustes', 'settings', { view: 'settings' }),
+      navItem('manual', 'Manual', 'book', { view: 'manual' }),
     ),
     renderOuTree({ onManage: switchOu }),
     h('div', { class: 'me' }, h('div', { class: 'avatar' }, initials((d?.identity || '').split('\\').pop())),
@@ -244,7 +260,7 @@ function sidebar() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { inicio: 'Inicio', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas' };
+  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -274,6 +290,7 @@ function body() {
   else if (S.view === 'list') wrap.append(renderList(S.kind));
   else if (S.view === 'detail') wrap.append(renderDetail());
   else if (S.view === 'compare') wrap.append(renderCompare());
+  else if (S.view === 'manual') wrap.append(renderManual());
   else if (S.view === 'saved') wrap.append(renderSaved());
   else if (S.view === 'laps') wrap.append(renderLaps());
   else if (S.view === 'bitlocker') wrap.append(renderBitlocker());
@@ -388,6 +405,7 @@ async function refreshView() {
 }
 
 const KEYS = [
+  ['F1', 'Abrir el manual'],
   ['Ctrl K', 'Buscar en todo el dominio'],
   ['/  o  Ctrl F', 'Filtrar en los resultados de la lista'],
   ['F5', 'Volver a consultar la vista actual'],
@@ -417,7 +435,9 @@ function showKeys() {
     h('div', { class: 'card modal', role: 'dialog', 'aria-label': 'Atajos de teclado', style: { width: '600px' } },
       h('h2', { style: { fontSize: '17px' } }, 'Atajos de teclado'),
       h('div', { class: 'keys' }, KEYS.flatMap(([k, t]) => [h('span', { class: 'kbd' }, k), h('span', null, t)])),
-      h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn pri', onclick: close }, 'Entendido'))));
+      h('div', { class: 'row', style: { justifyContent: 'flex-end' } },
+        h('button', { class: 'btn', onclick: () => { close(); goSection('manual'); } }, icon('book', 14), 'Abrir el manual (F1)'),
+        h('button', { class: 'btn pri', onclick: close }, 'Entendido'))));
   document.addEventListener('keydown', onKey, true);
   root.append(ov);
   ov.querySelector('.btn').focus();
@@ -435,6 +455,7 @@ document.addEventListener('keydown', e => {
   if (mod && !e.shiftKey && k.toLowerCase() === 't') { e.preventDefault(); if (!overlay) newTab({ clone: true }); return; }
   if (mod && k.toLowerCase() === 'w') { e.preventDefault(); if (!overlay) closeTab(); return; }
   // F5 / Ctrl+R recargarían la ventana entera: aquí repiten la consulta.
+  if (k === 'F1') { e.preventDefault(); if (!overlay) goSection('manual'); return; }
   if (k === 'F5' || (mod && k.toLowerCase() === 'r')) { e.preventDefault(); if (!overlay) refreshView(); return; }
   if (overlay) return;
   if (mod && k.toLowerCase() === 'f') { const q = document.querySelector('main .quickf'); if (q) { e.preventDefault(); q.focus(); q.select(); } return; }
@@ -596,4 +617,4 @@ function renderSettings() {
     h('div', { class: 'small muted' }, `Consola AD ${S.version}${isDemo() ? ' · modo demostración con datos ficticios' : ''}`));
 }
 
-boot().catch(e => root.replaceChildren(h('div', { class: 'wizard' }, h('div', { class: 'err' }, 'Error al iniciar: ', errText(e)))));
+boot().catch(e => { splash(`Error al iniciar: ${errText(e)}`, 100, true); hideSplash(2500); return Promise.reject(e); }).catch(e => root.replaceChildren(h('div', { class: 'wizard' }, h('div', { class: 'err' }, 'Error al iniciar: ', errText(e)))));

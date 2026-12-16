@@ -1,0 +1,199 @@
+# Manual de Consola AD
+
+Consola AD sirve para consultar Active Directory y administrar la parte del dominio que tienes delegada. Usa tu
+sesión de Windows: no pide contraseña y no guarda credenciales. Todo lo que está fuera de tu ámbito se puede
+consultar pero no modificar, y verás un candado 🔒 junto a esos objetos.
+
+Este manual también está dentro de la aplicación: pulsa **F1** o entra en **Manual** en la barra lateral.
+
+## Primeros pasos
+
+1. Abre Consola AD en un equipo unido al dominio, con tu cuenta del dominio.
+2. La primera vez aparece el asistente. Elige en el árbol **la OU que administras**. El asistente comprueba qué
+   puedes hacer en ella (crear, desbloquear, restablecer contraseñas, habilitar o deshabilitar).
+3. Si tus usuarios y tus equipos están en OUs distintas, añade la otra en **Ajustes › Tu ámbito › Añadir OU**.
+   «Mi ámbito» buscará en todas.
+
+Al arrancar verás una pantalla de inicio mientras la consola se conecta a un controlador de dominio. Cuando
+termina, se abre **Inicio**.
+
+## La pantalla
+
+- **Barra lateral** (izquierda): el recuadro «Administras» (pulsa para cambiar de OU), las secciones, el **árbol
+  de OUs** y, abajo, tu cuenta y el controlador al que estás conectado.
+- **Pestañas** (arriba): puedes tener varias vistas abiertas a la vez. **Ctrl+T** abre una nueva con la vista
+  actual, **Ctrl+W** cierra la pestaña y **Ctrl+Tab** pasa a la siguiente.
+- **Cabecera**: el buscador (**Ctrl+K**), el estado de la conexión, la campana de avisos 🔔, los atajos de
+  teclado y el modo claro u oscuro.
+- **Panel lateral** (derecha): al pulsar una fila se abre ahí su ficha, sin salir de la lista. **Esc** lo
+  cierra y el botón ⤢ la abre a pantalla completa.
+
+## Inicio
+
+Resumen de tu ámbito: cuentas bloqueadas, contraseñas caducadas o a punto de caducar, usuarios y equipos
+inactivos y equipos sin LAPS. Pulsa un indicador para ver la lista.
+
+- **Bloqueadas ahora** tiene un botón **Desbloquear** por cuenta y otro para desbloquearlas todas.
+- **Actividad reciente** muestra lo último del registro.
+- **Favoritos** y **Abiertos recientemente** dan acceso rápido a las fichas que usas a menudo.
+
+## Buscar
+
+- **Ctrl+K** abre el buscador global, que busca en todo el dominio por nombre, cuenta, correo o equipo. Sin
+  escribir nada te muestra tus favoritos y lo último que has abierto.
+- En cualquier lista, **/** o **Ctrl+F** lleva al cuadro «Filtrar en los resultados».
+
+## Listas de usuarios, equipos y grupos
+
+- **Consultas rápidas**: los botones redondos de arriba, como *Bloqueados*, *Inactivos*, *Contraseña caducada*,
+  *Sin correo*, *Privilegiados* o *Solo en Domain Users*.
+- **Filtro**: con **+ Añadir condición** eliges el campo, el operador y el valor. En «Avanzado» puedes escribir
+  además un filtro LDAP.
+- **Ámbito**: *Mi ámbito*, *Todo el dominio* (solo lectura fuera de tu OU) u *Otra OU*. Con «Otra OU» puedes
+  marcar **Incluir subOU**.
+- **Guardar consulta**: guarda el filtro con un nombre. Después la encuentras en **Mis consultas**.
+- **Columnas**: elige qué columnas ver. Arrastra el **borde** de una cabecera para cambiar el ancho (doble
+  clic: ancho automático) y la **cabecera** entera para cambiar el orden. Pulsa la cabecera para ordenar.
+- **Último inicio real**: pregunta a todos los controladores, porque el dato replicado puede llevar hasta
+  14 días de retraso.
+- **Exportar**: CSV, Excel o PDF de lo que ves, filtro incluido.
+
+### Seleccionar varias filas
+
+- **Ctrl+clic** añade o quita una fila. **Mayús+clic** selecciona un rango. Las casillas de la izquierda
+  hacen lo mismo y la de la cabecera marca todas.
+- Con teclado: **Espacio** marca la fila, **Mayús+↑/↓** amplía la selección y **Ctrl+A** marca todas.
+- Con varias filas marcadas aparece una barra azul. **Acciones** (o el clic derecho) permite desbloquear,
+  habilitar, deshabilitar, mover a otra OU, añadir o quitar de un grupo, comparar dos, copiar y exportar la
+  selección.
+
+### Editar en la tabla
+
+Haz **doble clic** (o pulsa **F2**) en una celda de correo, departamento, cargo, empresa, oficina, teléfono,
+móvil, nº de empleado, descripción o ubicación. **Intro** guarda y **Esc** cancela. Solo funciona con objetos
+de tu ámbito y con permiso sobre ese campo.
+
+## Menú del clic derecho
+
+Sobre cualquier fila (o con la tecla **Menú** o **Mayús+F10**):
+
+- **Ver en el panel**, **Abrir ficha completa**, **Abrir en pestaña nueva** (también con clic central).
+- Usuarios: **Desbloquear** y **Restablecer contraseña…**
+- Equipos: **Ver contraseña LAPS**, **Ver claves BitLocker** y **Sesiones abiertas**.
+- **Habilitar / Deshabilitar** y **Editar campos…**
+- **Mover a otra OU…**, **Añadir a un grupo…** y **Quitar de un grupo…**
+- **Comparar con…**, **Añadir a favoritos**, **Copiar nombre** y **Copiar DN**.
+
+Las opciones que tus permisos no permiten salen en gris. Pasa el ratón por encima para ver el motivo.
+
+## La ficha de un objeto
+
+Pestañas: **Resumen**, **Miembro de**, **Miembros** (grupos), **LAPS**, **BitLocker**, **Sesiones** (equipos),
+**Equipos con sesión** (usuarios), **Último inicio real** y **Atributos** (todos, con buscador).
+
+El recuadro **Administración** del resumen reúne los botones de desbloquear, restablecer contraseña,
+habilitar o deshabilitar, **Añadir a un grupo…** y editar campos. La estrella ☆ junto al nombre lo añade a
+favoritos.
+
+## Cómo añadir un usuario a un grupo
+
+Hay cuatro formas. Elige la que te resulte más cómoda:
+
+1. **Desde la ficha del usuario**: abre el usuario, pulsa **Añadir a un grupo…** (en *Administración* o en
+   la pestaña *Miembro de*), escribe parte del nombre del grupo, elígelo con las flechas o con el ratón y
+   pulsa **Intro**.
+2. **Con el clic derecho**: clic derecho sobre el usuario › **Añadir a un grupo…** › busca el grupo › Intro.
+3. **Varios usuarios a la vez**: selecciónalos con Ctrl+clic o Mayús+clic › **Acciones** › **Añadir a un
+   grupo…**
+4. **Arrastrando**: abre la ficha del grupo en el panel lateral y arrastra hasta ella las filas de usuarios.
+
+Para **quitarlo**: en la pestaña **Miembro de** del usuario, botón **Quitar** junto al grupo, o clic derecho ›
+**Quitar de un grupo…** Desde el grupo: pestaña **Miembros** › **Quitar**, o **Añadir miembros…** para el
+caso contrario.
+
+Hace falta permiso para modificar el grupo. Normalmente son los grupos de tu ámbito. Cada cambio queda en el
+**Registro** y se puede deshacer desde el aviso.
+
+## Mover objetos de OU
+
+Arrastra las filas (o la selección) hasta una OU del **árbol** de la barra lateral, o usa clic derecho ›
+**Mover a otra OU…**. La consola pide confirmación. El origen y el destino tienen que estar en tu ámbito.
+
+## Árbol de OUs
+
+- Al pulsar una OU se ve lo que contiene directamente, como en la consola clásica.
+- Con el clic derecho puedes ver los usuarios, equipos o grupos de esa OU, **Administrar esta OU**,
+  **Añadir a mi ámbito**, añadirla a favoritos o copiar el DN.
+- 🔒 indica que solo tienes lectura. «tu OU» marca la que administras.
+
+## Comparar dos objetos
+
+Selecciona dos filas › **Comparar los dos**, o clic derecho › **Comparar con…**. Verás los campos distintos
+resaltados y los grupos que tiene cada uno. El botón **Añadir a … a estos N** iguala los grupos que faltan.
+
+## Seguridad y equipos
+
+- **LAPS**: contraseña del administrador local de cada equipo (Windows LAPS y LAPS antiguo). Está oculta
+  hasta que pulsas el ojo y cada consulta queda registrada. Al copiarla, se borra del portapapeles a los
+  30 segundos.
+- **BitLocker**: claves de recuperación. Puedes buscar por el ID de la clave que muestra la pantalla azul.
+- **Sesiones abiertas**: quién tiene sesión en cada equipo. Necesita ser administrador en los equipos.
+- **Salud del ámbito**: indicadores de cuentas y equipos que conviene revisar, con su lista y exportación.
+- **Acciones masivas**: desde un CSV o pegando columnas: desbloquear, habilitar o deshabilitar, restablecer
+  contraseñas, cambiar campos, añadir o quitar de un grupo, crear usuarios o equipos y forzar el cambio de
+  LAPS. Primero se comprueba cada línea sin tocar nada y después se aplica.
+
+Las exportaciones con contraseñas o claves solo salen como Excel cifrado con una contraseña que eliges tú.
+
+## Avisos y deshacer
+
+- Cada cambio muestra un aviso abajo a la derecha. Si se puede deshacer (habilitar o deshabilitar, editar,
+  mover, grupos, OUs del ámbito, borrar una consulta), trae el botón **Deshacer**. También puedes pulsar
+  **Ctrl+Z** mientras el aviso está visible.
+- No se pueden deshacer el desbloqueo ni el restablecimiento de contraseña.
+- La **campana** 🔔 comprueba cada pocos minutos si hay cuentas bloqueadas nuevas en tu ámbito. Desde
+  **Ajustes** puedes cambiar el intervalo o desactivarla.
+
+## Ajustes
+
+- **Tu ámbito**: cambiar la OU y añadir o quitar OUs adicionales.
+- **Apariencia y avisos**: densidad compacta, tamaño de letra, avisos de bloqueos y borrar el historial.
+- **Conexión**: controlador concreto y LDAPS (actívalo si el DC rechaza LDAP sin TLS o para cambiar
+  contraseñas).
+- **Consultas**: días para considerar inactiva una cuenta, máximo de resultados y tamaño de página.
+- **Exportación**: estilo del PDF.
+
+## Registro
+
+Guarda en este equipo cada conexión, cambio de OU, exportación, consulta de contraseñas LAPS o claves
+BitLocker y cada modificación, con su resultado.
+
+## Atajos de teclado
+
+| Tecla | Qué hace |
+|---|---|
+| Ctrl+K | Buscar en todo el dominio |
+| / o Ctrl+F | Filtrar en los resultados |
+| F1 | Abrir este manual |
+| F5 | Repetir la consulta de la vista |
+| Alt+1 … Alt+9 | Inicio, Usuarios, Equipos, Grupos, OUs, LAPS, BitLocker, Salud, Masivas |
+| ↑ ↓ Inicio Fin | Moverse por las filas |
+| Intro | Abrir la fila en el panel |
+| Espacio / Ctrl+A | Marcar la fila / todas |
+| Mayús+↑↓, Mayús+clic | Seleccionar un rango |
+| F2 o doble clic | Editar la celda |
+| Menú o Mayús+F10 | Menú de la fila |
+| Ctrl+T, Ctrl+W, Ctrl+Tab | Nueva pestaña, cerrar, siguiente |
+| Ctrl+Z | Deshacer el último cambio |
+| Esc | Quitar la selección, cerrar menús o el panel |
+| ? | Lista de atajos |
+
+## Problemas frecuentes
+
+- **«Sin conexión»**: pulsa el aviso rojo de la cabecera para reintentar. Si el DC rechaza LDAP sin cifrar,
+  activa **Usar LDAPS** en Ajustes.
+- **No aparecen mis equipos**: probablemente estén en otra OU o en el contenedor *Computers*. Añádela a tu
+  ámbito.
+- **Una opción sale en gris**: tu delegación no incluye ese permiso. Pasa el ratón por encima para ver el
+  motivo.
+- **«Último inicio» parece antiguo**: es el valor replicado. Usa **Último inicio real**.

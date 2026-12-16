@@ -9,6 +9,7 @@ import { computerSessionsTab, userComputersTab } from './sessions.js';
 import { pushHistory, isFavorite, toggleFavorite } from './prefs.js';
 import { dropTarget } from './dnd.js';
 import { groupMembers } from './admin.js';
+import { askConfirm } from './dom.js';
 
 /**
  * Abre la ficha de un objeto. Por defecto se abre en el panel lateral, sin salir de la lista;
@@ -108,10 +109,28 @@ export function renderDetail() {
     const adm = adminCard(o);
     if (adm) bodyEl.prepend(adm);
   } else if (d.tab === 'grupos' || d.tab === 'miembros') {
-    const list = d.tab === 'grupos' ? o.memberOf : o.members;
-    bodyEl = h('div', { class: 'card list' }, list.length
-      ? list.map(x => h('a', { tabindex: 0, onclick: () => openDetail(x.dn, 'resumen', { nested: true }), onkeydown: e => { if (e.key === 'Enter') openDetail(x.dn, 'resumen', { nested: true }); } }, h('span', null, x.name), h('span', { class: 'small muted' }, x.detail)))
-      : h('div', { class: 'empty' }, d.tab === 'grupos' ? 'No es miembro de ningún grupo (aparte del grupo principal).' : 'El grupo no tiene miembros.'));
+    const isGroups = d.tab === 'grupos';
+    const list = isGroups ? o.memberOf : o.members;
+    const me = { dn: o.dn, name: o.name, kind: o.kind, inManaged: o.inManaged };
+    // Quitar: en «Miembro de» se modifica cada grupo; en «Miembros», este grupo (tiene que estar en tu ámbito).
+    const removeBtn = x => (isGroups || o.inManaged) ? h('button', { class: 'btn sm ghost', title: isGroups ? `Quitar a ${o.name} de ${x.name}` : `Quitar a ${x.name} de ${o.name}`,
+      onclick: async e => {
+        e.stopPropagation();
+        const [obj, grp] = isGroups ? [me, x] : [x, me];
+        if (!(await askConfirm(`¿Quitar a «${obj.name}» del grupo «${grp.name}»?`, 'Quitar'))) return;
+        groupMembers([obj], { dn: grp.dn, name: grp.name }, false);
+      } }, icon('x', 13), 'Quitar') : null;
+    const addBtn = isGroups
+      ? h('button', { class: 'btn sm pri', onclick: () => import('./ctxmenu.js').then(m => m.addToGroup([me])) }, icon('plus', 14), 'Añadir a un grupo…')
+      : o.inManaged ? h('button', { class: 'btn sm pri', onclick: () => import('./ctxmenu.js').then(m => m.addMembers(me)) }, icon('plus', 14), 'Añadir miembros…') : null;
+    bodyEl = h('div', { class: 'card' },
+      h('div', { class: 'row', style: { padding: '10px 16px', borderBottom: '1px solid var(--line)' } },
+        h('span', { class: 'small muted grow' }, isGroups ? 'Grupos de los que es miembro directo. «Quitar» lo saca de ese grupo; «Añadir a un grupo…» abre un buscador de grupos.' : 'Miembros directos del grupo.'),
+        addBtn),
+      h('div', { class: 'list' }, list.length
+        ? list.map(x => h('a', { tabindex: 0, onclick: () => openDetail(x.dn, 'resumen', { nested: true }), onkeydown: e => { if (e.key === 'Enter') openDetail(x.dn, 'resumen', { nested: true }); } },
+          h('span', { class: 'grow' }, x.name), h('span', { class: 'small muted' }, x.detail), removeBtn(x)))
+        : h('div', { class: 'empty' }, isGroups ? 'No es miembro de ningún grupo (aparte del grupo principal).' : 'El grupo no tiene miembros.')));
     if (d.tab === 'miembros' && o.membersTruncated) bodyEl.prepend(h('div', { class: 'note' }, 'Se muestran los primeros 5.000 miembros.'));
   } else if (d.tab === 'laps') {
     bodyEl = lapsTab(d);
