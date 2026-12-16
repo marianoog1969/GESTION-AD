@@ -168,6 +168,22 @@ resaltados y los grupos que tiene cada uno. El botón **Añadir a … a estos N*
   hasta que pulsas el ojo y cada consulta queda registrada. Al copiarla, se borra del portapapeles a los
   30 segundos.
 - **BitLocker**: claves de recuperación. Puedes buscar por el ID de la clave que muestra la pantalla azul.
+- **Consultas de equipos** (Equipos › consultas rápidas): *Sistema sin soporte* (Windows XP, Vista, 7, 8, 10 y
+  Server 2003/2008/2012, habilitados), *Sin clave BitLocker en AD*, *LAPS caducado*, *Nunca unidos al dominio*
+  (cuentas creadas que nunca han iniciado sesión) y *Nombres duplicados* (mismo nombre o nombre DNS, incluidos los
+  conflictos de replicación «CNF»). «Sin clave BitLocker» solo es fiable si tienes permiso para leer las claves.
+- **Limpieza de equipos**: equipos sin iniciar sesión en más de N días (90 por defecto). Paso 1: **Deshabilitar los
+  marcados**. Paso 2, cuando nadie los eche en falta: **Mover los marcados** a la **OU de bajas** (se elige una vez y
+  se recuerda). Todo sale marcado: desmarca lo que no quieras tocar. Cada paso confirma con la lista y se puede
+  deshacer desde el aviso.
+- **Restablecer cuenta de equipo** (ficha del equipo o clic derecho): para cuando falla la relación de confianza
+  con el dominio. La contraseña de máquina vuelve a la inicial y después hay que sacar el equipo del dominio y
+  volver a unirlo con el mismo nombre. Si aún puedes entrar como administrador local, suele bastar con
+  `Test-ComputerSecureChannel -Repair` en el propio equipo.
+- **Historial de sesiones**: cada vez que la consola consulta sesiones (pestaña *Sesiones e historial* de un equipo
+  o «Sesiones abiertas») guarda en este equipo quién estaba, la primera y la última vez y cuántas veces se le ha
+  visto. Se ve en la ficha del equipo, en la del usuario (*Equipos con sesión*) y en **Historial de sesiones**, con
+  botones para borrar lo antiguo o todo. No registra todos los inicios de sesión, solo lo que la consola ha visto.
 - **Sesiones abiertas**: quién tiene sesión en cada equipo. Necesita ser administrador en los equipos. Se puede **Cancelar** mientras recorre los equipos.
 - **Salud del ámbito**: indicadores de cuentas y equipos que conviene revisar, con su lista y exportación.
 - **Acciones masivas**: desde un CSV o pegando columnas: desbloquear, habilitar o deshabilitar, restablecer

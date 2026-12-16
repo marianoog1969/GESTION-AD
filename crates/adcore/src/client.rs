@@ -332,7 +332,17 @@ impl AdClient {
         let filter = spec.build_filter()?;
         let bases = self.bases_for(&spec.scope, managed)?;
         let base = bases.iter().map(|(b, _)| b.as_str()).collect::<Vec<_>>().join(" + ");
-        let (entries, truncated) = self.search_bases(&bases, &filter, spec.attrs(), self.max_results).await?;
+        let (mut entries, truncated) = self.search_bases(&bases, &filter, spec.attrs(), self.max_results).await?;
+        match spec.post {
+            Some(query::PostFilter::DuplicateNames) => entries = query::keep_duplicates(entries),
+            Some(query::PostFilter::NoBitlocker) => {
+                // Las claves son objetos hijos del equipo: se buscan en las mismas bases y se descartan sus padres.
+                let (keys, _) = self.search_bases(&bases, "(objectClass=msFVE-RecoveryInformation)", vec!["cn".into()], 100_000).await?;
+                let with: std::collections::HashSet<String> = keys.iter().map(|k| decode::split_dn(&k.dn).into_iter().skip(1).collect::<Vec<_>>().join(",").to_ascii_lowercase()).collect();
+                entries.retain(|e| !with.contains(&e.dn.to_ascii_lowercase()));
+            }
+            _ => {}
+        }
         let (columns, mut rows) = query::to_rows(spec, &entries, managed, ctx);
         rows.sort_by(|a, b| {
             let ka = a.cells.first().map(|c| c.t.to_lowercase()).unwrap_or_default();
@@ -814,6 +824,17 @@ impl AdClient {
             self.unlock(dn).await?;
         }
         Ok(())
+    }
+
+    /// «Restablecer cuenta» de un equipo (relación de confianza rota): su contraseña de máquina vuelve a
+    /// la inicial. Después hay que volver a unir el equipo al dominio con el mismo nombre.
+    pub async fn reset_computer_account(&self, dn: &str) -> Result<()> {
+        let e = self.read(dn, &["objectClass", "sAMAccountName"]).await?.ok_or_else(|| AdError::Query("el equipo ya no existe".into()))?;
+        if e.kind() != ObjectKind::Computer {
+            return Err(AdError::Query("solo se puede restablecer la cuenta de un equipo".into()));
+        }
+        let sam = e.first("sAMAccountName").ok_or_else(|| AdError::Query("el equipo no tiene sAMAccountName".into()))?;
+        self.reset_password(dn, &admin::computer_reset_password(sam), false, false).await
     }
 
     /// ¿Hay ya un objeto con ese sAMAccountName en el dominio?

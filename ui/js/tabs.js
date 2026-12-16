@@ -76,7 +76,7 @@ export function resetAllTabs() {
   for (const t of T()) if (t.snap) { t.snap.lists = {}; t.snap.detail = null; if (t.snap.view === 'detail' || t.snap.view === 'compare') t.snap.view = 'inicio'; }
 }
 
-const TITLES = { inicio: 'Inicio', manual: 'Manual', saved: 'Mis consultas', audit: 'Registro', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones', salud: 'Salud del ámbito', masivas: 'Acciones masivas', compare: 'Comparar' };
+const TITLES = { inicio: 'Inicio', manual: 'Manual', saved: 'Mis consultas', audit: 'Registro', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones', salud: 'Salud del ámbito', masivas: 'Acciones masivas', compare: 'Comparar', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones' };
 
 function titleOf(st) {
   if (st.view === 'detail') return st.detail?.data?.name || 'Ficha';

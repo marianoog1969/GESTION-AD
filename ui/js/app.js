@@ -15,9 +15,10 @@ import { prefs, setPref, applyLook, views, deleteView, saveView } from './prefs.
 import { splash, splashVersion, hideSplash } from './splash.js';
 import { renderLaps } from './laps.js';
 import { renderBitlocker } from './bitlocker.js';
-import { renderSessions } from './sessions.js';
+import { renderSessions, renderHistory } from './sessions.js';
 import { renderHealth } from './health.js';
 import { renderBulk } from './bulk.js';
+import { renderCleanup } from './cleanup.js';
 
 const root = document.getElementById('app');
 
@@ -249,7 +250,9 @@ function sidebar() {
       navItem('laps', 'LAPS', 'laps', { view: 'laps' }),
       navItem('bitlocker', 'BitLocker', 'lock', { view: 'bitlocker' }),
       navItem('sesiones', 'Sesiones abiertas', 'monitor', { view: 'sesiones' }),
+      navItem('historial', 'Historial de sesiones', 'clock', { view: 'historial' }),
       navItem('salud', 'Salud del ámbito', 'health', { view: 'salud' }),
+      navItem('limpieza', 'Limpieza de equipos', 'trash', { view: 'limpieza' }),
       navItem('masivas', 'Acciones masivas', 'bulk', { view: 'masivas' }),
       h('div', { class: 'sep' }, 'HERRAMIENTA'),
       navItem('audit', 'Registro', 'log', { view: 'audit' }),
@@ -285,7 +288,7 @@ function viewsNav() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas' };
+  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -322,6 +325,8 @@ function body() {
   else if (S.view === 'sesiones') wrap.append(renderSessions());
   else if (S.view === 'salud') wrap.append(renderHealth());
   else if (S.view === 'masivas') wrap.append(renderBulk());
+  else if (S.view === 'limpieza') wrap.append(renderCleanup());
+  else if (S.view === 'historial') wrap.append(renderHistory());
   else if (S.view === 'audit') wrap.append(renderAudit());
   else if (S.view === 'settings') wrap.append(renderSettings());
   return wrap;

@@ -73,7 +73,8 @@ export async function bulkAction(items, action) {
     } catch (e) { errs.push([o, errText(e)]); }
   }, (d, t) => prog?.step(d, t));
   prog?.close();
-  const verb = { unlock: 'desbloqueadas', enable: 'habilitadas', disable: 'deshabilitadas' }[action];
+  const g = items.every(o => o.kind === 'user') ? 'as' : 'os';
+  const verb = { unlock: 'desbloqueadas', enable: `habilitad${g}`, disable: `deshabilitad${g}` }[action];
   const msg = `${done.length} de ${n} ${verb}${prog?.cancelled ? ' · cancelado' : ''}${errs.length ? ' · ' + errSummary(errs) : ''}`;
   const undo = action !== 'unlock' && done.length ? async () => {
     const { pool } = await import('./table.js');
@@ -151,6 +152,20 @@ export function resetModal(o) {
     if (r.generated) showGenerated(o, r.generated);
   });
   return m;
+}
+
+/** Restablecer la cuenta de un equipo cuya relación de confianza con el dominio se ha roto. */
+export function resetComputerModal(o) {
+  const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+    h('div', null, `La contraseña de máquina de «${o.name}» vuelve a la inicial, como en «Restablecer cuenta» de la consola clásica. El equipo conserva su cuenta, su OU y sus grupos.`),
+    h('div', { class: 'note' }, h('b', null, 'Después: '), 'en el equipo, con un administrador local, sácalo del dominio a un grupo de trabajo y vuelve a unirlo con el mismo nombre. Hasta entonces nadie podrá iniciar sesión con cuentas del dominio en ese equipo.'),
+    h('div', { class: 'small muted' }, 'Si aún puedes entrar en el equipo como administrador local, suele bastar con ejecutar en PowerShell: ',
+      h('code', { class: 'mono' }, 'Test-ComputerSecureChannel -Repair -Credential DOMINIO\\tu_cuenta'), ', sin restablecer nada aquí.'));
+  modal(`Restablecer la cuenta de ${o.name}`, body, 'Restablecer cuenta', async () => {
+    await call('admin_reset_computer', { dn: o.dn });
+    toast(`Cuenta de ${o.name} restablecida. Vuelve a unir el equipo al dominio.`, { ms: 8000 });
+    await reload();
+  });
 }
 
 export function showGenerated(o, pw) {

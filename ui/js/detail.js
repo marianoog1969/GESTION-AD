@@ -8,7 +8,7 @@ import { adminCard } from './admin.js';
 import { computerSessionsTab, userComputersTab } from './sessions.js';
 import { pushHistory, isFavorite, toggleFavorite } from './prefs.js';
 import { dropTarget } from './dnd.js';
-import { groupMembers, unlockObj, resetModal, setEnabledObj } from './admin.js';
+import { groupMembers, unlockObj, resetModal, setEnabledObj, resetComputerModal } from './admin.js';
 import { askConfirm } from './dom.js';
 
 /**
@@ -103,6 +103,7 @@ function summaryStrip(o, d) {
   if (o.kind === 'computer') {
     acts.push(big('laps', 'Ver LAPS', () => { d.tab = 'laps'; changed(); }));
     acts.push(big('lock', 'BitLocker', () => { d.tab = 'bitlocker'; changed(); }));
+    if (a && o.inManaged) acts.push(big('key', 'Restablecer cuenta', () => resetComputerModal(o), { disabled: !a.canReset, title: a.canReset ? 'Para cuando falla la relación de confianza con el dominio' : 'Tus permisos no permiten restablecer la cuenta' }));
   }
   if (o.kind === 'user' || o.kind === 'computer') acts.push(big('group', 'Añadir a un grupo…', () => import('./ctxmenu.js').then(m => m.addToGroup([me]))));
   if (o.kind === 'group' && o.inManaged) acts.push(big('plus', 'Añadir miembros…', () => import('./ctxmenu.js').then(m => m.addMembers({ dn: o.dn, name: o.name }))));
@@ -128,7 +129,7 @@ export function renderDetail() {
   const writable = o.inManaged && o.writableAttrs.length > 0;
   const tabs = [['resumen', 'Resumen'], ['grupos', `Miembro de (${o.memberOf.length})`]];
   if (o.kind === 'group') tabs.push(['miembros', `Miembros (${o.members.length}${o.membersTruncated ? '+' : ''})`]);
-  if (o.kind === 'computer') tabs.push(['laps', 'LAPS'], ['bitlocker', 'BitLocker'], ['sesiones', 'Sesiones']);
+  if (o.kind === 'computer') tabs.push(['laps', 'LAPS'], ['bitlocker', 'BitLocker'], ['sesiones', 'Sesiones e historial']);
   if (o.kind === 'user') tabs.push(['equipos', 'Equipos con sesión']);
   if (o.kind === 'user' || o.kind === 'computer') tabs.push(['inicio', 'Último inicio real']);
   if (!tabs.some(t => t[0] === d.tab)) d.tab = 'resumen';

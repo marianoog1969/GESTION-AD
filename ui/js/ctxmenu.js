@@ -2,7 +2,7 @@
 import { call } from './api.js';
 import { h, icon, toast, errText, spinner } from './dom.js';
 import { openDetail } from './detail.js';
-import { unlockObj, setEnabledObj, resetModal, editModal, bulkAction, moveObjects, groupMembers } from './admin.js';
+import { unlockObj, setEnabledObj, resetModal, editModal, bulkAction, moveObjects, groupMembers, resetComputerModal } from './admin.js';
 import { pickOu } from './oupicker.js';
 import { isFavorite, toggleFavorite } from './prefs.js';
 import { changed } from './state.js';
@@ -140,7 +140,9 @@ export function objectMenu(x, y, dn, from = null) {
     if (o.kind === 'computer') {
       out.push({ label: 'Ver contraseña LAPS', icon: 'laps', onclick: () => openDetail(dn, 'laps') });
       out.push({ label: 'Ver claves BitLocker', icon: 'lock', onclick: () => openDetail(dn, 'bitlocker') });
-      out.push({ label: 'Sesiones abiertas', icon: 'monitor', onclick: () => openDetail(dn, 'sesiones') });
+      out.push({ label: 'Sesiones e historial', icon: 'monitor', onclick: () => openDetail(dn, 'sesiones') });
+      out.push({ label: 'Restablecer cuenta de equipo…', icon: 'key', disabled: !inScope || !a?.canReset,
+        title: why || (!a?.canReset ? 'Tus permisos no permiten restablecer la cuenta' : 'Para cuando falla la relación de confianza con el dominio'), onclick: () => resetComputerModal(o) });
     }
     if (o.kind === 'user' || o.kind === 'computer') {
       const dis = a?.disabled;

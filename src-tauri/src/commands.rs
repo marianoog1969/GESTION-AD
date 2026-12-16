@@ -462,6 +462,15 @@ pub async fn admin_reset_password(
     Ok(ResetOut { generated: generated.then_some(pw) })
 }
 
+/// Restablece la cuenta de un equipo (relación de confianza con el dominio rota).
+#[tauri::command]
+pub async fn admin_reset_computer(state: State<'_, AppState>, dn: String) -> R<()> {
+    ensure_in_scope(&state, &dn)?;
+    let c = client(&state).await?;
+    let r = c.reset_computer_account(&dn).await;
+    audited(&state, &c, "restablecer cuenta de equipo", &dn, "contraseña de máquina inicial; hay que volver a unirlo", r)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreatedOut {
@@ -551,7 +560,23 @@ pub async fn admin_group_member(state: State<'_, AppState>, group: String, membe
 #[tauri::command]
 pub async fn sessions_of_computer(state: State<'_, AppState>, dn: String) -> R<HostSessions> {
     let c = client(&state).await?;
-    c.sessions_of_computer(&dn).await
+    let r = c.sessions_of_computer(&dn).await?;
+    let _ = state.store.record_sessions(std::slice::from_ref(&r));
+    Ok(r)
+}
+
+/// Historial de sesiones guardado en este equipo. Filtra por equipo o por usuario si se indican.
+#[tauri::command]
+pub async fn session_history(state: State<'_, AppState>, computer: Option<String>, user: Option<String>) -> R<Vec<adcore::store::SessionSeen>> {
+    Ok(state.store.session_history(computer.as_deref(), user.as_deref(), 5000)?)
+}
+
+/// Borra el historial de sesiones (todo, o lo no visto en los últimos `older_than_days` días).
+#[tauri::command]
+pub async fn session_history_clear(state: State<'_, AppState>, older_than_days: Option<i64>) -> R<usize> {
+    let before = older_than_days.map(|d| (chrono::Utc::now() - chrono::Duration::days(d)).to_rfc3339());
+    let n = state.store.clear_session_history(before.as_deref())?;
+    Ok(n)
 }
 
 /// Recorre los equipos del ámbito. Avisa del progreso con el evento `sessions-progress` ([hechos, total]).
@@ -564,6 +589,7 @@ pub async fn sessions_scan(app: tauri::AppHandle, state: State<'_, AppState>, sc
         })
         .await?;
     let ok = r.iter().filter(|h| h.error.is_none()).count();
+    let _ = state.store.record_sessions(&r);
     let _ = state.store.audit(&who(&c), "consultar sesiones", &format!("{} equipos", r.len()), &format!("{ok} respondieron"));
     Ok(r)
 }
