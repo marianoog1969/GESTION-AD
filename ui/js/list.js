@@ -8,6 +8,7 @@ import { createButton } from './create.js';
 import { rowSelection, keepFocus } from './rowsel.js';
 import { colWidth, setColWidth, resetColWidths } from './prefs.js';
 import { setFieldInline } from './admin.js';
+import { showMenu } from './ctxmenu.js';
 
 // Columnas que se pueden editar con doble clic (o F2) en la tabla: id de columna → atributo de AD.
 const EDIT = {
@@ -100,17 +101,74 @@ export async function addScopeOu(kind) {
   } catch (e) { toast(errText(e), true); }
 }
 
+// ------------------------------------------------------------------ consultas rápidas
+/** Temas de las consultas rápidas. Las que no estén aquí van a «Otras». */
+const PRESET_GROUPS = {
+  user: [
+    ['Estado de la cuenta', ['u_bloqueados', 'u_deshabilitados', 'u_cuenta_caducada', 'u_caduca_pronto', 'u_cuenta_caduca']],
+    ['Contraseña', ['u_pwd_caducada', 'u_pwd_antigua', 'u_debe_cambiar', 'u_pwd_no_caduca', 'u_pwd_no_requerida']],
+    ['Actividad', ['u_inactivos', 'u_nunca', 'u_recientes', 'u_nuevos']],
+    ['Datos', ['u_con_correo', 'u_sin_correo', 'u_datos_incompletos']],
+    ['Grupos y privilegios', ['u_privilegiados', 'u_sin_grupos']],
+  ],
+  computer: [
+    ['Estado', ['c_deshabilitados', 'c_inactivos']],
+    ['Sistema', ['c_servidores', 'c_win11', 'c_win10']],
+    ['Seguridad', ['c_delegacion']],
+  ],
+  group: [
+    ['Tipo', ['g_seguridad', 'g_distribucion']],
+    ['Revisar', ['g_vacios', 'g_sin_gestor']],
+  ],
+};
+
+function presetLabel(p) {
+  return p.id.endsWith('inactivos') || p.id === 'u_pwd_antigua' ? `${p.label} +${S.cfg.inactiveDays} días` : p.label;
+}
+
+/** «Todos» y un botón desplegable por tema. El tema de la consulta activa se marca y muestra cuál es. */
+function presetBar(kind) {
+  const ls = listState(kind);
+  const presets = presetsFor(kind);
+  if (!presets.length) return h('button', { class: 'pill' + (!ls.spec.conditions.length ? ' on' : ''), onclick: () => runPreset(kind, null) }, 'Todas');
+  const byId = new Map(presets.map(p => [p.id, p]));
+  const all = presets.find(p => p.id.endsWith('_todos'));
+  const used = new Set(all ? [all.id] : []);
+  const groups = (PRESET_GROUPS[kind] || []).map(([name, ids]) => {
+    const items = ids.map(id => byId.get(id)).filter(Boolean);
+    items.forEach(p => used.add(p.id));
+    return [name, items];
+  });
+  const rest = presets.filter(p => !used.has(p.id));
+  if (rest.length) groups.push(['Otras', rest]);
+  const out = [];
+  if (all) out.push(h('button', { class: 'pill' + (ls.presetId === all.id ? ' on' : ''), onclick: () => runPreset(kind, all) }, all.label));
+  for (const [name, items] of groups) {
+    if (!items.length) continue;
+    const active = items.find(p => p.id === ls.presetId);
+    const btn = h('button', {
+      class: 'pill pdrop' + (active ? ' on' : ''), 'aria-haspopup': 'menu',
+      title: active ? `${name}: ${presetLabel(active)}` : `Consultas de ${name.toLowerCase()}`,
+      onclick: e => {
+        const r = e.currentTarget.getBoundingClientRect();
+        showMenu(r.left, r.bottom + 4, [{ header: name }, ...items.map(p => ({
+          label: presetLabel(p), icon: p.id === ls.presetId ? 'check' : 'query', onclick: () => runPreset(kind, p),
+        }))]);
+      },
+    }, active ? presetLabel(active) : name, icon('chevd', 14, 2));
+    out.push(btn);
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------ vista
 export function renderList(kind) {
   const ls = listState(kind);
   if (ls.stale && !ls.loading) { ls.stale = false; setTimeout(() => runQuery(kind)); }
   const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px' } });
-  const presets = presetsFor(kind);
   wrap.append(h('div', { class: 'pills' },
     h('span', { class: 'small muted', style: { marginRight: '4px' } }, 'Consultas rápidas'),
-    presets.length ? presets.map(p => h('button', { class: 'pill' + (ls.presetId === p.id ? ' on' : ''), onclick: () => runPreset(kind, p) },
-      p.id.endsWith('inactivos') || p.id === 'u_pwd_antigua' ? `${p.label} +${S.cfg.inactiveDays} días` : p.label))
-      : h('button', { class: 'pill' + (!ls.spec.conditions.length ? ' on' : ''), onclick: () => runPreset(kind, null) }, 'Todas'),
+    presetBar(kind),
     ls.savedName ? chip(`Consulta guardada: ${ls.savedName}`, 'neu') : null,
     h('span', { class: 'grow' }), createButton(kind)));
   wrap.append(filterCard(kind));
