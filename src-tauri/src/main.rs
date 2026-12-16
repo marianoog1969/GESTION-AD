@@ -60,6 +60,7 @@ fn main() {
             commands::admin_create_computer,
             commands::sessions_of_computer,
             commands::sessions_scan,
+            commands::ou_health,
         ])
         .run(tauri::generate_context!())
         .expect("error al iniciar Consola AD");

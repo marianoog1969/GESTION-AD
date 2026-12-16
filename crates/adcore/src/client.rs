@@ -16,6 +16,7 @@ use crate::error::{AdError, Result};
 use crate::admin::{self, AdminInfo, NewComputer, NewUser};
 use crate::bitlocker::{self, BitlockerComputer, BitlockerList, RecoveryKey, RecoveryPassword};
 use crate::filter;
+use crate::health::{self, HealthReport};
 use crate::sessions::{self, HostSessions};
 use crate::laps::{self, LapsDetail, LapsList, LapsRow};
 use crate::model::{Cell, Entry, ObjectKind};
@@ -1008,6 +1009,45 @@ impl AdClient {
         let now = decode::utc_to_filetime(chrono::Utc::now()).to_string();
         self.set_text(dn, attr, &now).await?;
         self.laps_get(dn, false).await
+    }
+
+    // ------------------------------------------------------------------ salud
+
+    /// Panel de salud del ámbito.
+    pub async fn ou_health(&self, scope: &Scope, managed: &[String], ctx: &RenderCtx) -> Result<HealthReport> {
+        let bases = self.bases_for(scope, managed)?;
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<String>>();
+        let (users, pcs, groups, empty, keys, schema) = tokio::join!(
+            self.search_bases(&bases, ObjectKind::User.base_filter(), v(health::USER_ATTRS), self.max_results),
+            self.search_bases(&bases, ObjectKind::Computer.base_filter(), v(health::COMPUTER_ATTRS), self.max_results),
+            self.search_bases(&bases, ObjectKind::Group.base_filter(), v(health::GROUP_ATTRS), self.max_results),
+            self.search_bases(&bases, "(&(objectCategory=group)(!(member=*)))", v(health::GROUP_ATTRS), self.max_results),
+            self.search_bases(&bases, bitlocker::CLASS_FILTER, vec!["1.1".into()], self.max_results),
+            self.schema_has(&[laps::A_WIN_EXP, laps::A_LEGACY_EXP]),
+        );
+        let (users, t1) = users?;
+        let (pcs, t2) = pcs?;
+        let (groups, t3) = groups?;
+        let (empty, _) = empty?;
+        let (keys, _) = keys.unwrap_or_default();
+        let bl: std::collections::HashSet<String> = keys.iter().map(|e| decode::parent_dn(&e.dn).to_ascii_lowercase()).collect();
+        let sections = health::compute(&health::Inputs {
+            users: &users,
+            computers: &pcs,
+            groups: &groups,
+            empty_groups: &empty,
+            bitlocker_pcs: &bl,
+            inactive_days: ctx.inactive_days,
+            has_laps_schema: schema.iter().any(|x| *x),
+        });
+        let attention = sections.iter().flat_map(|s| &s.metrics).filter(|m| m.tone == "warn" || m.tone == "bad").count();
+        Ok(HealthReport {
+            base: bases.iter().map(|(b, _)| b.as_str()).collect::<Vec<_>>().join(" + "),
+            os: health::os_breakdown(&pcs),
+            sections,
+            attention,
+            truncated: t1 || t2 || t3,
+        })
     }
 
     // ------------------------------------------------------------------ BitLocker
