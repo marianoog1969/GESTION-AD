@@ -1,7 +1,8 @@
 // Listados: consultas rápidas, constructor de filtros, tabla y exportación.
 import { call } from './api.js';
 import { h, icon, chip, toast, errText, spinner, fmtDate, askText } from './dom.js';
-import { S, KINDS, listState, visibleColumns, changed } from './state.js';
+import { S, KINDS, listState, visibleColumns, changed, extraOus, scopeName } from './state.js';
+import { pickOu } from './oupicker.js';
 import { openDetail } from './detail.js';
 
 const PAGE = 200;
@@ -73,7 +74,19 @@ export async function runQuery(kind) {
 function scopeLabel(spec) {
   if (spec.scope.type === 'domain') return 'Todo el dominio';
   if (spec.scope.type === 'custom') return spec.scope.dn;
-  return S.cfg.managedOuLabel || 'Mi OU';
+  return scopeName();
+}
+
+/** Añade una OU al ámbito y repite la consulta. */
+export async function addScopeOu(kind) {
+  const o = await pickOu('Añadir una OU a tu ámbito', [S.cfg.managedOu, ...extraOus().map(x => x.dn)]);
+  if (!o) return;
+  try {
+    S.cfg = await call('add_extra_ou', { dn: o.dn, label: o.name });
+    toast(`${o.name} añadida a tu ámbito`);
+    for (const k of Object.keys(S.lists)) S.lists[k].result = null;
+    if (kind) runQuery(kind); else changed();
+  } catch (e) { toast(errText(e), true); }
 }
 
 // ------------------------------------------------------------------ vista
@@ -104,7 +117,7 @@ function filterCard(kind) {
     } else spec.scope = { type: v };
     runQuery(kind);
   } },
-  h('option', { value: 'managed' }, `Mi OU (${S.cfg.managedOuLabel || '…'}) y subOU`),
+  h('option', { value: 'managed' }, `Mi ámbito (${scopeName()}) y subOU`),
   h('option', { value: 'domain' }, 'Todo el dominio (lectura)'),
   h('option', { value: 'custom' }, spec.scope.type === 'custom' ? `Otra OU: ${spec.scope.dn}` : 'Otra OU…'));
   scopeSel.value = spec.scope.type;
@@ -259,7 +272,20 @@ function drawTable(kind, box, pager, countLine) {
   const r = ls.result;
   const { cols, rows } = viewRows(ls);
   countLine.textContent = `${rows.length}${rows.length !== r.rows.length ? ` de ${r.rows.length}` : ''} resultado${rows.length === 1 ? '' : 's'} · ${(r.elapsedMs / 1000).toFixed(1).replace('.', ',')} s · ${scopeLabel(ls.spec)}`;
-  if (!rows.length) { box.replaceChildren(h('div', { class: 'empty' }, 'Ningún objeto cumple el filtro.')); pager.replaceChildren(); return; }
+  if (!rows.length) {
+    const kind = ls.spec.kind;
+    const plain = !ls.spec.conditions.length && !ls.spec.rawFilter && !ls.spec.post;
+    if (ls.spec.scope.type === 'managed' && plain && ['user', 'computer', 'group'].includes(kind)) {
+      // Ámbito vacío: lo normal es que estos objetos vivan en otra OU (p. ej. equipos aparte de usuarios).
+      box.replaceChildren(h('div', { class: 'empty', style: { display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'center' } },
+        h('div', null, `No hay ${KINDS[kind].label.toLowerCase()} en ${scopeName()}.`),
+        h('div', { class: 'small muted' }, `Si tus ${KINDS[kind].label.toLowerCase()} están en otra OU (o en el contenedor Computers), añádela a tu ámbito.`),
+        h('div', { class: 'row' },
+          h('button', { class: 'btn pri', onclick: () => addScopeOu(kind) }, icon('ou', 14), 'Añadir OU a mi ámbito…'),
+          h('button', { class: 'btn', onclick: () => { ls.spec.scope = { type: 'domain' }; runQuery(kind); } }, 'Buscar en todo el dominio'))));
+    } else box.replaceChildren(h('div', { class: 'empty' }, 'Ningún objeto cumple el filtro.'));
+    pager.replaceChildren(); return;
+  }
   const pages = Math.ceil(rows.length / PAGE);
   ls.page = Math.min(ls.page, pages - 1);
   const slice = rows.slice(ls.page * PAGE, (ls.page + 1) * PAGE);

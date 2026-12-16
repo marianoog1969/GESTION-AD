@@ -50,6 +50,8 @@ const ous = OUS.map(([name, depth, w]) => ({ kind: 'ou', dn: ouDn[name], name, d
 const ALL = [...users, ...computers, ...groups, ...ous];
 
 const under = (dn, base) => dn.toLowerCase() === base.toLowerCase() || dn.toLowerCase().endsWith(',' + base.toLowerCase());
+const scopeDns = () => [cfg.managedOu, ...((cfg.extraOus || {})[(cfg.managedOu || '').toLowerCase()] || []).map(o => o.dn)].filter(Boolean);
+const inScope = dn => scopeDns().some(b => under(dn, b));
 const fmt = t => t ? new Date(t).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 const ouPath = dn => dn.split(',').slice(1).filter(x => !x.startsWith('DC=')).map(x => x.split('=')[1]).reverse().join(' › ');
 const rdn = dn => dn.split(',')[0].split('=')[1];
@@ -135,7 +137,7 @@ const FIELDS = [
 ];
 const K = { user: 'u', computer: 'c', group: 'g', ou: 'o' };
 
-let cfg = { managedOu: null, managedOuLabel: null, serverOverride: null, useLdaps: false, pageSize: 500, maxResults: 20000, inactiveDays: 90, theme: 'system', pdfStyle: 'sencillo', columns: {}, recentOus: [] };
+let cfg = { managedOu: null, managedOuLabel: null, serverOverride: null, useLdaps: false, pageSize: 500, maxResults: 20000, inactiveDays: 90, theme: 'system', pdfStyle: 'sencillo', columns: {}, recentOus: [], extraOus: {} };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('consola-ad-demo-cfg') || '{}')); } catch { /* sin almacenamiento */ }
 const persist = () => { try { localStorage.setItem('consola-ad-demo-cfg', JSON.stringify(cfg)); } catch { /* nada */ } };
 let saved = [];
@@ -159,6 +161,8 @@ const handlers = {
   list_ous: async () => { await wait(300); return ous.map(o => ({ dn: o.dn, name: o.name, path: [ouPath(o.dn), o.name].filter(Boolean).join(' › '), depth: o.depth, description: null, createClasses: o.writable ? ['user', 'computer', 'group'] : [], writableAttrs: o.writable ? 40 : 0, writable: o.writable, hasMe: o.name === 'Admins TI' })); },
   check_ou: async ({ dn }) => { await wait(400); const w = under(dn, MANAGED); return { dn, users: users.filter(u => under(u.dn, dn)).length, computers: computers.filter(u => under(u.dn, dn)).length, groups: groups.filter(u => under(u.dn, dn)).length, createClasses: w ? ['user', 'computer', 'group'] : [], userWritable: w ? Array(38).fill('x') : [], computerWritable: w ? Array(12).fill('x') : [], canResetPassword: w, canUnlock: w, canEnableDisable: w, domainControllers: ['dc01.corp.local', 'dc02.corp.local', 'dc03.corp.local'] }; },
   set_managed_ou: ({ dn, label }) => { cfg.managedOu = dn; cfg.managedOuLabel = label; cfg.recentOus = [{ dn, label }, ...(cfg.recentOus || []).filter(o => o.dn.toLowerCase() !== dn.toLowerCase())].slice(0, 12); persist(); audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action: 'elegir OU', target: dn, detail: '' }); return cfg; },
+  add_extra_ou: ({ dn, label }) => { const m = (cfg.managedOu || '').toLowerCase(); const l = (cfg.extraOus ||= {})[m] ||= []; if (dn.toLowerCase() !== m && !l.some(o => o.dn.toLowerCase() === dn.toLowerCase())) l.push({ dn, label }); persist(); return cfg; },
+  remove_extra_ou: ({ dn }) => { const m = (cfg.managedOu || '').toLowerCase(); if (cfg.extraOus?.[m]) { cfg.extraOus[m] = cfg.extraOus[m].filter(o => o.dn.toLowerCase() !== dn.toLowerCase()); if (!cfg.extraOus[m].length) delete cfg.extraOus[m]; } persist(); return cfg; },
   forget_ou: ({ dn }) => { if (dn.toLowerCase() !== (cfg.managedOu || '').toLowerCase()) cfg.recentOus = (cfg.recentOus || []).filter(o => o.dn.toLowerCase() !== dn.toLowerCase()); persist(); return cfg; },
   catalog: ({ kind }) => ({ columns: COLS_BY_KIND[kind].map(id => ({ id, label: LABELS[id], default: defaults[kind].includes(id), mono: MONO.has(id) })), defaults: defaults[kind], fields: FIELDS.filter(f => f.kinds.includes(K[kind])) }),
   predefined: () => [
@@ -173,14 +177,14 @@ const handlers = {
   ],
   run_query: async ({ spec }) => {
     await wait(250);
-    const base = spec.scope.type === 'domain' ? DOM : spec.scope.type === 'custom' ? spec.scope.dn : cfg.managedOu;
-    let list = ALL.filter(o => o.kind === spec.kind && under(o.dn, base));
+    const base = spec.scope.type === 'domain' ? DOM : spec.scope.type === 'custom' ? spec.scope.dn : scopeDns().join(' + ');
+    let list = ALL.filter(o => o.kind === spec.kind && (spec.scope.type === 'managed' ? inScope(o.dn) : under(o.dn, base)));
     if (spec.conditions.length) list = list.filter(o => spec.matchAll ? spec.conditions.every(c => matches(o, c)) : spec.conditions.some(c => matches(o, c)));
     if (spec.post === 'lockedNow') list = list.filter(o => o.locked);
     const cols = spec.columns.length ? spec.columns : defaults[spec.kind];
     return {
       columns: cols.map(id => ({ id, label: LABELS[id] || id, mono: MONO.has(id) })),
-      rows: list.map(o => ({ dn: o.dn, kind: o.kind, inManaged: under(o.dn, cfg.managedOu || ''), cells: cols.map(c => cell(c, o)) })).sort((a, b) => a.cells[0].t.localeCompare(b.cells[0].t)),
+      rows: list.map(o => ({ dn: o.dn, kind: o.kind, inManaged: inScope(o.dn), cells: cols.map(c => cell(c, o)) })).sort((a, b) => a.cells[0].t.localeCompare(b.cells[0].t)),
       truncated: false, elapsedMs: 180 + Math.floor(rnd() * 300), filter: '(&(objectCategory=person)(objectClass=user))', base,
     };
   },
@@ -194,7 +198,7 @@ const handlers = {
     await wait(150);
     const q = text.toLowerCase();
     return ALL.filter(o => o.kind !== 'ou' && (o.name.toLowerCase().includes(q) || (o.sam || '').toLowerCase().includes(q))).slice(0, 30).map(o => ({
-      dn: o.dn, kind: o.kind, name: o.name, account: o.sam, detail: [o.dept || o.os, ouPath(o.dn)].filter(Boolean).join(' · '), inManaged: under(o.dn, cfg.managedOu || ''),
+      dn: o.dn, kind: o.kind, name: o.name, account: o.sam, detail: [o.dept || o.os, ouPath(o.dn)].filter(Boolean).join(' · '), inManaged: inScope(o.dn),
       status: ['user', 'computer'].includes(o.kind) ? status(o) : null,
     }));
   },
@@ -202,7 +206,7 @@ const handlers = {
     await wait(200);
     const o = ALL.find(x => x.dn === dn) || ous.find(x => x.dn === dn);
     if (!o) throw 'el objeto ya no existe';
-    const inManaged = under(o.dn, cfg.managedOu || '');
+    const inManaged = inScope(o.dn);
     const it = (label, value, mono = false) => value ? { label, value, mono } : null;
     const sec = (title, items) => ({ title, items: items.filter(Boolean) });
     const sections = o.kind === 'user' ? [

@@ -160,7 +160,7 @@ pub struct QueryResult {
 }
 
 /// Convierte entradas LDAP en filas.
-pub fn to_rows(spec: &QuerySpec, entries: &[Entry], managed_ou: &str, ctx: &RenderCtx) -> (Vec<ColumnOut>, Vec<Row>) {
+pub fn to_rows(spec: &QuerySpec, entries: &[Entry], managed: &[String], ctx: &RenderCtx) -> (Vec<ColumnOut>, Vec<Row>) {
     let cols: Vec<&attrs::ColumnDef> = spec.effective_columns().iter().filter_map(|c| attrs::column(c)).collect();
     let columns = cols
         .iter()
@@ -172,7 +172,7 @@ pub fn to_rows(spec: &QuerySpec, entries: &[Entry], managed_ou: &str, ctx: &Rend
         .map(|e| Row {
             dn: e.dn.clone(),
             kind: e.kind(),
-            in_managed: decode::dn_is_under(&e.dn, managed_ou),
+            in_managed: decode::dn_is_under_any(&e.dn, managed),
             cells: cols.iter().map(|c| attrs::render(c, e, ctx)).collect(),
         })
         .collect();

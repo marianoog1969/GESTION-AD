@@ -31,6 +31,8 @@ fn main() {
             commands::check_ou,
             commands::set_managed_ou,
             commands::forget_ou,
+            commands::add_extra_ou,
+            commands::remove_extra_ou,
             commands::catalog,
             commands::predefined,
             commands::run_query,

@@ -280,31 +280,53 @@ impl AdClient {
         Ok(entries.into_iter().next().map(|e| fix_binary(Entry::from_ldap(SearchEntry::construct(e)))))
     }
 
-    fn base_for(&self, scope: &Scope, managed_ou: Option<&str>) -> Result<(String, LdapScope)> {
+    /// Bases de búsqueda del ámbito. «Mi ámbito» puede tener varias OUs (p. ej. usuarios y equipos).
+    fn bases_for(&self, scope: &Scope, managed: &[String]) -> Result<Vec<(String, LdapScope)>> {
         Ok(match scope {
-            Scope::Managed => (
-                managed_ou
-                    .filter(|s| !s.is_empty())
-                    .ok_or_else(|| AdError::Query("todavía no has elegido la OU que administras".into()))?
-                    .to_string(),
-                LdapScope::Subtree,
-            ),
-            Scope::Domain => (self.info.default_nc.clone(), LdapScope::Subtree),
+            Scope::Managed => {
+                if managed.is_empty() {
+                    return Err(AdError::Query("todavía no has elegido la OU que administras".into()));
+                }
+                // Si una OU está dentro de otra del ámbito, basta con buscar en la de fuera.
+                managed
+                    .iter()
+                    .filter(|d| !managed.iter().any(|o| !o.eq_ignore_ascii_case(d) && decode::dn_is_under(d, o)))
+                    .map(|d| (d.clone(), LdapScope::Subtree))
+                    .collect()
+            }
+            Scope::Domain => vec![(self.info.default_nc.clone(), LdapScope::Subtree)],
             Scope::Custom { dn, subtree } => {
-                (dn.clone(), if *subtree { LdapScope::Subtree } else { LdapScope::OneLevel })
+                vec![(dn.clone(), if *subtree { LdapScope::Subtree } else { LdapScope::OneLevel })]
             }
         })
     }
 
+    /// Busca en todas las bases y junta los resultados sin repetir.
+    async fn search_bases(&self, bases: &[(String, LdapScope)], filter: &str, attrs: Vec<String>, limit: usize) -> Result<(Vec<Entry>, bool)> {
+        let mut out: Vec<Entry> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut truncated = false;
+        for (base, scope) in bases {
+            let left = limit.saturating_sub(out.len());
+            if left == 0 {
+                truncated = true;
+                break;
+            }
+            let (v, t) = search_on(&self.ldap, base, *scope, filter, attrs.clone(), self.page_size, left).await?;
+            truncated |= t;
+            out.extend(v.into_iter().filter(|e| seen.insert(e.dn.to_ascii_lowercase())));
+        }
+        Ok((out, truncated))
+    }
+
     /// Ejecuta una consulta del constructor o predefinida.
-    pub async fn run_query(&self, spec: &QuerySpec, managed_ou: Option<&str>, ctx: &RenderCtx) -> Result<QueryResult> {
+    pub async fn run_query(&self, spec: &QuerySpec, managed: &[String], ctx: &RenderCtx) -> Result<QueryResult> {
         let started = Instant::now();
         let filter = spec.build_filter()?;
-        let (base, scope) = self.base_for(&spec.scope, managed_ou)?;
-        let attrs = spec.attrs();
-        let (entries, truncated) =
-            search_on(&self.ldap, &base, scope, &filter, attrs, self.page_size, self.max_results).await?;
-        let (columns, mut rows) = query::to_rows(spec, &entries, managed_ou.unwrap_or(""), ctx);
+        let bases = self.bases_for(&spec.scope, managed)?;
+        let base = bases.iter().map(|(b, _)| b.as_str()).collect::<Vec<_>>().join(" + ");
+        let (entries, truncated) = self.search_bases(&bases, &filter, spec.attrs(), self.max_results).await?;
+        let (columns, mut rows) = query::to_rows(spec, &entries, managed, ctx);
         rows.sort_by(|a, b| {
             let ka = a.cells.first().map(|c| c.t.to_lowercase()).unwrap_or_default();
             let kb = b.cells.first().map(|c| c.t.to_lowercase()).unwrap_or_default();
@@ -314,7 +336,7 @@ impl AdClient {
     }
 
     /// Búsqueda global por nombre, cuenta, correo… (resolución ambigua de nombres).
-    pub async fn global_search(&self, text: &str, managed_ou: Option<&str>, ctx: &RenderCtx) -> Result<Vec<SearchHit>> {
+    pub async fn global_search(&self, text: &str, managed: &[String], ctx: &RenderCtx) -> Result<Vec<SearchHit>> {
         let t = text.trim();
         if t.len() < 2 {
             return Ok(vec![]);
@@ -326,7 +348,6 @@ impl AdClient {
             "description", "userAccountControl", "msDS-User-Account-Control-Computed", "lastLogonTimestamp", "whenCreated",
         ];
         let (entries, _) = self.search_entries(&self.info.default_nc, LdapScope::Subtree, &f, &attrs, 40).await?;
-        let managed = managed_ou.unwrap_or("");
         let mut hits: Vec<SearchHit> = entries
             .iter()
             .map(|e| {
@@ -343,7 +364,7 @@ impl AdClient {
                     name: e.first("displayName").or_else(|| e.first("cn")).map(str::to_string).unwrap_or_else(|| decode::rdn_value(&e.dn)),
                     account: e.first("sAMAccountName").map(str::to_string),
                     detail,
-                    in_managed: decode::dn_is_under(&e.dn, managed),
+                    in_managed: decode::dn_is_under_any(&e.dn, managed),
                     status: matches!(kind, ObjectKind::User | ObjectKind::Computer).then(|| attrs::status(e, ctx)),
                 }
             })
@@ -411,6 +432,30 @@ impl AdClient {
                 }
             })
             .collect();
+        // Contenedores por defecto (no son OU): muchos equipos se quedan en CN=Computers.
+        for cn in ["Computers", "Users"] {
+            let dn = format!("CN={cn},{base}");
+            if let Ok(Some(e)) = self.read(&dn, &["allowedChildClassesEffective", "allowedAttributesEffective"]).await {
+                let create: Vec<String> = e
+                    .all("allowedChildClassesEffective")
+                    .iter()
+                    .filter(|c| ["user", "computer", "group", "contact", "organizationalUnit", "inetOrgPerson"].iter().any(|x| x.eq_ignore_ascii_case(c)))
+                    .cloned()
+                    .collect();
+                let wa = e.all("allowedAttributesEffective").len();
+                nodes.push(OuNode {
+                    dn: dn.clone(),
+                    name: cn.to_string(),
+                    path: format!("{cn} (contenedor por defecto)"),
+                    depth: 1,
+                    description: None,
+                    writable: !create.is_empty() || wa > 0,
+                    create_classes: create,
+                    writable_attrs: wa,
+                    has_me: !me.is_empty() && decode::parent_dn(&me).eq_ignore_ascii_case(&dn),
+                });
+            }
+        }
         nodes.sort_by(|a, b| a.path.to_lowercase().cmp(&b.path.to_lowercase()));
         Ok(nodes)
     }
@@ -501,7 +546,7 @@ impl AdClient {
     }
 
     /// Ficha completa de un objeto.
-    pub async fn get_object(&self, dn: &str, managed_ou: Option<&str>, ctx: &RenderCtx) -> Result<ObjectDetail> {
+    pub async fn get_object(&self, dn: &str, managed: &[String], ctx: &RenderCtx) -> Result<ObjectDetail> {
         let e = self
             .read(dn, &["*", "msDS-User-Account-Control-Computed", "msDS-UserPasswordExpiryTimeComputed", "allowedAttributesEffective"])
             .await?
@@ -636,7 +681,7 @@ impl AdClient {
             subtitle,
             status,
             ou_path: decode::ou_path(dn),
-            in_managed: decode::dn_is_under(dn, managed_ou.unwrap_or("")),
+            in_managed: decode::dn_is_under_any(dn, managed),
             sections,
             member_of,
             members,
@@ -702,17 +747,17 @@ impl AdClient {
 
     /// Último inicio real para todos los objetos de una consulta: se repite la búsqueda en cada DC
     /// pidiendo sólo lastLogon y se queda con el valor más reciente.
-    pub async fn real_last_logon_bulk(&self, spec: &QuerySpec, managed_ou: Option<&str>) -> Result<HashMap<String, Cell>> {
+    pub async fn real_last_logon_bulk(&self, spec: &QuerySpec, managed: &[String]) -> Result<HashMap<String, Cell>> {
         let filter = spec.build_filter()?;
-        let (base, scope) = self.base_for(&spec.scope, managed_ou)?;
+        let bases = self.bases_for(&spec.scope, managed)?;
         let dcs = self.domain_controllers().await?;
         let mut set = tokio::task::JoinSet::new();
         for dc in dcs {
             let me = self.clone();
-            let (base, filter) = (base.clone(), filter.clone());
+            let (bases, filter) = (bases.clone(), filter.clone());
             set.spawn(async move {
                 let c = me.connect_to(&dc).await?;
-                let (v, _) = c.search_entries(&base, scope, &filter, &["lastLogon"], c.max_results).await?;
+                let (v, _) = c.search_bases(&bases, &filter, vec!["lastLogon".into()], c.max_results).await?;
                 Ok::<_, AdError>((dc, v))
             });
         }
