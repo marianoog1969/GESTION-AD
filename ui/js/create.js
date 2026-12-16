@@ -9,7 +9,7 @@ import { runQuery } from './list.js';
 const under = (dn, base) => { const a = dn.toLowerCase(), b = base.toLowerCase(); return a === b || a.endsWith(',' + b); };
 
 /** OUs del ámbito donde se puede crear `cls` (user | computer). Las que no lo permiten van al final. */
-async function targetOus(cls) {
+export async function targetOus(cls) {
   if (!S.ous) S.ous = await call('list_ous');
   const scope = [S.cfg.managedOu, ...extraOus().map(o => o.dn)].filter(Boolean);
   const list = S.ous.filter(o => scope.some(b => under(o.dn, b)));

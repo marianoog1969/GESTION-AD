@@ -9,6 +9,7 @@ use adcore::config::AppConfig;
 use adcore::export::{self, ExportTable, Format};
 use adcore::model::{Cell, ObjectKind};
 use adcore::predefined::{self, Predefined};
+use adcore::bulk::{self, CsvTable};
 use adcore::bitlocker::{BitlockerList, RecoveryKey, RecoveryPassword};
 use adcore::health::HealthReport;
 use adcore::laps::{LapsDetail, LapsList};
@@ -521,4 +522,54 @@ pub async fn sessions_scan(app: tauri::AppHandle, state: State<'_, AppState>, sc
 pub async fn ou_health(state: State<'_, AppState>, scope: Scope) -> R<HealthReport> {
     let c = client(&state).await?;
     c.ou_health(&scope, &cfg(&state).managed_dns(), &ctx(&state)).await
+}
+
+// -------------------------------------------------------------- acciones masivas
+
+/// Pide un CSV y lo lee (UTF-8 o ANSI de Excel; separador ; , o tabulador).
+#[tauri::command]
+pub async fn bulk_open_csv(app: tauri::AppHandle) -> R<Option<CsvTable>> {
+    let picked = app.dialog().file().add_filter("CSV o texto", &["csv", "txt"]).blocking_pick_file();
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    let bytes = std::fs::read(&path).map_err(|e| AdError::Export(format!("no se pudo leer {}: {e}", path.display())))?;
+    let mut t = bulk::parse_csv(&bytes)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    t.info = format!("{name} · {}", t.info);
+    Ok(Some(t))
+}
+
+/// Lee un CSV pegado como texto.
+#[tauri::command]
+pub fn bulk_parse_text(text: String) -> R<CsvTable> {
+    bulk::parse_csv(text.as_bytes())
+}
+
+/// Comprueba cada línea sin tocar nada.
+#[tauri::command]
+pub async fn bulk_preview(state: State<'_, AppState>, table: CsvTable, plan: bulk::Plan) -> R<Vec<bulk::LineResult>> {
+    let c = client(&state).await?;
+    bulk::process(&c, &table, &plan, &cfg(&state).managed_dns(), false, |_, _| {}).await
+}
+
+/// Aplica la acción. Avisa del progreso con `bulk-progress` ([hechas, total]) y deja cada línea en el registro.
+#[tauri::command]
+pub async fn bulk_run(app: tauri::AppHandle, state: State<'_, AppState>, table: CsvTable, plan: bulk::Plan) -> R<Vec<bulk::LineResult>> {
+    let c = client(&state).await?;
+    let r = bulk::process(&c, &table, &plan, &cfg(&state).managed_dns(), true, move |done, total| {
+        let _ = app.emit("bulk-progress", (done, total));
+    })
+    .await?;
+    let user = who(&c);
+    let action = format!("masiva: {}", plan.action.label());
+    for l in r.iter().filter(|l| l.status != "skip") {
+        let target = l.dn.clone().unwrap_or_else(|| l.id.clone());
+        let detail = if l.status == "ok" { format!("línea {}: hecho", l.line) } else { format!("línea {}: error: {}", l.line, l.message) };
+        let _ = state.store.audit(&user, &action, &target, &detail);
+    }
+    let ok = r.iter().filter(|l| l.status == "ok").count();
+    let err = r.iter().filter(|l| l.status == "error").count();
+    let _ = state.store.audit(&user, &action, &format!("{} líneas", r.len()), &format!("{ok} hechas, {err} con error"));
+    Ok(r)
 }
