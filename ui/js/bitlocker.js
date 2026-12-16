@@ -114,6 +114,7 @@ export function renderBitlocker() {
   };
   wrap.append(dataTable(v.tbl, cols, rows, {
     onOpen: c => openDetail(c.dn, 'bitlocker'),
+    objects: { kind: () => 'computer', name: c => c.name },
     exportTitle: v.onlyMissing ? 'Equipos sin clave BitLocker en AD' : 'BitLocker por equipo', exportMeta: [['Ámbito', d.base]],
     countSuffix: d.truncated ? 'lista recortada por el límite de Ajustes' : null,
     toolbar: [h('button', { class: 'btn', disabled: !!v.revealing, title: 'Lee las claves de los equipos de la lista y las guarda en un Excel cifrado', onclick: exportKeys },

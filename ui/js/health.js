@@ -18,6 +18,7 @@ const ouPath = dn => dn.split(/(?<!\\),/).slice(1).filter(x => !/^dc=/i.test(x))
 
 export function renderHealth() {
   const v = V();
+  if (v.stale && !v.loading) { v.stale = false; load(); }
   if (!v.data && !v.loading && !v.error && S.domain) load();
   const scopeSel = h('select', { class: 'select', 'aria-label': 'Ámbito', onchange: e => { v.scope = { type: e.target.value }; v.data = null; v.sel = null; load(); } },
     h('option', { value: 'managed' }, `Mi ámbito (${scopeName()})`), h('option', { value: 'domain' }, 'Todo el dominio'));
@@ -67,6 +68,6 @@ function metricTable(v, m, d) {
   ];
   return h('div', { class: 'card', style: { padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '10px' } },
     h('div', { class: 'row' }, h('b', { class: 'grow' }, `${m.label} (${m.count})`), h('button', { class: 'btn sm ghost', onclick: () => { v.sel = null; changed(); } }, 'Cerrar')),
-    m.count ? dataTable(v.tbl, cols, m.items, { onOpen: x => openDetail(x.dn), exportTitle: `Salud · ${m.label}`, exportMeta: [['Ámbito', d.base], ['Criterio', m.hint]] })
+    m.count ? dataTable(v.tbl, cols, m.items, { onOpen: x => openDetail(x.dn), objects: { kind: () => ({ u: 'user', c: 'computer', g: 'group' })[m.id[0]] || null, name: x => x.name }, exportTitle: `Salud · ${m.label}`, exportMeta: [['Ámbito', d.base], ['Criterio', m.hint]] })
       : h('div', { class: 'empty' }, 'Nada que revisar aquí.'));
 }

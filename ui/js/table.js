@@ -3,6 +3,7 @@
 import { call } from './api.js';
 import { h, icon, chip, toast, errText, fmtDate, askPassword } from './dom.js';
 import { S } from './state.js';
+import { rowSelection, keepFocus } from './rowsel.js';
 
 const PAGE = 200;
 
@@ -16,7 +17,7 @@ export function cellOf(col, row) {
 }
 
 /** Nuevo estado de tabla (guárdalo en el estado de la vista para que sobreviva al repintado). */
-export const tableState = () => ({ quick: '', sort: null, page: 0 });
+export const tableState = () => ({ quick: '', sort: null, page: 0, multi: new Set(), anchor: null, selected: null });
 
 export function filteredRows(st, columns, rows) {
   const q = st.quick.trim().toLowerCase();
@@ -35,16 +36,19 @@ export function filteredRows(st, columns, rows) {
 /**
  * Pinta la tabla. Opciones: onOpen(row), rowClass(row), toolbar (nodos extra), exportTitle,
  * exportMeta, exportable (por defecto true), emptyText, note.
+ * objects: { kind(row), name(row) } activa la selección múltiple y el menú contextual (filas con `dn`).
  */
 export function dataTable(st, columns, rows, opts = {}) {
   const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
   const box = h('div', { class: 'card' });
   const pager = h('div', { class: 'pager' });
   const count = h('div', { class: 'small muted grow' });
-  const draw = () => {
+  const selBox = h('div');
+  const draw = () => keepFocus(st, box, drawInner);
+  const drawInner = () => {
     const list = filteredRows(st, columns, rows);
     count.textContent = `${list.length}${list.length !== rows.length ? ` de ${rows.length}` : ''} resultado${list.length === 1 ? '' : 's'}${opts.countSuffix ? ' · ' + opts.countSuffix : ''}`;
-    if (!list.length) { box.replaceChildren(h('div', { class: 'empty' }, rows.length ? 'Ningún resultado con ese filtro.' : (opts.emptyText || 'Sin resultados.'))); pager.replaceChildren(); return; }
+    if (!list.length) { box.replaceChildren(h('div', { class: 'empty' }, rows.length ? 'Ningún resultado con ese filtro.' : (opts.emptyText || 'Sin resultados.'))); pager.replaceChildren(); selBox.replaceChildren(); return; }
     const pages = Math.ceil(list.length / PAGE);
     st.page = Math.min(st.page, pages - 1);
     const slice = list.slice(st.page * PAGE, (st.page + 1) * PAGE);
@@ -55,20 +59,36 @@ export function dataTable(st, columns, rows, opts = {}) {
       const v = cellOf(c, r);
       return h('td', { class: c.mono ? 'mono' : null, title: v.t || null }, v.tone ? chip(v.t, v.tone) : v.t);
     };
+    const ob = opts.objects;
+    let sel = null;
+    if (ob) {
+      if (!(st.multi instanceof Set)) st.multi = new Set();
+      const byDn = new Map(list.map(r => [r.dn, r]));
+      for (const dn of [...st.multi]) if (!byDn.has(dn)) st.multi.delete(dn);
+      sel = rowSelection(st, {
+        keys: () => slice.map(r => r.dn),
+        rowOf: dn => { const r = byDn.get(dn); return r && { dn, name: ob.name(r), kind: ob.kind(r), inManaged: r.inManaged }; },
+        open: dn => opts.onOpen?.(byDn.get(dn)),
+        redraw: draw,
+      });
+    }
     box.replaceChildren(h('div', { class: 'tbl-wrap' }, h('table', { class: 't' },
-      h('thead', null, h('tr', null, columns.map(th))),
-      h('tbody', null, slice.map(r => h('tr', {
-        class: opts.rowClass?.(r) || null, tabindex: opts.onOpen ? 0 : null, style: opts.onOpen ? null : { cursor: 'default' },
-        onclick: opts.onOpen ? () => opts.onOpen(r) : null,
-        onkeydown: opts.onOpen ? e => { if (e.key === 'Enter') opts.onOpen(r); } : null,
-      }, columns.map(c => td(c, r))))))));
+      h('thead', null, h('tr', null, sel ? sel.headCell() : null, columns.map(th))),
+      h('tbody', null, slice.map(r => sel
+        ? (() => { const a = sel.attrs(r.dn); const extra = opts.rowClass?.(r); if (extra) a.class = [a.class, extra].filter(Boolean).join(' '); return h('tr', a, sel.checkCell(r.dn), columns.map(c => td(c, r))); })()
+        : h('tr', {
+          class: opts.rowClass?.(r) || null, tabindex: opts.onOpen ? 0 : null, style: opts.onOpen ? null : { cursor: 'default' },
+          onclick: opts.onOpen ? () => opts.onOpen(r) : null,
+          onkeydown: opts.onOpen ? e => { if (e.key === 'Enter') opts.onOpen(r); } : null,
+        }, columns.map(c => td(c, r))))))));
+    selBox.replaceChildren(sel?.bar() || '');
     pager.replaceChildren(h('span', null, opts.footer || ''),
       pages > 1 ? h('span', { class: 'row' },
         h('button', { class: 'btn sm', disabled: st.page === 0, onclick: () => { st.page--; draw(); } }, 'Anterior'),
         `Mostrando ${st.page * PAGE + 1}–${Math.min((st.page + 1) * PAGE, list.length)} de ${list.length}`,
         h('button', { class: 'btn sm', disabled: st.page >= pages - 1, onclick: () => { st.page++; draw(); } }, 'Siguiente')) : h('span', null, `Mostrando ${list.length}`));
   };
-  const quick = h('input', { class: 'input', placeholder: 'Filtrar en los resultados…', value: st.quick, 'aria-label': 'Filtrar en los resultados', style: { width: '220px' } });
+  const quick = h('input', { class: 'input quickf', placeholder: 'Filtrar en los resultados…', value: st.quick, 'aria-label': 'Filtrar en los resultados', style: { width: '220px' } });
   quick.addEventListener('input', () => { st.quick = quick.value; st.page = 0; draw(); });
   const exportable = opts.exportable !== false;
   const exp = fmt => h('button', { class: 'btn', onclick: () => exportRows(opts.exportTitle || 'Resultados', opts.exportMeta || [], columns.filter(c => !c.noExport), filteredRows(st, columns, rows), fmt) },
@@ -76,7 +96,7 @@ export function dataTable(st, columns, rows, opts = {}) {
   wrap.append(h('div', { class: 'toolbar' }, count, quick, ...(opts.toolbar || []),
     exportable ? [h('span', { style: { width: '1px', height: '24px', background: 'var(--line)' } }), exp('csv'), exp('xlsx'), exp('pdf')] : []));
   if (opts.note) wrap.append(opts.note);
-  wrap.append(box, pager);
+  wrap.append(selBox, box, pager);
   draw();
   return wrap;
 }

@@ -3,18 +3,68 @@ import { call } from './api.js';
 import { h, icon, toast, errText, askConfirm, secretBox, spinner } from './dom.js';
 import { S, changed } from './state.js';
 
-/** Vuelve a leer la ficha abierta sin perder la pestaña ni el historial. */
-async function reload() {
-  const d = S.detail;
-  if (!d) return;
-  try { const data = await call('get_object', { dn: d.dn }); if (S.detail === d) d.data = data; } catch { /* se queda la anterior */ }
+/** Vuelve a leer la ficha abierta sin perder la pestaña ni el historial, y marca listados y resumen como desfasados. */
+export async function reload() {
   for (const k of Object.keys(S.lists)) if (S.lists[k].result) S.lists[k].stale = true;
+  if (S.home) S.home.stale = true;
+  if (S.health?.data) S.health.stale = true;
+  const d = S.detail;
+  if (d) {
+    try { const data = await call('get_object', { dn: d.dn }); if (S.detail === d) d.data = data; } catch { /* se queda la anterior */ }
+  }
   changed();
 }
 
-async function run(label, fn, done) {
-  try { await fn(); toast(done); await reload(); }
-  catch (e) { toast(`${label}: ${errText(e)}`, true); }
+const ending = o => (o.kind === 'user' ? 'a' : 'o');
+
+/** Desbloquea una cuenta. `o`: { dn, name }. */
+export async function unlockObj(o) {
+  try { await call('admin_unlock', { dn: o.dn }); toast(`${o.name} desbloqueada`); await reload(); return true; }
+  catch (e) { toast(`Desbloquear ${o.name}: ${errText(e)}`, true); return false; }
+}
+
+/** Habilita o deshabilita, con confirmación al deshabilitar y botón para deshacer. `o`: { dn, name, kind }. */
+export async function setEnabledObj(o, enabled, { confirm = true } = {}) {
+  if (!enabled && confirm && !(await askConfirm(`¿Deshabilitar ${o.name}? ${o.kind === 'user' ? 'No podrá iniciar sesión.' : 'El equipo no podrá autenticarse en el dominio.'}`, 'Deshabilitar'))) return false;
+  try {
+    const ch = await call('admin_set_enabled', { dn: o.dn, enabled });
+    toast(`${o.name} ${enabled ? 'habilitad' : 'deshabilitad'}${ending(o)}${ch === false ? ' (ya lo estaba)' : ''}`, {
+      undo: ch === false ? null : async () => { await call('admin_set_enabled', { dn: o.dn, enabled: !enabled }); await reload(); },
+    });
+    await reload();
+    return true;
+  } catch (e) { toast(`${enabled ? 'Habilitar' : 'Deshabilitar'} ${o.name}: ${errText(e)}`, true); return false; }
+}
+
+/** Resume errores de una acción sobre varios objetos. */
+function errSummary(errs) {
+  if (!errs.length) return '';
+  const first = errs.slice(0, 2).map(([o, e]) => `${o.name}: ${e}`).join(' · ');
+  return `${errs.length} con error (${first}${errs.length > 2 ? '…' : ''})`;
+}
+
+/** Acción sobre varios objetos a la vez (selección múltiple). */
+export async function bulkAction(items, action) {
+  if (!items.length) return;
+  const n = items.length;
+  if (action === 'disable' && !(await askConfirm(`¿Deshabilitar ${n} cuenta${n === 1 ? '' : 's'}? No podrán iniciar sesión hasta que se vuelvan a habilitar.`, `Deshabilitar ${n}`))) return;
+  const done = [], errs = [];
+  const { pool } = await import('./table.js');
+  await pool(items, 4, async o => {
+    try {
+      if (action === 'unlock') { await call('admin_unlock', { dn: o.dn }); done.push(o); }
+      else { const ch = await call('admin_set_enabled', { dn: o.dn, enabled: action === 'enable' }); if (ch !== false) done.push(o); }
+    } catch (e) { errs.push([o, errText(e)]); }
+  });
+  const verb = { unlock: 'desbloqueadas', enable: 'habilitadas', disable: 'deshabilitadas' }[action];
+  const msg = `${done.length} de ${n} ${verb}${errs.length ? ' · ' + errSummary(errs) : ''}`;
+  const undo = action !== 'unlock' && done.length ? async () => {
+    const { pool } = await import('./table.js');
+    await pool(done, 4, o => call('admin_set_enabled', { dn: o.dn, enabled: action !== 'enable' }));
+    await reload();
+  } : null;
+  toast(msg, { bad: !done.length && errs.length > 0, undo });
+  await reload();
 }
 
 export function adminCard(o) {
@@ -29,15 +79,11 @@ export function adminCard(o) {
   const isUser = o.kind === 'user';
   if (isUser) btns.push(h('button', { class: 'btn' + (a.locked ? ' pri' : ''), disabled: !a.locked || !a.canUnlock,
     title: !a.locked ? 'La cuenta no está bloqueada' : a.canUnlock ? null : 'Tus permisos no permiten desbloquear esta cuenta',
-    onclick: () => run('Desbloquear', () => call('admin_unlock', { dn: o.dn }), `${o.name} desbloqueada`) }, icon('unlock', 14), 'Desbloquear'));
+    onclick: () => unlockObj(o) }, icon('unlock', 14), 'Desbloquear'));
   if (isUser) btns.push(h('button', { class: 'btn', disabled: !a.canReset, title: a.canReset ? null : 'Tus permisos no permiten restablecer la contraseña', onclick: () => resetModal(o) }, icon('key', 14), 'Restablecer contraseña'));
   if (o.kind === 'user' || o.kind === 'computer') {
     btns.push(h('button', { class: 'btn', disabled: !a.canEnable, title: a.canEnable ? null : 'Tus permisos no permiten cambiar el estado de la cuenta',
-      onclick: async () => {
-        const en = a.disabled;
-        if (!en && !(await askConfirm(`¿Deshabilitar ${o.name}? ${o.kind === 'user' ? 'No podrá iniciar sesión.' : 'El equipo no podrá autenticarse en el dominio.'}`, 'Deshabilitar'))) return;
-        run(en ? 'Habilitar' : 'Deshabilitar', () => call('admin_set_enabled', { dn: o.dn, enabled: en }), `${o.name} ${en ? 'habilitad' : 'deshabilitad'}${o.kind === 'user' ? 'a' : 'o'}`);
-      } }, icon('power', 14), a.disabled ? 'Habilitar' : 'Deshabilitar'));
+      onclick: () => setEnabledObj(o, a.disabled) }, icon('power', 14), a.disabled ? 'Habilitar' : 'Deshabilitar'));
   }
   const editable = a.fields.filter(f => f.writable);
   btns.push(h('button', { class: 'btn', disabled: !editable.length, title: editable.length ? null : 'No tienes permiso para editar campos de este objeto', onclick: () => editModal(o) }, icon('edit', 14), 'Editar campos'));
@@ -67,7 +113,7 @@ export function modal(title, body, okLabel, onOk) {
   return { close, ov };
 }
 
-function resetModal(o) {
+export function resetModal(o) {
   const gen = h('input', { type: 'radio', name: 'pwmode', checked: true });
   const man = h('input', { type: 'radio', name: 'pwmode' });
   const pw = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', placeholder: 'Nueva contraseña', 'aria-label': 'Nueva contraseña', disabled: true, style: { width: '100%' } });
@@ -107,7 +153,7 @@ export function showGenerated(o, pw) {
   document.getElementById('app').append(ov);
 }
 
-function editModal(o) {
+export function editModal(o) {
   const fields = o.admin.fields.filter(f => f.writable);
   const inputs = fields.map(f => ({ f, el: f.attr === 'info' ? h('textarea', { class: 'input', rows: 3, 'aria-label': f.label, style: { width: '100%' } }, f.value) : h('input', { class: 'input', value: f.value, 'aria-label': f.label, style: { width: '100%' } }) }));
   const body = h('div', { style: { display: 'grid', gridTemplateColumns: '170px 1fr', gap: '8px 12px', alignItems: 'center', maxHeight: '60vh', overflow: 'auto' } },
@@ -115,13 +161,16 @@ function editModal(o) {
   modal(`Editar ${o.name}`, body, 'Guardar cambios', async msg => {
     const changes = inputs.filter(({ f, el }) => el.value.trim() !== f.value.trim());
     if (!changes.length) return;
-    const errs = [];
+    const errs = [], undoList = [];
     for (const { f, el } of changes) {
-      try { await call('admin_set_field', { dn: o.dn, attr: f.attr, value: el.value }); f.value = el.value.trim(); }
+      const before = f.value;
+      try { await call('admin_set_field', { dn: o.dn, attr: f.attr, value: el.value }); f.value = el.value.trim(); undoList.push([f.attr, before]); }
       catch (e) { errs.push(`${f.label}: ${errText(e)}`); }
     }
     if (errs.length) { msg.textContent = errs.join(' · '); reload(); return false; }
-    toast(`${changes.length} campo${changes.length === 1 ? '' : 's'} actualizado${changes.length === 1 ? '' : 's'}`);
+    toast(`${o.name}: ${changes.length} campo${changes.length === 1 ? '' : 's'} actualizado${changes.length === 1 ? '' : 's'}`, {
+      undo: async () => { for (const [attr, value] of undoList) await call('admin_set_field', { dn: o.dn, attr, value }); await reload(); },
+    });
     reload();
   });
 }

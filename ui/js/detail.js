@@ -7,37 +7,65 @@ import { bitlockerTab } from './bitlocker.js';
 import { adminCard } from './admin.js';
 import { computerSessionsTab, userComputersTab } from './sessions.js';
 
-export async function openDetail(dn, tab = 'resumen') {
-  const from = S.view === 'detail' ? S.detail?.from : S.view;
-  const stack = S.view === 'detail' && S.detail ? [...(S.detail.stack || []), S.detail.dn] : [];
-  S.detail = { dn, data: null, error: null, tab, from, stack, real: null };
-  S.view = 'detail';
+/**
+ * Abre la ficha de un objeto. Por defecto se abre en el panel lateral, sin salir de la lista;
+ * con `{ full: true }` (o si ya hay una ficha a pantalla completa) ocupa toda la vista.
+ * `{ nested: true }`: enlace desde la propia ficha (grupos, miembros): «Atrás» vuelve a la anterior.
+ */
+export async function openDetail(dn, tab = 'resumen', opts = {}) {
+  const full = opts.full ?? S.view === 'detail';
+  const prev = S.detail;
+  let from, stack;
+  if (full) {
+    from = S.view === 'detail' ? prev?.from : S.view;
+    stack = S.view === 'detail' && prev && !opts.full ? [...(prev.stack || []), prev.dn] : [];
+  } else {
+    from = S.view;
+    stack = prev?.panel && opts.nested && prev.dn !== dn ? [...(prev.stack || []), prev.dn] : [];
+  }
+  // Reabrir el mismo objeto (p. ej. al pasar del panel a pantalla completa) conserva lo ya leído.
+  const same = prev && prev.dn === dn && prev.data;
+  S.detail = { dn, data: same ? prev.data : null, error: null, tab, from, stack, real: same ? prev.real : null, panel: !full };
+  if (full) S.view = 'detail';
   changed();
+  if (same && !opts.reload) return;
   try {
     const data = await call('get_object', { dn });
-    if (S.detail?.dn === dn) { S.detail.data = data; if (['user', 'computer', 'group', 'ou'].includes(data.kind)) S.kind = data.kind; }
+    if (S.detail?.dn === dn) { S.detail.data = data; if (full && ['user', 'computer', 'group', 'ou'].includes(data.kind)) S.kind = data.kind; }
   } catch (e) {
     if (S.detail?.dn === dn) S.detail.error = errText(e);
   }
   changed();
 }
 
+export function closePanel() {
+  if (S.detail?.panel) { S.detail = null; changed(); }
+}
+
 function back() {
   const d = S.detail;
   if (d?.stack?.length) {
-    const prev = d.stack.pop();
-    const stack = d.stack;
-    openDetail(prev).then(() => { if (S.detail) S.detail.stack = stack; });
-    S.detail.stack = stack;
+    const stack = [...d.stack];
+    const prev = stack.pop();
+    openDetail(prev, 'resumen').then(() => { if (S.detail) S.detail.stack = stack; });
+    if (S.detail) S.detail.stack = stack;
     return;
   }
+  if (d?.panel) { closePanel(); return; }
   S.view = d?.from && d.from !== 'detail' ? d.from : 'list';
+  S.detail = null;
   changed();
 }
 
 export function renderDetail() {
   const d = S.detail;
-  const top = h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: back }, icon('back', 14), d?.stack?.length ? 'Atrás' : 'Volver a resultados'));
+  const top = d?.panel
+    ? h('div', { class: 'phead' },
+      d.stack?.length ? h('button', { class: 'btn sm', onclick: back }, icon('back', 14), 'Atrás') : null,
+      h('span', { class: 'small muted grow' }, d.stack?.length ? '' : 'Vista rápida'),
+      h('button', { class: 'iconbtn', title: 'Abrir a pantalla completa', 'aria-label': 'Abrir a pantalla completa', onclick: () => openDetail(d.dn, d.tab, { full: true }) }, icon('expand', 16)),
+      h('button', { class: 'iconbtn', title: 'Cerrar panel (Esc)', 'aria-label': 'Cerrar panel', onclick: closePanel }, icon('x', 16)))
+    : h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: back }, icon('back', 14), d?.stack?.length ? 'Atrás' : 'Volver'));
   if (!d) return top;
   if (d.error) return h('div', null, top, h('div', { class: 'err', style: { marginTop: '12px' } }, d.error));
   if (!d.data) return h('div', null, top, h('div', { class: 'card empty', style: { marginTop: '12px' } }, spinner(), ' Leyendo el objeto…'));
@@ -74,7 +102,7 @@ export function renderDetail() {
   } else if (d.tab === 'grupos' || d.tab === 'miembros') {
     const list = d.tab === 'grupos' ? o.memberOf : o.members;
     bodyEl = h('div', { class: 'card list' }, list.length
-      ? list.map(x => h('a', { tabindex: 0, onclick: () => openDetail(x.dn), onkeydown: e => { if (e.key === 'Enter') openDetail(x.dn); } }, h('span', null, x.name), h('span', { class: 'small muted' }, x.detail)))
+      ? list.map(x => h('a', { tabindex: 0, onclick: () => openDetail(x.dn, 'resumen', { nested: true }), onkeydown: e => { if (e.key === 'Enter') openDetail(x.dn, 'resumen', { nested: true }); } }, h('span', null, x.name), h('span', { class: 'small muted' }, x.detail)))
       : h('div', { class: 'empty' }, d.tab === 'grupos' ? 'No es miembro de ningún grupo (aparte del grupo principal).' : 'El grupo no tiene miembros.'));
     if (d.tab === 'miembros' && o.membersTruncated) bodyEl.prepend(h('div', { class: 'note' }, 'Se muestran los primeros 5.000 miembros.'));
   } else if (d.tab === 'laps') {
@@ -90,7 +118,7 @@ export function renderDetail() {
   } else {
     bodyEl = rawTab(o);
   }
-  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px' } }, top, head, bodyEl);
+  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: d.panel ? '12px' : '16px' } }, top, head, bodyEl);
 }
 
 function realLogonTab(d) {

@@ -267,7 +267,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.2.6' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.3.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -293,7 +293,8 @@ const handlers = {
   run_query: async ({ spec }) => {
     await wait(250);
     const base = spec.scope.type === 'domain' ? DOM : spec.scope.type === 'custom' ? spec.scope.dn : scopeDns().join(' + ');
-    let list = ALL.filter(o => o.kind === spec.kind && (spec.scope.type === 'managed' ? inScope(o.dn) : under(o.dn, base)));
+    const direct = o => o.dn.split(/(?<!\\),/).slice(1).join(',').toLowerCase() === base.toLowerCase();
+    let list = ALL.filter(o => o.kind === spec.kind && (spec.scope.type === 'managed' ? inScope(o.dn) : spec.scope.type === 'custom' && spec.scope.subtree === false ? direct(o) : under(o.dn, base)));
     if (spec.conditions.length) list = list.filter(o => spec.matchAll ? spec.conditions.every(c => matches(o, c)) : spec.conditions.some(c => matches(o, c)));
     if (spec.post === 'lockedNow') list = list.filter(o => o.locked);
     const cols = spec.columns.length ? spec.columns : defaults[spec.kind];
@@ -474,6 +475,8 @@ const handlers = {
     const sections = [
       { title: 'Usuarios', total: us.length, metrics: [
         M('u_locked', 'Bloqueados ahora', 'no pueden iniciar sesión hasta que se desbloqueen', true, uOn, uOn.length, 0, u => u.locked),
+        M('u_pwd_expired', 'Contraseña caducada', 'no podrán entrar sin cambiarla', false, uOn, uOn.length, 0, u => !u.neverExp && u.pwdDays > 90),
+        M('u_pwd_soon', 'Contraseña caduca en 14 días', 'avisa a los usuarios antes de que se queden fuera', false, uOn, uOn.length, 0, u => !u.neverExp && u.pwdDays > 76 && u.pwdDays <= 90),
         M('u_inactive', 'Inactivos', `habilitados sin iniciar sesión en más de ${n} días`, false, uOn, uOn.length, 0, u => u.last && idle(u) > n),
         M('u_never', 'Nunca han iniciado sesión', `habilitados, creados hace más de ${n} días`, false, uOn, uOn.length, 0, u => !u.last),
         M('u_pwd_never', 'Contraseña que no caduca', 'conviene limitarlo a cuentas de servicio justificadas', false, uOn, uOn.length, 0, u => u.neverExp),

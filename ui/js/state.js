@@ -3,12 +3,12 @@ export const S = {
   cfg: null,
   domain: null,
   version: '',
-  view: 'list',          // wizard | list | detail | saved | audit | settings
+  view: 'list',          // wizard | inicio | list | detail | saved | audit | settings | laps | …
   kind: 'user',          // user | computer | group | ou
   predefined: [],
   catalogs: {},          // kind -> { columns, defaults, fields }
   lists: {},             // kind -> estado de la vista de lista
-  detail: null,          // { dn, data, tab, from }
+  detail: null,          // { dn, data, tab, from, stack, panel } · panel: abierta en el panel lateral
 };
 
 export const KINDS = {
@@ -44,7 +44,7 @@ export function visibleColumns(kind) {
 export function resetLists() {
   S.lists = {};
   S.detail = null;
-  S.ous = null; S.laps = null; S.bitlocker = null; S.health = null; S.sessions = null;
+  S.ous = null; S.laps = null; S.bitlocker = null; S.health = null; S.sessions = null; S.home = null;
 }
 
 /** OUs adicionales del ámbito actual. */

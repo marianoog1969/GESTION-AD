@@ -79,6 +79,7 @@ export function renderLaps() {
   };
   wrap.append(dataTable(v.tbl, cols, d.rows, {
     onOpen: r => openDetail(r.dn, 'laps'),
+    objects: { kind: () => 'computer', name: r => r.name },
     exportTitle: 'Estado LAPS', exportMeta: [['Ámbito', d.base]],
     countSuffix: d.truncated ? 'lista recortada por el límite de Ajustes' : null,
     toolbar: [h('button', { class: 'btn', disabled: !!v.revealing, title: 'Lee las contraseñas de la lista filtrada y las guarda en un Excel cifrado', onclick: revealAll },
