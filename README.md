@@ -33,10 +33,14 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
 - **BitLocker** (0.2.1): búsqueda de claves de recuperación por ID de clave (los primeros caracteres que muestra la
   pantalla de recuperación) o por nombre de equipo; listado de equipos del ámbito con nº de claves y los que no tienen
   copia en AD; pestaña BitLocker en la ficha de equipo. Las claves están ocultas y cada lectura queda en el Registro.
+- **Administración** (0.2.2) en la ficha, solo para objetos de tu ámbito: desbloquear, restablecer contraseña
+  (generada de 16 caracteres o escrita; obligar a cambiarla; desbloquear a la vez), habilitar/deshabilitar usuarios y
+  equipos, y editar campos de texto (descripción, cargo, departamento, teléfono, correo…). Los botones se activan
+  según tus permisos efectivos; si AD rechaza algo se muestra el motivo. Todo queda en el Registro (con valor anterior
+  y nuevo en las ediciones; nunca la contraseña).
 - **Exportaciones con secretos**: solo a Excel cifrado con contraseña (cifrado Agile de Office, AES-256/SHA-512).
 
-Pendiente: panel de salud de la OU, acciones masivas desde CSV, usuario conectado por equipo,
-acciones de administración (desbloquear, restablecer, habilitar, editar), caché SQLite.
+Pendiente: panel de salud de la OU, acciones masivas desde CSV, usuario conectado por equipo, caché SQLite.
 
 ## Ejecutar sin instalar
 

@@ -92,6 +92,7 @@ export async function addScopeOu(kind) {
 // ------------------------------------------------------------------ vista
 export function renderList(kind) {
   const ls = listState(kind);
+  if (ls.stale && !ls.loading) { ls.stale = false; setTimeout(() => runQuery(kind)); }
   const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px' } });
   const presets = presetsFor(kind);
   wrap.append(h('div', { class: 'pills' },

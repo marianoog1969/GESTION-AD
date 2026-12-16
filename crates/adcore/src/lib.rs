@@ -4,6 +4,7 @@
 //! conectarse por LDAP con Kerberos, construir filtros, ejecutar consultas
 //! paginadas, decodificar atributos de AD y exportar resultados.
 
+pub mod admin;
 pub mod attrs;
 pub mod bitlocker;
 pub mod client;

@@ -13,6 +13,7 @@ use crate::config::AppConfig;
 use crate::decode::{self, uac};
 use crate::discovery::{self, Locator};
 use crate::error::{AdError, Result};
+use crate::admin::{self, AdminInfo};
 use crate::bitlocker::{self, BitlockerComputer, BitlockerList, RecoveryKey, RecoveryPassword};
 use crate::filter;
 use crate::laps::{self, LapsDetail, LapsList, LapsRow};
@@ -171,6 +172,8 @@ pub struct ObjectDetail {
     pub members_truncated: bool,
     pub writable_attrs: Vec<String>,
     pub raw: Vec<DetailItem>,
+    /// Estado y permisos para las acciones de administración.
+    pub admin: Option<AdminInfo>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -690,6 +693,8 @@ impl AdClient {
             members_truncated,
             writable_attrs: e.all("allowedAttributesEffective").to_vec(),
             raw,
+            admin: matches!(kind, ObjectKind::User | ObjectKind::Computer | ObjectKind::Group)
+                .then(|| admin::info(&e, decode::dn_is_under_any(dn, managed))),
         })
     }
 
@@ -716,6 +721,59 @@ impl AdClient {
         let vals: std::collections::HashSet<Vec<u8>> =
             if value.is_empty() { Default::default() } else { [value.as_bytes().to_vec()].into() };
         self.modify(dn, vec![Mod::Replace(attr.as_bytes().to_vec(), vals)]).await
+    }
+
+    // ------------------------------------------------------------------ administración
+
+    /// Desbloquea una cuenta.
+    pub async fn unlock(&self, dn: &str) -> Result<()> {
+        self.set_text(dn, "lockoutTime", "0").await
+    }
+
+    /// Habilita o deshabilita una cuenta de usuario o equipo. Devuelve si ha cambiado algo.
+    pub async fn set_enabled(&self, dn: &str, enabled: bool) -> Result<bool> {
+        let e = self.read(dn, &["userAccountControl", "objectClass"]).await?.ok_or_else(|| AdError::Query("el objeto ya no existe".into()))?;
+        if !matches!(e.kind(), ObjectKind::User | ObjectKind::Computer) {
+            return Err(AdError::Query("solo se pueden habilitar o deshabilitar usuarios y equipos".into()));
+        }
+        let cur = e.int("userAccountControl").unwrap_or(uac::NORMAL_ACCOUNT as i64) as u32;
+        let new = if enabled { cur & !uac::ACCOUNTDISABLE } else { cur | uac::ACCOUNTDISABLE };
+        if new == cur {
+            return Ok(false);
+        }
+        self.set_text(dn, "userAccountControl", &new.to_string()).await?;
+        Ok(true)
+    }
+
+    /// Restablece la contraseña de un usuario (requiere canal cifrado: Kerberos sellado o LDAPS).
+    pub async fn reset_password(&self, dn: &str, password: &str, must_change: bool, unlock: bool) -> Result<()> {
+        let mods = vec![Mod::Replace(b"unicodePwd".to_vec(), [admin::unicode_pwd(password)].into())];
+        if let Err(e) = self.modify(dn, mods).await {
+            let m = e.to_string();
+            return Err(if m.contains("0000052D") {
+                AdError::Denied("la contraseña no cumple la directiva del dominio (longitud, complejidad o historial)".into())
+            } else if m.contains("0000001F") || m.to_lowercase().contains("will_not_perform") {
+                AdError::Denied("AD exige un canal cifrado para cambiar contraseñas: activa «Usar LDAPS» en Ajustes".into())
+            } else {
+                e
+            });
+        }
+        if must_change {
+            self.set_text(dn, "pwdLastSet", "0").await?;
+        }
+        if unlock {
+            self.unlock(dn).await?;
+        }
+        Ok(())
+    }
+
+    /// Cambia un campo de texto permitido. Devuelve el valor anterior.
+    pub async fn set_field(&self, dn: &str, attr: &str, value: &str) -> Result<String> {
+        let e = self.read(dn, &["objectClass", attr]).await?.ok_or_else(|| AdError::Query("el objeto ya no existe".into()))?;
+        let attr = admin::editable(e.kind(), attr).ok_or_else(|| AdError::Query(format!("el campo {attr} no se puede editar desde la consola")))?;
+        let before = e.all(attr).join("\n");
+        self.set_text(dn, attr, value.trim()).await?;
+        Ok(before)
     }
 
     // ------------------------------------------------------------------ LAPS
@@ -998,10 +1056,9 @@ impl AdClient {
     }
 }
 
-/// Texto de error de AD («0000052D: … »), sin el código interno.
+/// Texto de error de AD («0000052D: … »), con su código para poder reconocerlo.
 fn ad_reason(text: &str) -> String {
-    let t = text.trim().trim_end_matches('\0');
-    let t = t.split_once(": ").map(|(_, r)| r).unwrap_or(t).trim();
+    let t = text.trim().trim_end_matches('\0').trim();
     if t.is_empty() { String::new() } else { format!(": {t}") }
 }
 

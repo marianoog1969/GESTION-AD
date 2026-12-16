@@ -372,3 +372,84 @@ pub async fn bitlocker_reveal(state: State<'_, AppState>, dn: String) -> R<Recov
     let _ = state.store.audit(&who(&c), "ver clave BitLocker", &adcore::decode::parent_dn(&dn), &detail);
     Ok(r)
 }
+
+// ---------------------------------------------------------------------- administración
+
+/// Solo se modifica lo que está dentro del ámbito administrado.
+fn ensure_in_scope(state: &AppState, dn: &str) -> R<()> {
+    if adcore::decode::dn_is_under_any(dn, &cfg(state).managed_dns()) {
+        Ok(())
+    } else {
+        Err(AdError::Denied("el objeto está fuera de tu ámbito: solo lectura".into()))
+    }
+}
+
+fn audited<T>(state: &AppState, c: &AdClient, action: &str, dn: &str, ok: &str, r: R<T>) -> R<T> {
+    let detail = match &r {
+        Ok(_) => ok.to_string(),
+        Err(e) => format!("error: {}", e.friendly()),
+    };
+    let _ = state.store.audit(&who(c), action, dn, &detail);
+    r
+}
+
+#[tauri::command]
+pub async fn admin_unlock(state: State<'_, AppState>, dn: String) -> R<()> {
+    ensure_in_scope(&state, &dn)?;
+    let c = client(&state).await?;
+    let r = c.unlock(&dn).await;
+    audited(&state, &c, "desbloquear", &dn, "", r)
+}
+
+#[tauri::command]
+pub async fn admin_set_enabled(state: State<'_, AppState>, dn: String, enabled: bool) -> R<bool> {
+    ensure_in_scope(&state, &dn)?;
+    let c = client(&state).await?;
+    let r = c.set_enabled(&dn, enabled).await;
+    let ok = match &r { Ok(false) => "ya estaba así", _ => "" };
+    audited(&state, &c, if enabled { "habilitar" } else { "deshabilitar" }, &dn, ok, r)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResetOut {
+    /// Contraseña generada (solo si no la escribió el usuario).
+    generated: Option<String>,
+}
+
+#[tauri::command]
+pub async fn admin_reset_password(
+    state: State<'_, AppState>,
+    dn: String,
+    password: Option<String>,
+    must_change: bool,
+    unlock: bool,
+) -> R<ResetOut> {
+    ensure_in_scope(&state, &dn)?;
+    let c = client(&state).await?;
+    let (pw, generated) = match password.filter(|p| !p.is_empty()) {
+        Some(p) => (p, false),
+        None => (adcore::admin::generate_password(16), true),
+    };
+    let r = c.reset_password(&dn, &pw, must_change, unlock).await;
+    let ok = format!(
+        "{}{}{}",
+        if generated { "contraseña generada" } else { "contraseña escrita a mano" },
+        if must_change { ", debe cambiarla" } else { "" },
+        if unlock { ", desbloqueada" } else { "" }
+    );
+    audited(&state, &c, "restablecer contraseña", &dn, &ok, r)?;
+    Ok(ResetOut { generated: generated.then_some(pw) })
+}
+
+#[tauri::command]
+pub async fn admin_set_field(state: State<'_, AppState>, dn: String, attr: String, value: String) -> R<()> {
+    ensure_in_scope(&state, &dn)?;
+    let c = client(&state).await?;
+    let r = c.set_field(&dn, &attr, &value).await;
+    let ok = match &r {
+        Ok(before) => format!("{attr}: «{}» → «{}»", before.replace('\n', " / "), value.trim().replace('\n', " / ")),
+        Err(_) => attr.clone(),
+    };
+    audited(&state, &c, "editar", &dn, &ok, r).map(|_| ())
+}

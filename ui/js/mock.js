@@ -181,10 +181,16 @@ const lapsDetail = (c, reveal) => ({
   expires: c.laps ? fmt(c.laps.exp) : null, state: lapsState(c),
   note: reveal && !c.laps ? 'Este equipo no tiene contraseña LAPS en el directorio.' : null, canRotate: !!c.laps && inScope(c.dn),
 });
+const mustManage = dn => {
+  const o = ALL.find(x => x.dn === dn);
+  if (!o) throw 'el objeto ya no existe';
+  if (!inScope(dn)) throw 'Permiso denegado: el objeto está fuera de tu ámbito: solo lectura';
+  return o;
+};
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.2.1' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.2.2' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -258,6 +264,11 @@ const handlers = {
       status: ['user', 'computer'].includes(o.kind) ? status(o) : null, ouPath: ouPath(dn), inManaged,
       sections, memberOf: (o.groups || []).map(link), members: (o.members || []).map(link), membersTruncated: false,
       writableAttrs: inManaged ? Array(38).fill('x') : [],
+      admin: ['user', 'computer', 'group'].includes(o.kind) ? {
+        locked: !!o.locked, disabled: !!o.disabled, mustChange: false, canUnlock: inManaged && o.kind === 'user', canEnable: inManaged && o.kind !== 'group', canReset: inManaged && o.kind === 'user',
+        fields: (o.kind === 'user' ? [['displayName', 'Nombre para mostrar', o.name], ['description', 'Descripción', o.desc || ''], ['title', 'Cargo', o.title], ['department', 'Departamento', o.dept], ['telephoneNumber', 'Teléfono', o.phone || ''], ['mail', 'Correo', o.mail]]
+          : [['description', 'Descripción', o.desc || ''], ['info', 'Notas', '']]).map(([attr, label, value]) => ({ attr, label, value: value || '', writable: inManaged })),
+      } : null,
       raw: [['cn', o.name], ['distinguishedname', o.dn], ['samaccountname', o.sam || ''], ['objectclass', o.kind === 'computer' ? 'top\nperson\norganizationalPerson\nuser\ncomputer' : 'top\nperson\norganizationalPerson\nuser'], ['whencreated', new Date(o.created).toISOString()]].map(([label, value]) => ({ label, value, mono: true })),
     };
   },
@@ -320,6 +331,21 @@ const handlers = {
     const ok = inScope(k.computerDn);
     logAudit('ver clave BitLocker', k.computerDn, `${k.computer} · ID ${k.keyId}${ok ? '' : ' · sin acceso'}`);
     return { dn, keyId: k.keyId, computer: k.computer, password: ok ? k.pw : null, note: ok ? null : 'No tienes permiso para leer esta clave (el atributo es confidencial y la delegación no lo incluye).' };
+  },
+  admin_unlock: async ({ dn }) => { await wait(250); const o = mustManage(dn); o.locked = false; logAudit('desbloquear', dn); },
+  admin_set_enabled: async ({ dn, enabled }) => { await wait(250); const o = mustManage(dn); const ch = o.disabled === enabled; o.disabled = !enabled; logAudit(enabled ? 'habilitar' : 'deshabilitar', dn, ch ? '' : 'ya estaba así'); return ch; },
+  admin_reset_password: async ({ dn, password, mustChange, unlock }) => {
+    await wait(400); const o = mustManage(dn);
+    if (password && password.length < 8) throw 'Permiso denegado: la contraseña no cumple la directiva del dominio (longitud, complejidad o historial)';
+    if (unlock) o.locked = false;
+    logAudit('restablecer contraseña', dn, `${password ? 'contraseña escrita a mano' : 'contraseña generada'}${mustChange ? ', debe cambiarla' : ''}${unlock ? ', desbloqueada' : ''}`);
+    return { generated: password ? null : 'Kp7#vR2m!Qx9wT4z' };
+  },
+  admin_set_field: async ({ dn, attr, value }) => {
+    await wait(200); const o = mustManage(dn);
+    const map = { displayName: 'name', description: 'desc', title: 'title', department: 'dept', telephoneNumber: 'phone', mail: 'mail' };
+    const before = o[map[attr]] || ''; if (map[attr]) o[map[attr]] = value.trim();
+    logAudit('editar', dn, `${attr}: «${before}» → «${value.trim()}»`);
   },
   saved_list: () => saved,
   saved_save: ({ name, spec }) => { saved = saved.filter(s => s.name !== name); saved.push({ id: saved.length + 1, name, spec, created: new Date().toISOString() }); return saved.length; },

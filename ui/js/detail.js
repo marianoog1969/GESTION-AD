@@ -4,6 +4,7 @@ import { h, icon, chip, errText, spinner, initials } from './dom.js';
 import { S, changed } from './state.js';
 import { lapsTab } from './laps.js';
 import { bitlockerTab } from './bitlocker.js';
+import { adminCard } from './admin.js';
 
 export async function openDetail(dn, tab = 'resumen') {
   const from = S.view === 'detail' ? S.detail?.from : S.view;
@@ -66,10 +67,8 @@ export function renderDetail() {
   if (d.tab === 'resumen') {
     bodyEl = h('div', { class: 'grid' }, o.sections.map(s => h('div', { class: 'card' }, h('h3', null, s.title),
       h('div', { class: 'kv' }, s.items.map(it => h('div', null, h('span', null, it.label), h('span', { class: it.mono ? 'mono' : null }, it.value)))))));
-    bodyEl.append(h('div', { class: 'card note', style: { alignSelf: 'start' } },
-      h('b', null, 'Administración'), h('div', { class: 'small', style: { marginTop: '4px' } },
-        'Desbloquear, restablecer contraseña, habilitar/deshabilitar y editar campos llegan en la siguiente fase. ',
-        o.inManaged ? (writable ? 'Tus permisos delegados ya permiten modificar este objeto.' : 'Con tus permisos actuales no podrás modificar este objeto.') : 'Este objeto queda fuera de tu OU.')));
+    const adm = adminCard(o);
+    if (adm) bodyEl.prepend(adm);
   } else if (d.tab === 'grupos' || d.tab === 'miembros') {
     const list = d.tab === 'grupos' ? o.memberOf : o.members;
     bodyEl = h('div', { class: 'card list' }, list.length
