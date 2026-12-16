@@ -202,7 +202,7 @@ const hostResult = c => { const r = mockSessions(c) || { err: 'deshabilitado' };
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.2.4' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.2.5' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -385,6 +385,41 @@ const handlers = {
     const o = { kind: 'computer', dn: `CN=${name},${computer.parent}`, name, sam: name + '$', os: '', ver: '', dns: '', disabled: false, last: null, created: Date.now(), groups: [], laps: null };
     computers.push(o); ALL.push(o); logAudit('crear equipo', o.dn);
     return { dn: o.dn, generated: null, warning: null };
+  },
+  ou_health: async ({ scope }) => {
+    await wait(500);
+    const inS = o => scope.type === 'domain' || inScope(o.dn);
+    const us = users.filter(inS), pcs = computers.filter(inS), gs = groups.filter(inS);
+    const it = (o, t) => ({ dn: o.dn, name: o.name, account: o.sam || '', detail: { t } });
+    const M = (id, label, hint, bad, list, of, detailLabel, f, info = false) => {
+      const items = list.filter(f).map(o => it(o, typeof detailLabel === 'function' ? '' : (o.last ? fmt(o.last) : 'Nunca')));
+      return { id, label, hint, tone: info ? 'neu' : items.length ? (bad ? 'bad' : 'warn') : 'ok', count: items.length, of, detailLabel: 'Último inicio (replicado)', items };
+    };
+    const uOn = us.filter(u => !u.disabled), cOn = pcs.filter(c => !c.disabled);
+    const n = cfg.inactiveDays;
+    const idle = o => o.last ? (now - o.last) / day : Infinity;
+    const sections = [
+      { title: 'Usuarios', total: us.length, metrics: [
+        M('u_locked', 'Bloqueados ahora', 'no pueden iniciar sesión hasta que se desbloqueen', true, uOn, uOn.length, 0, u => u.locked),
+        M('u_inactive', 'Inactivos', `habilitados sin iniciar sesión en más de ${n} días`, false, uOn, uOn.length, 0, u => u.last && idle(u) > n),
+        M('u_never', 'Nunca han iniciado sesión', `habilitados, creados hace más de ${n} días`, false, uOn, uOn.length, 0, u => !u.last),
+        M('u_pwd_never', 'Contraseña que no caduca', 'conviene limitarlo a cuentas de servicio justificadas', false, uOn, uOn.length, 0, u => u.neverExp),
+        M('u_disabled', 'Deshabilitados', 'cuentas desactivadas que siguen en la OU', false, us, us.length, 0, u => u.disabled, true),
+      ] },
+      { title: 'Equipos', total: pcs.length, metrics: [
+        M('c_inactive', 'Inactivos', `habilitados sin contactar con el dominio en más de ${n} días`, false, cOn, cOn.length, 0, c => idle(c) > n),
+        M('c_win10', 'Windows 10', 'soporte general terminado en octubre de 2025 (salvo ESU o LTSC)', false, cOn, cOn.length, 0, c => /Windows 10/.test(c.os)),
+        M('c_no_laps', 'Sin LAPS', 'la contraseña del administrador local no está gestionada', true, cOn, cOn.length, 0, c => !c.laps),
+        M('c_no_bitlocker', 'Puestos sin clave BitLocker en AD', 'estaciones habilitadas sin copia de la clave de recuperación', false, cOn, cOn.length, 0, c => !/Server/.test(c.os) && !blKeys.some(k => k.computerDn === c.dn)),
+        M('c_disabled', 'Deshabilitados', 'cuentas de equipo desactivadas que siguen en la OU', false, pcs, pcs.length, 0, c => c.disabled, true),
+      ] },
+      { title: 'Grupos', total: gs.length, metrics: [
+        M('g_empty', 'Vacíos', 'grupos sin miembros: revisa si siguen haciendo falta', false, gs, gs.length, 0, g => !g.members.length),
+        M('g_no_owner', 'Sin responsable', 'sin «Administrado por»: nadie revisa sus miembros', false, gs, gs.length, 0, () => true, true),
+      ] },
+    ];
+    const os = {}; cOn.forEach(c => { os[c.os || '(sin dato)'] = (os[c.os || '(sin dato)'] || 0) + 1; });
+    return { base: scope.type === 'domain' ? DOM : scopeDns().join(' + '), sections, os: Object.entries(os).sort((a, b) => b[1] - a[1]), attention: sections.flatMap(x => x.metrics).filter(m => m.tone === 'warn' || m.tone === 'bad').length, truncated: false };
   },
   saved_list: () => saved,
   saved_save: ({ name, spec }) => { saved = saved.filter(s => s.name !== name); saved.push({ id: saved.length + 1, name, spec, created: new Date().toISOString() }); return saved.length; },

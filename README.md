@@ -46,9 +46,14 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   generada o escrita; se crea deshabilitado, se le pone la contraseña y se habilita) y «Nuevo equipo» (cuenta de equipo
   preparada para unirlo al dominio con ese nombre). Solo en OUs de tu ámbito; las OUs donde tu delegación permite crear
   salen primero. Queda en el Registro.
+- **Salud del ámbito** (0.2.5): indicadores de usuarios (bloqueados, inactivos, nunca iniciaron sesión, contraseña
+  caducada / caduca en 14 días / debe cambiarla / no caduca / no obligatoria, cuenta caducada, deshabilitados), equipos
+  (inactivos, contraseña de equipo sin renovar, SO sin soporte, Windows 10, sin LAPS, LAPS caducada, sin clave
+  BitLocker, deshabilitados) y grupos (vacíos, sin responsable), más reparto de sistemas operativos. Cada indicador se
+  pulsa para ver la lista, abrir fichas y exportar.
 - **Exportaciones con secretos**: solo a Excel cifrado con contraseña (cifrado Agile de Office, AES-256/SHA-512).
 
-Pendiente: panel de salud de la OU, acciones masivas desde CSV, caché SQLite.
+Pendiente: acciones masivas desde CSV, caché SQLite.
 
 ## Ejecutar sin instalar
 
