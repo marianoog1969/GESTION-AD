@@ -1,0 +1,299 @@
+import { call, isDemo } from './api.js';
+import { h, icon, chip, toast, initials, errText, spinner, debounce, fmtDate, askConfirm } from './dom.js';
+import { S, KINDS, onChange, changed, listState } from './state.js';
+import { renderWizard } from './wizard.js';
+import { renderList, runPreset } from './list.js';
+import { renderDetail, openDetail } from './detail.js';
+
+const root = document.getElementById('app');
+
+// ---------------------------------------------------------------- tema
+function applyTheme() {
+  const t = S.cfg?.theme || 'system';
+  const dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+  root.classList.toggle('dk', dark);
+}
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+
+async function toggleTheme() {
+  const dark = root.classList.contains('dk');
+  S.cfg = await call('update_settings', { s: { theme: dark ? 'light' : 'dark' } });
+  applyTheme();
+  changed();
+}
+
+// ---------------------------------------------------------------- arranque
+async function boot() {
+  root.replaceChildren(h('div', { class: 'empty' }, spinner(), ' Iniciando…'));
+  const st = await call('get_state');
+  S.cfg = st.config; S.domain = st.domain; S.version = st.version;
+  applyTheme();
+  S.predefined = await call('predefined');
+  for (const k of Object.keys(KINDS)) S.catalogs[k] = await call('catalog', { kind: k });
+  if (!S.cfg.managedOu) {
+    S.view = 'wizard';
+  } else {
+    S.view = 'list';
+    connectQuiet();
+  }
+  render();
+}
+
+async function connectQuiet() {
+  try {
+    S.domain = await call('connect', {});
+    changed();
+    const ls = listState(S.kind);
+    if (!ls.result && !ls.loading) runPreset(S.kind, firstPreset(S.kind));
+  } catch (e) {
+    S.connError = errText(e);
+    changed();
+  }
+}
+
+export function firstPreset(kind) {
+  const prefix = { user: 'u_', computer: 'c_', group: 'g_' }[kind];
+  return S.predefined.find(p => prefix && p.id.startsWith(prefix)) || null;
+}
+
+// ---------------------------------------------------------------- render principal
+export function render() {
+  if (S.view === 'wizard') {
+    root.replaceChildren(renderWizard({ onDone: async () => { S.view = 'list'; render(); connectQuiet(); }, toggleTheme }));
+    return;
+  }
+  root.replaceChildren(h('div', { class: 'shell' }, sidebar(), h('main', null, topbar(), body())));
+}
+onChange(() => render());
+
+function navItem(id, label, ic, opts = {}) {
+  const on = (S.view === 'list' || S.view === 'detail') ? (S.kind === id && !opts.view) : S.view === opts.view;
+  return h('button', {
+    class: on ? 'on' : '', disabled: opts.soon,
+    title: opts.soon ? 'Llega en la siguiente fase' : null,
+    onclick: () => {
+      if (opts.view) { S.view = opts.view; render(); return; }
+      S.kind = id; S.view = 'list'; render();
+      const ls = listState(id);
+      if (!ls.result && !ls.loading && S.domain) runPreset(id, firstPreset(id));
+    },
+  }, icon(ic, 18, 1.8), h('span', { class: 'lbl' }, label), opts.soon ? h('span', { class: 'badge' }, 'fase 2') : null);
+}
+
+function sidebar() {
+  const d = S.domain;
+  return h('aside', { class: 'side' },
+    h('div', { class: 'brand' }, h('div', { class: 'logo' }, iconWhite('cube', 18)),
+      h('div', null, h('b', null, 'Consola AD'), h('span', null, d?.locator?.dnsDomain || '…'))),
+    h('div', { class: 'scope' }, h('div', { class: 'k' }, 'Administras'),
+      h('div', { class: 'v' }, S.cfg.managedOuLabel || S.cfg.managedOu || '—'),
+      h('div', { class: 'k', style: { marginTop: '4px' } }, 'Resto del dominio: solo lectura')),
+    h('nav', { class: 'nav', 'aria-label': 'Secciones' },
+      navItem('user', 'Usuarios', 'user'),
+      navItem('computer', 'Equipos', 'computer'),
+      navItem('group', 'Grupos', 'group'),
+      navItem('ou', 'Unidades org.', 'ou'),
+      navItem('saved', 'Mis consultas', 'query', { view: 'saved' }),
+      h('div', { class: 'sep' }, 'PRÓXIMAMENTE'),
+      navItem('laps', 'LAPS', 'laps', { soon: true }),
+      navItem('bitlocker', 'BitLocker', 'lock', { soon: true }),
+      navItem('salud', 'Salud de la OU', 'health', { soon: true }),
+      navItem('masivas', 'Acciones masivas', 'bulk', { soon: true }),
+      h('div', { class: 'sep' }, 'HERRAMIENTA'),
+      navItem('audit', 'Registro', 'log', { view: 'audit' }),
+      navItem('settings', 'Ajustes', 'settings', { view: 'settings' }),
+    ),
+    h('div', { class: 'me' }, h('div', { class: 'avatar' }, initials((d?.identity || '').split('\\').pop())),
+      h('div', { class: 'who' }, h('b', null, d?.identity || 'Sin conectar'),
+        h('span', null, d ? `${d.channel.split(' · ')[0]} · ${(d.server || '').split('.')[0].toUpperCase()}` : '')))
+  );
+}
+
+function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
+
+function topbar() {
+  const titles = { saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes' };
+  const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
+  const d = S.domain;
+  let conn;
+  if (d) conn = h('span', { class: 'chip ok', title: d.channel }, h('span', { class: 'dot' }), `${(d.server || '').split('.')[0].toUpperCase()} · ${d.channel.includes('LDAPS') ? 'LDAPS' : 'Kerberos'}`);
+  else if (S.connError) conn = h('button', { class: 'chip bad', style: { border: 0, cursor: 'pointer' }, title: S.connError, onclick: () => { S.connError = null; changed(); connectQuiet(); } }, 'Sin conexión · reintentar');
+  else conn = h('span', { class: 'chip neu' }, spinner(), 'Conectando…');
+  return h('header', { class: 'top' },
+    h('div', { class: 'grow', style: { minWidth: '200px' } },
+      h('div', { class: 'small muted' }, [d?.locator?.dnsDomain, S.cfg.managedOuLabel].filter(Boolean).join(' › ')),
+      h('h1', null, title)),
+    h('button', { class: 'btn searchbtn', onclick: openPalette },
+      h('span', { class: 'row' }, icon('search'), 'Buscar usuarios, equipos, grupos…'), h('span', { class: 'kbd' }, 'Ctrl K')),
+    conn,
+    isDemo() ? chip('Modo demostración', 'warn') : null,
+    h('button', { class: 'btn', onclick: toggleTheme }, root.classList.contains('dk') ? 'Modo claro' : 'Modo oscuro'),
+  );
+}
+
+function body() {
+  const wrap = h('div', { class: 'content' });
+  if (S.connError && !S.domain) {
+    wrap.append(h('div', { class: 'err' }, h('b', null, 'No se pudo conectar con el dominio. '), S.connError));
+  }
+  if (S.view === 'list') wrap.append(renderList(S.kind));
+  else if (S.view === 'detail') wrap.append(renderDetail());
+  else if (S.view === 'saved') wrap.append(renderSaved());
+  else if (S.view === 'audit') wrap.append(renderAudit());
+  else if (S.view === 'settings') wrap.append(renderSettings());
+  return wrap;
+}
+
+// ---------------------------------------------------------------- Ctrl+K
+let paletteOpen = false;
+function openPalette() {
+  if (paletteOpen) return;
+  paletteOpen = true;
+  let hits = [], sel = 0, seq = 0;
+  const input = h('input', { 'aria-label': 'Buscar en el directorio', placeholder: 'Nombre, cuenta, correo, equipo…', autocomplete: 'off' });
+  const res = h('div', { class: 'res', role: 'listbox' }, h('div', { class: 'empty small' }, 'Escribe al menos 2 letras. Busca en todo el dominio.'));
+  const close = () => { paletteOpen = false; ov.remove(); document.removeEventListener('keydown', onKey, true); };
+  const open = hit => { close(); openDetail(hit.dn); };
+  const draw = () => {
+    res.replaceChildren();
+    if (!hits.length) { res.append(h('div', { class: 'empty small' }, input.value.trim().length < 2 ? 'Escribe al menos 2 letras.' : 'Sin coincidencias.')); return; }
+    let last = null;
+    hits.forEach((x, i) => {
+      const g = { user: 'USUARIOS', computer: 'EQUIPOS', group: 'GRUPOS', ou: 'UNIDADES ORGANIZATIVAS' }[x.kind] || 'OTROS';
+      if (g !== last) { res.append(h('div', { class: 'grp' }, g)); last = g; }
+      res.append(h('div', { class: 'hit' + (i === sel ? ' on' : ''), role: 'option', onclick: () => open(x), onmouseenter: () => { sel = i; draw(); } },
+        h('span', null, h('b', null, x.name), x.account ? h('span', { class: 'muted' }, ` · ${x.account}`) : null),
+        h('span', { class: 'small muted row' }, x.status ? chip(x.status.t, x.status.tone) : null, x.detail, x.inManaged ? null : h('span', { class: 'lock', title: 'Fuera de tu OU: solo lectura' }, icon('lock', 12)))));
+    });
+    res.querySelector('.hit.on')?.scrollIntoView({ block: 'nearest' });
+  };
+  const search = debounce(async () => {
+    const my = ++seq;
+    const q = input.value.trim();
+    if (q.length < 2) { hits = []; draw(); return; }
+    res.replaceChildren(h('div', { class: 'empty small' }, spinner(), ' Buscando…'));
+    try { const r = await call('global_search', { text: q }); if (my === seq) { hits = r; sel = 0; draw(); } }
+    catch (e) { if (my === seq) res.replaceChildren(h('div', { class: 'err' }, errText(e))); }
+  }, 250);
+  input.addEventListener('input', search);
+  const onKey = e => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+    else if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(sel + 1, hits.length - 1); draw(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(sel - 1, 0); draw(); }
+    else if (e.key === 'Enter' && hits[sel]) { e.preventDefault(); open(hits[sel]); }
+  };
+  document.addEventListener('keydown', onKey, true);
+  const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) close(); } },
+    h('div', { class: 'card palette', role: 'dialog', 'aria-label': 'Búsqueda global' },
+      h('div', { class: 'in' }, icon('search', 18), input, h('button', { class: 'btn sm', onclick: close }, 'Esc')),
+      res,
+      h('div', { class: 'foot' }, h('span', null, '↑↓ moverse'), h('span', null, '↵ abrir ficha'), h('span', null, 'Esc cerrar'))));
+  root.append(ov);
+  input.focus();
+}
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && S.view !== 'wizard') { e.preventDefault(); openPalette(); }
+});
+
+// ---------------------------------------------------------------- Mis consultas
+function renderSaved() {
+  const box = h('div', { class: 'card' }, h('div', { class: 'empty' }, spinner()));
+  call('saved_list').then(list => {
+    if (!list.length) { box.replaceChildren(h('div', { class: 'empty' }, 'Aún no has guardado consultas. En cualquier listado, ajusta el filtro y pulsa «Guardar consulta».')); return; }
+    const t = h('table', { class: 't' },
+      h('thead', null, h('tr', null, ['Nombre', 'Tipo', 'Condiciones', 'Guardada', ''].map(x => h('th', { scope: 'col', style: { cursor: 'default' } }, x)))),
+      h('tbody', null, list.map(q => h('tr', { onclick: () => runSaved(q) },
+        h('td', null, h('b', null, q.name)),
+        h('td', null, KINDS[q.spec.kind]?.label || q.spec.kind),
+        h('td', { class: 'muted' }, describeSpec(q.spec)),
+        h('td', { class: 'muted' }, fmtDate(new Date(q.created))),
+        h('td', { style: { textAlign: 'right' } },
+          h('button', { class: 'btn sm', onclick: e => { e.stopPropagation(); runSaved(q); } }, icon('play', 14), 'Ejecutar'), ' ',
+          h('button', { class: 'btn sm ghost', 'aria-label': `Eliminar ${q.name}`, onclick: async e => {
+            e.stopPropagation();
+            if (!(await askConfirm(`¿Eliminar la consulta «${q.name}»?`, 'Eliminar'))) return;
+            await call('saved_delete', { id: q.id }); toast('Consulta eliminada'); render();
+          } }, icon('trash', 14)))))));
+    box.replaceChildren(h('div', { style: { overflowX: 'auto' } }, t));
+  }).catch(e => box.replaceChildren(h('div', { class: 'err' }, errText(e))));
+  return box;
+}
+
+export function describeSpec(spec) {
+  const n = spec.conditions?.length || 0;
+  const scope = spec.scope?.type === 'domain' ? 'todo el dominio' : spec.scope?.type === 'custom' ? 'otra OU' : 'mi OU';
+  return `${n} condición${n === 1 ? '' : 'es'}${spec.rawFilter ? ' + filtro LDAP' : ''} · ${scope}`;
+}
+
+function runSaved(q) {
+  const k = q.spec.kind;
+  S.kind = k; S.view = 'list';
+  const ls = listState(k);
+  ls.spec = JSON.parse(JSON.stringify(q.spec));
+  ls.presetId = null; ls.savedName = q.name;
+  render();
+  import('./list.js').then(m => m.runQuery(k));
+}
+
+// ---------------------------------------------------------------- Registro
+function renderAudit() {
+  const box = h('div', { class: 'card' }, h('div', { class: 'empty' }, spinner()));
+  call('audit_list', { limit: 1000 }).then(list => {
+    if (!list.length) { box.replaceChildren(h('div', { class: 'empty' }, 'Sin actividad registrada todavía.')); return; }
+    const t = h('table', { class: 't' },
+      h('thead', null, h('tr', null, ['Fecha', 'Usuario', 'Acción', 'Objeto', 'Detalle'].map(x => h('th', { scope: 'col', style: { cursor: 'default' } }, x)))),
+      h('tbody', null, list.map(a => h('tr', { style: { cursor: 'default' } },
+        h('td', null, fmtDate(new Date(a.ts))), h('td', { class: 'mono' }, a.user), h('td', null, a.action),
+        h('td', { title: a.target }, a.target), h('td', { class: 'muted', title: a.detail }, a.detail)))));
+    box.replaceChildren(h('div', { class: 'small muted', style: { padding: '12px 16px' } }, 'Registro local de este equipo: conexiones, cambios de OU y exportaciones. Cuando llegue la administración, también quedarán aquí los cambios y las consultas de contraseñas LAPS y claves BitLocker.'),
+      h('div', { class: 'tbl-wrap' }, t));
+  }).catch(e => box.replaceChildren(h('div', { class: 'err' }, errText(e))));
+  return box;
+}
+
+// ---------------------------------------------------------------- Ajustes
+function renderSettings() {
+  const c = S.cfg;
+  const f = {
+    server: h('input', { class: 'input', value: c.serverOverride || '', placeholder: 'Automático (el que indique Windows)', style: { width: '320px' } }),
+    ldaps: h('input', { type: 'checkbox', checked: c.useLdaps }),
+    inactive: h('input', { class: 'input', type: 'number', min: 1, value: c.inactiveDays, style: { width: '100px' } }),
+    max: h('input', { class: 'input', type: 'number', min: 100, step: 1000, value: c.maxResults, style: { width: '120px' } }),
+    page: h('input', { class: 'input', type: 'number', min: 50, max: 1000, value: c.pageSize, style: { width: '100px' } }),
+    pdf: h('select', { class: 'select' }, h('option', { value: 'sencillo' }, 'Sencillo'), h('option', { value: 'cis', disabled: true }, 'Institucional CIS (pendiente)')),
+  };
+  f.pdf.value = c.pdfStyle;
+  const line = (label, ctl, help) => h('div', { style: { display: 'grid', gridTemplateColumns: '240px 1fr', gap: '12px', padding: '12px 16px', borderBottom: '1px solid var(--line)', alignItems: 'center' } },
+    h('div', null, h('div', { style: { fontWeight: 500 } }, label), help ? h('div', { class: 'small muted' }, help) : null), h('div', null, ctl));
+  const save = async () => {
+    try {
+      S.cfg = await call('update_settings', { s: {
+        serverOverride: f.server.value, useLdaps: f.ldaps.checked, inactiveDays: +f.inactive.value,
+        maxResults: +f.max.value, pageSize: +f.page.value, pdfStyle: f.pdf.value,
+      } });
+      S.predefined = await call('predefined');
+      toast('Ajustes guardados');
+      if (!S.domain || S.domain.server !== (S.cfg.serverOverride || S.domain.server)) { S.domain = null; connectQuiet(); }
+      render();
+    } catch (e) { toast(errText(e), true); }
+  };
+  const d = S.domain;
+  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px', maxWidth: '900px' } },
+    h('div', { class: 'card' }, h('h3', null, 'Tu ámbito'),
+      line('OU que administras', h('div', { class: 'row' }, h('span', { class: 'mono' }, c.managedOu || '—'),
+        h('button', { class: 'btn sm', onclick: () => { S.view = 'wizard'; render(); } }, 'Cambiar OU…')), 'Fuera de ella todo es solo lectura.')),
+    h('div', { class: 'card' }, h('h3', null, 'Conexión'),
+      line('Controlador de dominio', f.server, 'Déjalo vacío para usar el que asigna Windows.'),
+      line('Usar LDAPS (636)', h('label', { class: 'check' }, f.ldaps, 'Cifrado TLS en lugar de LDAP sellado con Kerberos'), 'Actívalo si el DC rechaza LDAP sin TLS.'),
+      d ? line('Conectado a', h('span', { class: 'mono' }, `${d.server} · ${d.channel} · ${d.connectMs} ms`)) : null),
+    h('div', { class: 'card' }, h('h3', null, 'Consultas'),
+      line('Días para considerar inactiva', f.inactive, 'Se usa en «Inactivos» y en el estado de cada cuenta.'),
+      line('Máximo de resultados', f.max, 'Protege la memoria en dominios grandes.'),
+      line('Tamaño de página LDAP', f.page)),
+    h('div', { class: 'card' }, h('h3', null, 'Exportación'),
+      line('Estilo del PDF', f.pdf, 'El estilo institucional se podrá elegir aquí cuando esté listo.')),
+    h('div', null, h('button', { class: 'btn pri', onclick: save }, 'Guardar ajustes')),
+    h('div', { class: 'small muted' }, `Consola AD ${S.version}${isDemo() ? ' · modo demostración con datos ficticios' : ''}`));
+}
+
+boot().catch(e => root.replaceChildren(h('div', { class: 'wizard' }, h('div', { class: 'err' }, 'Error al iniciar: ', errText(e)))));

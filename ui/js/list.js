@@ -1,0 +1,348 @@
+// Listados: consultas rápidas, constructor de filtros, tabla y exportación.
+import { call } from './api.js';
+import { h, icon, chip, toast, errText, spinner, fmtDate, askText } from './dom.js';
+import { S, KINDS, listState, visibleColumns, changed } from './state.js';
+import { openDetail } from './detail.js';
+
+const PAGE = 200;
+
+const OPS = {
+  text: [['contains', 'contiene'], ['equals', 'es'], ['notEquals', 'no es'], ['startsWith', 'empieza por'], ['endsWith', 'termina en'], ['present', 'tiene valor'], ['absent', 'está vacío']],
+  fileTime: [['olderThan', 'hace más de (días)'], ['newerThan', 'hace menos de (días)'], ['present', 'tiene fecha'], ['absent', 'nunca / vacío']],
+  genTime: [['newerThan', 'hace menos de (días)'], ['olderThan', 'hace más de (días)']],
+  uacFlag: [['isTrue', 'sí'], ['isFalse', 'no']],
+  memberOf: [['memberOfNested', 'es miembro (incluye anidados)'], ['memberOf', 'es miembro directo'], ['notEquals', 'no es miembro']],
+  hasMembers: [['isTrue', 'sí'], ['isFalse', 'no']],
+  groupSecurity: [['isTrue', 'sí'], ['isFalse', 'no']],
+};
+const NO_VALUE = new Set(['present', 'absent', 'isTrue', 'isFalse']);
+
+function fieldDef(kind, id) { return S.catalogs[kind]?.fields.find(f => f.id === id); }
+
+function condText(kind, c) {
+  const f = fieldDef(kind, c.field);
+  const op = (OPS[f?.kind.type] || []).find(o => o[0] === c.op)?.[1] || c.op;
+  let v = c.value;
+  if (f?.kind.type === 'memberOf') v = (v.match(/^CN=((?:\\,|[^,])+)/i)?.[1] || v).replace(/\\,/g, ',');
+  return [f?.label || c.field, ' ', op, NO_VALUE.has(c.op) ? null : h('b', null, ' ', v)];
+}
+
+function presetsFor(kind) {
+  const prefix = { user: 'u_', computer: 'c_', group: 'g_' }[kind];
+  return prefix ? S.predefined.filter(p => p.id.startsWith(prefix)) : [];
+}
+
+export function runPreset(kind, preset) {
+  const ls = listState(kind);
+  if (preset) {
+    const keepScope = ls.spec.scope;
+    ls.spec = JSON.parse(JSON.stringify(preset.spec));
+    ls.spec.scope = keepScope;
+    ls.presetId = preset.id;
+  } else {
+    ls.spec = { ...ls.spec, conditions: [], rawFilter: '', post: null };
+    ls.presetId = null;
+  }
+  ls.savedName = null;
+  return runQuery(kind);
+}
+
+/** Columnas pedidas: las elegidas por el usuario, salvo que la consulta rápida traiga las suyas. */
+function columnsFor(kind) {
+  const ls = listState(kind);
+  const preset = S.predefined.find(p => p.id === ls.presetId);
+  if (preset && preset.spec.columns.length && !(S.cfg.columns?.[kind]?.length)) return preset.spec.columns;
+  return visibleColumns(kind);
+}
+
+export async function runQuery(kind) {
+  const ls = listState(kind);
+  ls.loading = true; ls.error = null; ls.page = 0; ls.realLL = null;
+  changed();
+  try {
+    const spec = { ...ls.spec, columns: columnsFor(kind), rawFilter: ls.spec.rawFilter || null };
+    ls.result = await call('run_query', { spec });
+    ls.lastSpec = spec;
+  } catch (e) {
+    ls.error = errText(e); ls.result = null;
+  }
+  ls.loading = false;
+  changed();
+}
+
+function scopeLabel(spec) {
+  if (spec.scope.type === 'domain') return 'Todo el dominio';
+  if (spec.scope.type === 'custom') return spec.scope.dn;
+  return S.cfg.managedOuLabel || 'Mi OU';
+}
+
+// ------------------------------------------------------------------ vista
+export function renderList(kind) {
+  const ls = listState(kind);
+  const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px' } });
+  const presets = presetsFor(kind);
+  wrap.append(h('div', { class: 'pills' },
+    h('span', { class: 'small muted', style: { marginRight: '4px' } }, 'Consultas rápidas'),
+    presets.length ? presets.map(p => h('button', { class: 'pill' + (ls.presetId === p.id ? ' on' : ''), onclick: () => runPreset(kind, p) },
+      p.id.endsWith('inactivos') ? `${p.label} +${S.cfg.inactiveDays} días` : p.label))
+      : h('button', { class: 'pill' + (!ls.spec.conditions.length ? ' on' : ''), onclick: () => runPreset(kind, null) }, 'Todas'),
+    ls.savedName ? chip(`Consulta guardada: ${ls.savedName}`, 'neu') : null));
+  wrap.append(filterCard(kind));
+  wrap.append(resultsBlock(kind));
+  return wrap;
+}
+
+function filterCard(kind) {
+  const ls = listState(kind);
+  const spec = ls.spec;
+  const scopeSel = h('select', { class: 'select', 'aria-label': 'Ámbito', onchange: async e => {
+    const v = e.target.value;
+    if (v === 'custom') {
+      const dn = await askText('Buscar en otra OU', 'DN de la OU (se incluyen sus subOU)', spec.scope.dn || S.cfg.managedOu || '', 'OU=Sede Sur,DC=corp,DC=local');
+      if (!dn) { e.target.value = spec.scope.type; return; }
+      spec.scope = { type: 'custom', dn: dn.trim(), subtree: true };
+    } else spec.scope = { type: v };
+    runQuery(kind);
+  } },
+  h('option', { value: 'managed' }, `Mi OU (${S.cfg.managedOuLabel || '…'}) y subOU`),
+  h('option', { value: 'domain' }, 'Todo el dominio (lectura)'),
+  h('option', { value: 'custom' }, spec.scope.type === 'custom' ? `Otra OU: ${spec.scope.dn}` : 'Otra OU…'));
+  scopeSel.value = spec.scope.type;
+
+  const matchSel = h('select', { class: 'select', 'aria-label': 'Tipo de coincidencia', onchange: e => { spec.matchAll = e.target.value === 'all'; ls.presetId = null; runQuery(kind); } },
+    h('option', { value: 'all' }, 'todas'), h('option', { value: 'any' }, 'alguna'));
+  matchSel.value = spec.matchAll ? 'all' : 'any';
+
+  const conds = spec.conditions.map((c, i) => h('span', { class: 'cond' }, condText(kind, c),
+    h('button', { 'aria-label': 'Quitar condición', onclick: () => { spec.conditions.splice(i, 1); ls.presetId = null; runQuery(kind); } }, '×')));
+  const postLabel = spec.post === 'lockedNow' ? 'Bloqueada ahora' : spec.post === 'passwordExpired' ? 'Contraseña caducada ahora' : null;
+
+  const card = h('div', { class: 'card filter' },
+    h('div', { class: 'row' },
+      h('span', { style: { fontWeight: 600, fontSize: '13px', marginRight: '4px' } }, 'Filtro'),
+      h('span', { class: 'small muted' }, 'Coincidir'), matchSel,
+      conds,
+      postLabel ? h('span', { class: 'cond', style: { paddingRight: '12px' } }, h('b', null, postLabel)) : null,
+      spec.rawFilter ? h('span', { class: 'cond' }, 'LDAP ', h('b', { class: 'mono' }, spec.rawFilter), h('button', { 'aria-label': 'Quitar filtro LDAP', onclick: () => { spec.rawFilter = ''; runQuery(kind); } }, '×')) : null,
+      h('button', { class: 'btn sm dashed', onclick: () => { ls.editing = !ls.editing; changed(); } }, '+ Añadir condición'),
+      h('span', { class: 'grow' }),
+      h('span', { class: 'small muted' }, 'Ámbito'), scopeSel,
+      h('button', { class: 'btn sm', onclick: () => saveQuery(kind) }, icon('save', 14), 'Guardar consulta')),
+    ls.editing ? conditionEditor(kind) : null);
+  return card;
+}
+
+function conditionEditor(kind) {
+  const ls = listState(kind);
+  const fields = S.catalogs[kind].fields;
+  const fSel = h('select', { class: 'select', 'aria-label': 'Campo' }, fields.map(f => h('option', { value: f.id }, f.label)));
+  const oSel = h('select', { class: 'select', 'aria-label': 'Operador' });
+  const val = h('input', { class: 'input', placeholder: 'Valor', 'aria-label': 'Valor', style: { width: '240px' } });
+  const groupPick = h('span', { class: 'row' });
+  const sync = () => {
+    const f = fieldDef(kind, fSel.value);
+    oSel.replaceChildren(...(OPS[f.kind.type] || []).map(([v, l]) => h('option', { value: v }, l)));
+    syncVal();
+  };
+  const syncVal = () => {
+    const f = fieldDef(kind, fSel.value);
+    val.hidden = NO_VALUE.has(oSel.value);
+    val.type = ['fileTime', 'genTime'].includes(f.kind.type) ? 'number' : 'text';
+    val.placeholder = f.kind.type === 'memberOf' ? 'Nombre del grupo (pulsa Buscar)' : val.type === 'number' ? 'Días' : 'Valor';
+    groupPick.replaceChildren();
+    if (f.kind.type === 'memberOf') groupPick.append(h('button', { class: 'btn sm', onclick: findGroup }, 'Buscar grupo'));
+  };
+  const findGroup = async () => {
+    if (val.value.trim().length < 2) return toast('Escribe al menos 2 letras del grupo', true);
+    try {
+      const hits = (await call('global_search', { text: val.value })).filter(x => x.kind === 'group');
+      if (!hits.length) return toast('No hay grupos con ese nombre', true);
+      const sel = h('select', { class: 'select', 'aria-label': 'Grupo encontrado', onchange: () => { val.value = sel.value; } },
+        hits.map(x => h('option', { value: x.dn }, `${x.name} · ${x.detail}`)));
+      val.value = hits[0].dn;
+      groupPick.replaceChildren(sel);
+    } catch (e) { toast(errText(e), true); }
+  };
+  fSel.addEventListener('change', sync);
+  oSel.addEventListener('change', syncVal);
+  sync();
+  const add = () => {
+    const c = { field: fSel.value, op: oSel.value, value: NO_VALUE.has(oSel.value) ? '' : val.value.trim() };
+    if (!NO_VALUE.has(c.op) && !c.value) return toast('Falta el valor', true);
+    ls.spec.conditions.push(c); ls.presetId = null; ls.editing = false;
+    runQuery(kind);
+  };
+  val.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
+  const raw = h('input', { class: 'input mono', placeholder: '(&(title=Jefe*)(l=Murcia))', value: ls.spec.rawFilter || '', style: { width: '360px' }, 'aria-label': 'Filtro LDAP avanzado' });
+  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+    h('div', { class: 'editor' }, fSel, oSel, val, groupPick, h('button', { class: 'btn sm pri', onclick: add }, 'Añadir'), h('button', { class: 'btn sm ghost', onclick: () => { ls.editing = false; changed(); } }, 'Cancelar')),
+    h('div', { class: 'editor' }, h('span', { class: 'small muted' }, 'Avanzado: filtro LDAP adicional'), raw,
+      h('button', { class: 'btn sm', onclick: () => { ls.spec.rawFilter = raw.value.trim(); ls.presetId = null; ls.editing = false; runQuery(kind); } }, 'Aplicar')));
+}
+
+async function saveQuery(kind) {
+  const ls = listState(kind);
+  const name = await askText('Guardar consulta', 'Nombre de la consulta', ls.savedName || '', 'Bloqueados de Contabilidad');
+  if (!name) return;
+  try {
+    const spec = { ...ls.spec, columns: columnsFor(kind), rawFilter: ls.spec.rawFilter || null };
+    await call('saved_save', { name, spec });
+    ls.savedName = name.trim();
+    toast(`Consulta «${name.trim()}» guardada`);
+    changed();
+  } catch (e) { toast(errText(e), true); }
+}
+
+// ------------------------------------------------------------------ resultados
+function viewRows(ls) {
+  const r = ls.result;
+  if (!r) return { cols: [], rows: [] };
+  const cols = r.columns.map((c, i) => ({ ...c, i }));
+  let rows = r.rows.map(row => ({ ...row, cells: [...row.cells] }));
+  if (ls.realLL) {
+    cols.push({ id: '__real', label: 'Último inicio real', mono: false, i: cols.length });
+    rows.forEach(row => row.cells.push(ls.realLL[row.dn.toLowerCase()] || { t: 'Nunca', k: '0' }));
+  }
+  const q = ls.quick.trim().toLowerCase();
+  if (q) rows = rows.filter(row => row.cells.some(c => c.t.toLowerCase().includes(q)));
+  if (ls.sort) {
+    const { i, dir } = ls.sort;
+    rows.sort((a, b) => {
+      const x = a.cells[i]?.k ?? a.cells[i]?.t.toLowerCase() ?? '';
+      const y = b.cells[i]?.k ?? b.cells[i]?.t.toLowerCase() ?? '';
+      return (x < y ? -1 : x > y ? 1 : 0) * dir;
+    });
+  }
+  return { cols, rows };
+}
+
+function resultsBlock(kind) {
+  const ls = listState(kind);
+  const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
+  if (ls.loading) { wrap.append(h('div', { class: 'card empty' }, spinner(), ' Consultando el directorio…')); return wrap; }
+  if (ls.error) { wrap.append(h('div', { class: 'err' }, ls.error)); return wrap; }
+  if (!ls.result) { wrap.append(h('div', { class: 'card empty' }, S.domain ? 'Elige una consulta rápida o añade condiciones.' : 'Esperando la conexión con el dominio…')); return wrap; }
+
+  const r = ls.result;
+  const tableBox = h('div', { class: 'card' });
+  const pager = h('div', { class: 'pager' });
+  const countLine = h('div', { class: 'small muted grow' });
+  const draw = () => drawTable(kind, tableBox, pager, countLine);
+
+  const quick = h('input', { class: 'input', placeholder: 'Filtrar en los resultados…', value: ls.quick, 'aria-label': 'Filtrar en los resultados', style: { width: '220px' } });
+  quick.addEventListener('input', () => { ls.quick = quick.value; ls.page = 0; draw(); });
+
+  const realBtn = ['user', 'computer'].includes(kind)
+    ? h('button', { class: 'btn', disabled: ls.realLoading, title: 'lastLogon no se replica: se pregunta a cada controlador de dominio', onclick: () => realLastLogon(kind) },
+      ls.realLoading ? spinner() : icon('clock', 15), ls.realLL ? 'Último inicio real ✓' : 'Último inicio real')
+    : null;
+
+  const colsBtn = h('div', { style: { position: 'relative' } },
+    h('button', { class: 'btn', onclick: () => { ls.showCols = !ls.showCols; changed(); } }, icon('columns', 15), 'Columnas'),
+    ls.showCols ? columnsPopover(kind) : null);
+
+  const exp = fmt => h('button', { class: 'btn', onclick: () => doExport(kind, fmt) }, icon('download', 15), { csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' }[fmt]);
+
+  add(wrap,
+    h('div', { class: 'row', style: { gap: '10px' } }, countLine, quick, realBtn, colsBtn,
+      h('span', { style: { width: '1px', height: '24px', background: 'var(--line)' } }), exp('csv'), exp('xlsx'), exp('pdf')),
+    r.truncated ? h('div', { class: 'note' }, `Se han traído los primeros ${r.rows.length} resultados (límite de Ajustes). Afina el filtro para ver el resto.`) : null,
+    tableBox, pager);
+  draw();
+  return wrap;
+}
+
+function add(el, ...kids) { el.append(...kids.filter(Boolean)); }
+
+function drawTable(kind, box, pager, countLine) {
+  const ls = listState(kind);
+  const r = ls.result;
+  const { cols, rows } = viewRows(ls);
+  countLine.textContent = `${rows.length}${rows.length !== r.rows.length ? ` de ${r.rows.length}` : ''} resultado${rows.length === 1 ? '' : 's'} · ${(r.elapsedMs / 1000).toFixed(1).replace('.', ',')} s · ${scopeLabel(ls.spec)}`;
+  if (!rows.length) { box.replaceChildren(h('div', { class: 'empty' }, 'Ningún objeto cumple el filtro.')); pager.replaceChildren(); return; }
+  const pages = Math.ceil(rows.length / PAGE);
+  ls.page = Math.min(ls.page, pages - 1);
+  const slice = rows.slice(ls.page * PAGE, (ls.page + 1) * PAGE);
+  const th = c => h('th', { scope: 'col', onclick: () => {
+    ls.sort = ls.sort?.i === c.i ? { i: c.i, dir: -ls.sort.dir } : { i: c.i, dir: 1 };
+    drawTable(kind, box, pager, countLine);
+  } }, c.label, ls.sort?.i === c.i ? h('span', { class: 'arr' }, ls.sort.dir > 0 ? '▲' : '▼') : null);
+  const td = (c, cell, row, first) => {
+    let content = cell?.tone ? chip(cell.t, cell.tone) : (cell?.t || '');
+    if (first) return h('td', { title: row.dn }, h('b', { style: { fontWeight: 500 } }, content),
+      row.inManaged ? null : h('span', { class: 'lock', title: 'Fuera de tu OU delegada: solo lectura' }, icon('lock', 12)));
+    return h('td', { class: c.mono ? 'mono' : null, title: cell?.t || null }, content);
+  };
+  const table = h('table', { class: 't' },
+    h('thead', null, h('tr', null, cols.map(th))),
+    h('tbody', null, slice.map(row => h('tr', {
+      class: ls.selected === row.dn ? 'sel' : null, tabindex: 0,
+      onclick: () => { ls.selected = row.dn; openDetail(row.dn); },
+      onkeydown: e => { if (e.key === 'Enter') { ls.selected = row.dn; openDetail(row.dn); } },
+    }, cols.map((c, j) => td(c, row.cells[c.i], row, j === 0))))));
+  box.replaceChildren(h('div', { class: 'tbl-wrap' }, table));
+  pager.replaceChildren(
+    h('span', null, 'El candado marca objetos fuera de tu OU delegada: se pueden consultar, no modificar.'),
+    pages > 1 ? h('span', { class: 'row' },
+      h('button', { class: 'btn sm', disabled: ls.page === 0, onclick: () => { ls.page--; drawTable(kind, box, pager, countLine); } }, 'Anterior'),
+      `Mostrando ${ls.page * PAGE + 1}–${Math.min((ls.page + 1) * PAGE, rows.length)} de ${rows.length}`,
+      h('button', { class: 'btn sm', disabled: ls.page >= pages - 1, onclick: () => { ls.page++; drawTable(kind, box, pager, countLine); } }, 'Siguiente'))
+      : h('span', null, `Mostrando ${rows.length}`));
+}
+
+function columnsPopover(kind) {
+  const cat = S.catalogs[kind];
+  const current = new Set(columnsFor(kind));
+  const boxes = cat.columns.map(c => ({ c, el: h('input', { type: 'checkbox', checked: current.has(c.id) }) }));
+  const apply = async () => {
+    const cols = boxes.filter(b => b.el.checked).map(b => b.c.id);
+    if (!cols.length) return toast('Deja al menos una columna', true);
+    S.cfg = await call('update_settings', { s: { columns: [kind, cols] } });
+    listState(kind).showCols = false;
+    runQuery(kind);
+  };
+  const reset = async () => {
+    S.cfg = await call('update_settings', { s: { columns: [kind, []] } });
+    listState(kind).showCols = false;
+    runQuery(kind);
+  };
+  return h('div', { class: 'card pop' },
+    h('div', { style: { fontWeight: 600, marginBottom: '4px' } }, 'Columnas visibles'),
+    boxes.map(b => h('label', { class: 'check' }, b.el, b.c.label)),
+    h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn sm pri', onclick: apply }, 'Aplicar'), h('button', { class: 'btn sm ghost', onclick: reset }, 'Por defecto')));
+}
+
+async function realLastLogon(kind) {
+  const ls = listState(kind);
+  ls.realLoading = true; changed();
+  try {
+    ls.realLL = await call('real_last_logon_bulk', { spec: ls.lastSpec });
+    toast('Último inicio real calculado consultando todos los controladores');
+  } catch (e) { toast(errText(e), true); }
+  ls.realLoading = false; changed();
+}
+
+async function doExport(kind, format) {
+  const ls = listState(kind);
+  const { cols, rows } = viewRows(ls);
+  const preset = S.predefined.find(p => p.id === ls.presetId);
+  const title = `${KINDS[kind].label}${preset && preset.label !== 'Todos' ? ' · ' + preset.label : ''}${ls.savedName ? ' · ' + ls.savedName : ''}`;
+  const table = {
+    title,
+    meta: [
+      ['Dominio', S.domain?.locator?.dnsDomain || ''],
+      ['Ámbito', ls.result.base],
+      ['Filtro LDAP', ls.result.filter],
+      ['Generado por', S.domain?.identity || ''],
+      ['Fecha', fmtDate()],
+      ['Resultados', String(rows.length)],
+    ],
+    headers: cols.map(c => c.label),
+    rows: rows.map(r => cols.map(c => r.cells[c.i]?.t || '')),
+  };
+  try {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const path = await call('export_table', { table, format, fileName: `${title.replace(/ · /g, ' - ')} ${stamp}` });
+    if (path) toast(`Exportado: ${path}`);
+  } catch (e) { toast(errText(e), true); }
+}

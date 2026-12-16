@@ -1,0 +1,247 @@
+// Datos ficticios para ver la interfaz sin Tauri ni dominio (abrir index.html en un navegador).
+// No se usa nunca dentro de la aplicación de escritorio.
+
+const DOM = 'DC=corp,DC=local';
+const OUS = [
+  ['Sedes', 1, false], ['Sede Norte', 2, true], ['Usuarios', 3, true], ['Equipos', 3, true], ['Grupos', 3, true],
+  ['Sede Sur', 2, false], ['Servicios Centrales', 1, false], ['Admins TI', 1, false],
+];
+const ouDn = {
+  'Sedes': `OU=Sedes,${DOM}`, 'Sede Norte': `OU=Sede Norte,OU=Sedes,${DOM}`,
+  'Usuarios': `OU=Usuarios,OU=Sede Norte,OU=Sedes,${DOM}`, 'Equipos': `OU=Equipos,OU=Sede Norte,OU=Sedes,${DOM}`,
+  'Grupos': `OU=Grupos,OU=Sede Norte,OU=Sedes,${DOM}`, 'Sede Sur': `OU=Sede Sur,OU=Sedes,${DOM}`,
+  'Servicios Centrales': `OU=Servicios Centrales,${DOM}`, 'Admins TI': `OU=Admins TI,${DOM}`,
+};
+const MANAGED = ouDn['Sede Norte'];
+const day = 86400000;
+const now = Date.now();
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const pickOne = a => a[Math.floor(rnd() * a.length)];
+
+const NAMES = ['Ana García López', 'Bruno Martín Ruiz', 'Carmen Ortega Díaz', 'David Navarro Gil', 'Elena Romero Sanz', 'Francisco Herrera Vidal', 'Gloria Iglesias Moreno', 'Héctor Molina Castro', 'Irene Prieto Lozano', 'Javier Cano Rubio', 'Laura Méndez Soler', 'Manuel Vega Pastor', 'Nuria Campos Reyes', 'Óscar Fuentes Marín', 'Paula Serrano Calvo', 'Raúl Domínguez Peña', 'Sara Ibáñez Crespo', 'Tomás León Garrido', 'Úrsula Pardo Nieto', 'Víctor Rojas Medina', 'Pablo García Ferrer', 'Marta Lorenzo Gallego', 'Diego Santos Vicente', 'Lucía Benítez Mora'];
+const DEPTS = ['Contabilidad', 'Compras', 'Personal', 'Mantenimiento', 'Administración', 'Informática'];
+const users = NAMES.map((n, i) => {
+  const [g, s1] = n.split(' ');
+  const sam = (g[0] + s1).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+  const ou = i >= 20 ? (i % 2 ? 'Servicios Centrales' : 'Sede Sur') : 'Usuarios';
+  const last = i === 3 ? 87 : i === 4 ? 75 : i === 13 ? 140 : i === 17 ? null : Math.floor(rnd() * 6);
+  return {
+    kind: 'user', dn: `CN=${n},${ouDn[ou]}`, name: n, sam, mail: `${sam}@corp.local`, dept: pickOne(DEPTS), title: pickOne(['Técnico', 'Administrativo', 'Jefe de sección', 'Auxiliar']),
+    disabled: i === 4 || i === 13, locked: i === 0, neverExp: i === 2 || i === 9, pwdDays: Math.floor(rnd() * 120), last: last === null ? null : now - last * day,
+    created: now - (30 + Math.floor(rnd() * 900)) * day, groups: [],
+  };
+});
+const OS = ['Windows 11 Pro', 'Windows 11 Pro', 'Windows 10 Pro', 'Windows Server 2022 Standard'];
+const computers = Array.from({ length: 18 }, (_, i) => {
+  const name = i < 14 ? `PC-NOR-${String(i + 1).padStart(3, '0')}` : `SRV-SUR-0${i - 13}`;
+  const ou = i < 14 ? 'Equipos' : 'Sede Sur';
+  return { kind: 'computer', dn: `CN=${name},${ouDn[ou]}`, name, sam: name + '$', os: i >= 14 ? OS[3] : pickOne(OS.slice(0, 3)), ver: '10.0 (22631)', dns: `${name.toLowerCase()}.corp.local`, disabled: i === 6, last: now - (i === 5 ? 120 : Math.floor(rnd() * 10)) * day, created: now - 400 * day, groups: [] };
+});
+const groups = ['GG-Contabilidad-Norte', 'GG-Compras-Norte', 'GG-Impresoras-Norte', 'GG-VPN', 'GL-Carpeta-Compartida', 'GG-Vacío-Pruebas'].map((name, i) => ({
+  kind: 'group', dn: `CN=${name},${ouDn[i < 3 || i === 5 ? 'Grupos' : 'Servicios Centrales']}`, name, sam: name, security: i !== 4, scope: name.startsWith('GL') ? 'Dominio local' : 'Global', members: [], created: now - 600 * day,
+}));
+users.forEach((u, i) => {
+  const g = groups[u.dept === 'Contabilidad' ? 0 : u.dept === 'Compras' ? 1 : 2];
+  g.members.push(u.dn); u.groups.push(g.dn);
+  if (i % 3 === 0) { groups[3].members.push(u.dn); u.groups.push(groups[3].dn); }
+});
+const ous = OUS.map(([name, depth, w]) => ({ kind: 'ou', dn: ouDn[name], name, depth, writable: w }));
+const ALL = [...users, ...computers, ...groups, ...ous];
+
+const under = (dn, base) => dn.toLowerCase() === base.toLowerCase() || dn.toLowerCase().endsWith(',' + base.toLowerCase());
+const fmt = t => t ? new Date(t).toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+const ouPath = dn => dn.split(',').slice(1).filter(x => !x.startsWith('DC=')).map(x => x.split('=')[1]).reverse().join(' › ');
+const rdn = dn => dn.split(',')[0].split('=')[1];
+
+function status(o) {
+  const c = o.kind === 'computer';
+  if (o.disabled) return { t: c ? 'Deshabilitado' : 'Deshabilitada', tone: 'neu' };
+  if (o.locked) return { t: 'Bloqueada', tone: 'bad' };
+  if (!o.last) return { t: 'Nunca ha iniciado sesión', tone: 'warn' };
+  const d = Math.floor((now - o.last) / day);
+  if (d > cfg.inactiveDays) return { t: `${c ? 'Inactivo' : 'Inactiva'} · ${d} días`, tone: 'warn' };
+  if (o.neverExp) return { t: 'Contraseña no caduca', tone: 'warn' };
+  return { t: c ? 'Activo' : 'Activa', tone: 'ok' };
+}
+
+function cell(col, o) {
+  switch (col) {
+    case 'nombre': return { t: o.name };
+    case 'cuenta': return { t: o.sam || '' };
+    case 'correo': return { t: o.mail || '' };
+    case 'upn': return { t: o.mail || '' };
+    case 'departamento': return { t: o.dept || '' };
+    case 'cargo': return { t: o.title || '' };
+    case 'so': return { t: o.os || '' };
+    case 'so_version': return { t: o.ver || '' };
+    case 'dns': return { t: o.dns || '' };
+    case 'estado': return status(o);
+    case 'ultimo_inicio': return o.last ? { t: fmt(o.last), k: new Date(o.last).toISOString() } : { t: 'Nunca', k: '0' };
+    case 'pwd_edad': return o.neverExp ? { t: 'No caduca', tone: 'warn' } : { t: `${o.pwdDays} días`, k: String(o.pwdDays).padStart(8, '0') };
+    case 'creado': return { t: fmt(o.created), k: new Date(o.created).toISOString() };
+    case 'ou': return { t: ouPath(o.dn) };
+    case 'dn': return { t: o.dn };
+    case 'tipo_grupo': return { t: `${o.security ? 'Seguridad' : 'Distribución'} · ${o.scope}` };
+    case 'miembros': return { t: String(o.members.length), k: String(o.members.length).padStart(8, '0') };
+    case 'grupos': return { t: String(o.groups?.length || 0) };
+    default: return { t: '' };
+  }
+}
+
+function matches(o, c) {
+  const val = (c.value || '').toLowerCase();
+  const text = { nombre: o.name, cuenta: o.sam, correo: o.mail, departamento: o.dept, cargo: o.title, so: o.os, descripcion: '' }[c.field];
+  switch (c.op) {
+    case 'contains': return (text || '').toLowerCase().includes(val);
+    case 'equals': return (text || '').toLowerCase() === val;
+    case 'notEquals': return c.field === 'miembro_de' ? !(o.groups || []).includes(c.value) : (text || '').toLowerCase() !== val;
+    case 'startsWith': return (text || '').toLowerCase().startsWith(val);
+    case 'endsWith': return (text || '').toLowerCase().endsWith(val);
+    case 'present': return c.field === 'ultimo_inicio' ? !!o.last : !!text;
+    case 'absent': return c.field === 'ultimo_inicio' ? !o.last : c.field === 'gestor' ? true : !text;
+    case 'isTrue': case 'isFalse': {
+      const v = { deshabilitada: o.disabled, pwd_no_caduca: o.neverExp, tiene_miembros: o.members?.length > 0, seguridad: o.security }[c.field] || false;
+      return c.op === 'isTrue' ? v : !v;
+    }
+    case 'olderThan': { const t = c.field === 'creado' ? o.created : o.last; return !t || (now - t) / day > +c.value; }
+    case 'newerThan': { const t = c.field === 'creado' ? o.created : o.last; return !!t && (now - t) / day < +c.value; }
+    case 'memberOf': case 'memberOfNested': return (o.groups || []).includes(c.value);
+    default: return true;
+  }
+}
+
+const defaults = {
+  user: ['nombre', 'cuenta', 'departamento', 'estado', 'ultimo_inicio', 'pwd_edad', 'ou'],
+  computer: ['nombre', 'cuenta', 'so', 'estado', 'ultimo_inicio', 'ou'],
+  group: ['nombre', 'cuenta', 'tipo_grupo', 'miembros', 'ou'],
+  ou: ['nombre', 'descripcion', 'ou'],
+};
+const LABELS = { nombre: 'Nombre', cuenta: 'Cuenta', upn: 'Inicio de sesión (UPN)', correo: 'Correo', departamento: 'Departamento', cargo: 'Cargo', so: 'Sistema operativo', so_version: 'Versión SO', dns: 'Nombre DNS', estado: 'Estado', ultimo_inicio: 'Último inicio (replicado)', pwd_edad: 'Edad contraseña', creado: 'Creado', ou: 'OU', dn: 'DN', tipo_grupo: 'Tipo de grupo', miembros: 'Miembros', grupos: 'Nº grupos', descripcion: 'Descripción' };
+const MONO = new Set(['cuenta', 'upn', 'dns', 'so_version', 'dn']);
+const COLS_BY_KIND = {
+  user: ['nombre', 'cuenta', 'upn', 'correo', 'departamento', 'cargo', 'descripcion', 'estado', 'ultimo_inicio', 'pwd_edad', 'grupos', 'creado', 'ou', 'dn'],
+  computer: ['nombre', 'cuenta', 'so', 'so_version', 'dns', 'descripcion', 'estado', 'ultimo_inicio', 'grupos', 'creado', 'ou', 'dn'],
+  group: ['nombre', 'cuenta', 'correo', 'tipo_grupo', 'miembros', 'descripcion', 'creado', 'ou', 'dn'],
+  ou: ['nombre', 'descripcion', 'creado', 'ou', 'dn'],
+};
+const F = (id, label, type, kinds) => ({ id, label, kind: { type }, kinds });
+const FIELDS = [
+  F('nombre', 'Nombre', 'text', 'ucgo'), F('cuenta', 'Cuenta (sAMAccountName)', 'text', 'ucg'), F('correo', 'Correo', 'text', 'ug'),
+  F('departamento', 'Departamento', 'text', 'u'), F('cargo', 'Cargo', 'text', 'u'), F('so', 'Sistema operativo', 'text', 'c'),
+  F('descripcion', 'Descripción', 'text', 'ucgo'), F('deshabilitada', 'Deshabilitada', 'uacFlag', 'uc'), F('pwd_no_caduca', 'Contraseña no caduca', 'uacFlag', 'u'),
+  F('ultimo_inicio', 'Último inicio (replicado)', 'fileTime', 'uc'), F('creado', 'Creado', 'genTime', 'ucgo'),
+  F('miembro_de', 'Miembro del grupo', 'memberOf', 'ucg'), F('tiene_miembros', 'Tiene miembros', 'hasMembers', 'g'), F('seguridad', 'Grupo de seguridad', 'groupSecurity', 'g'),
+];
+const K = { user: 'u', computer: 'c', group: 'g', ou: 'o' };
+
+let cfg = { managedOu: null, managedOuLabel: null, serverOverride: null, useLdaps: false, pageSize: 500, maxResults: 20000, inactiveDays: 90, theme: 'system', pdfStyle: 'sencillo', columns: {} };
+try { Object.assign(cfg, JSON.parse(localStorage.getItem('consola-ad-demo-cfg') || '{}')); } catch { /* sin almacenamiento */ }
+const persist = () => { try { localStorage.setItem('consola-ad-demo-cfg', JSON.stringify(cfg)); } catch { /* nada */ } };
+let saved = [];
+const audit = [];
+const domain = {
+  locator: { dnsDomain: 'corp.local', dcFqdn: 'dc01.corp.local', dcSite: 'Sede-Norte', clientSite: 'Sede-Norte', sessionUser: 'CORP\\admin.lperez', source: 'windows' },
+  defaultNc: DOM, configNc: `CN=Configuration,${DOM}`, netbios: 'CORP', server: 'dc01.corp.local', identity: 'CORP\\admin.lperez',
+  userDn: `CN=Luis Pérez (admin),${ouDn['Admins TI']}`, channel: 'Kerberos · LDAP sellado', connectMs: 38,
+};
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const P = (id, label, kind, conditions = [], post = null, columns = []) => ({ id, label, kind, spec: { kind, scope: { type: 'managed' }, matchAll: true, conditions, rawFilter: null, columns, post } });
+const C = (field, op, value = '') => ({ field, op, value });
+
+const handlers = {
+  get_state: () => ({ config: cfg, domain: null, version: '0.1.0' }),
+  connect: async () => { await wait(400); return domain; },
+  update_settings: ({ s }) => {
+    for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
+    persist(); return cfg;
+  },
+  list_ous: async () => { await wait(300); return ous.map(o => ({ dn: o.dn, name: o.name, path: [ouPath(o.dn), o.name].filter(Boolean).join(' › '), depth: o.depth, description: null, createClasses: o.writable ? ['user', 'computer', 'group'] : [], writableAttrs: o.writable ? 40 : 0, writable: o.writable, hasMe: o.name === 'Admins TI' })); },
+  check_ou: async ({ dn }) => { await wait(400); const w = under(dn, MANAGED); return { dn, users: users.filter(u => under(u.dn, dn)).length, computers: computers.filter(u => under(u.dn, dn)).length, groups: groups.filter(u => under(u.dn, dn)).length, createClasses: w ? ['user', 'computer', 'group'] : [], userWritable: w ? Array(38).fill('x') : [], computerWritable: w ? Array(12).fill('x') : [], canResetPassword: w, canUnlock: w, canEnableDisable: w, domainControllers: ['dc01.corp.local', 'dc02.corp.local', 'dc03.corp.local'] }; },
+  set_managed_ou: ({ dn, label }) => { cfg.managedOu = dn; cfg.managedOuLabel = label; persist(); audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action: 'elegir OU', target: dn, detail: '' }); return cfg; },
+  catalog: ({ kind }) => ({ columns: COLS_BY_KIND[kind].map(id => ({ id, label: LABELS[id], default: defaults[kind].includes(id), mono: MONO.has(id) })), defaults: defaults[kind], fields: FIELDS.filter(f => f.kinds.includes(K[kind])) }),
+  predefined: () => [
+    P('u_todos', 'Todos', 'user'), P('u_bloqueados', 'Bloqueados', 'user', [], 'lockedNow'), P('u_deshabilitados', 'Deshabilitados', 'user', [C('deshabilitada', 'isTrue')]),
+    P('u_pwd_no_caduca', 'Contraseña no caduca', 'user', [C('pwd_no_caduca', 'isTrue'), C('deshabilitada', 'isFalse')]),
+    P('u_inactivos', 'Inactivos', 'user', [C('ultimo_inicio', 'olderThan', String(cfg.inactiveDays)), C('deshabilitada', 'isFalse')]),
+    P('u_nunca', 'Nunca iniciaron sesión', 'user', [C('ultimo_inicio', 'absent')]), P('u_nuevos', 'Creados últimos 30 días', 'user', [C('creado', 'newerThan', '30')]),
+    P('c_todos', 'Todos', 'computer'), P('c_deshabilitados', 'Deshabilitados', 'computer', [C('deshabilitada', 'isTrue')]),
+    P('c_inactivos', 'Inactivos', 'computer', [C('ultimo_inicio', 'olderThan', String(cfg.inactiveDays)), C('deshabilitada', 'isFalse')]),
+    P('c_servidores', 'Servidores', 'computer', [C('so', 'contains', 'Server')]), P('c_win11', 'Windows 11', 'computer', [C('so', 'contains', 'Windows 11')]),
+    P('g_todos', 'Todos', 'group'), P('g_vacios', 'Vacíos', 'group', [C('tiene_miembros', 'isFalse')]), P('g_seguridad', 'De seguridad', 'group', [C('seguridad', 'isTrue')]),
+  ],
+  run_query: async ({ spec }) => {
+    await wait(250);
+    const base = spec.scope.type === 'domain' ? DOM : spec.scope.type === 'custom' ? spec.scope.dn : cfg.managedOu;
+    let list = ALL.filter(o => o.kind === spec.kind && under(o.dn, base));
+    if (spec.conditions.length) list = list.filter(o => spec.matchAll ? spec.conditions.every(c => matches(o, c)) : spec.conditions.some(c => matches(o, c)));
+    if (spec.post === 'lockedNow') list = list.filter(o => o.locked);
+    const cols = spec.columns.length ? spec.columns : defaults[spec.kind];
+    return {
+      columns: cols.map(id => ({ id, label: LABELS[id] || id, mono: MONO.has(id) })),
+      rows: list.map(o => ({ dn: o.dn, kind: o.kind, inManaged: under(o.dn, cfg.managedOu || ''), cells: cols.map(c => cell(c, o)) })).sort((a, b) => a.cells[0].t.localeCompare(b.cells[0].t)),
+      truncated: false, elapsedMs: 180 + Math.floor(rnd() * 300), filter: '(&(objectCategory=person)(objectClass=user))', base,
+    };
+  },
+  real_last_logon_bulk: async ({ spec }) => {
+    await wait(700);
+    const out = {};
+    ALL.filter(o => o.kind === spec.kind).forEach(o => { if (o.last) { const t = o.last + Math.floor(rnd() * 5) * 3600000; out[o.dn.toLowerCase()] = { t: `${fmt(t)} · DC0${1 + Math.floor(rnd() * 3)}`, k: new Date(t).toISOString() }; } });
+    return out;
+  },
+  global_search: async ({ text }) => {
+    await wait(150);
+    const q = text.toLowerCase();
+    return ALL.filter(o => o.kind !== 'ou' && (o.name.toLowerCase().includes(q) || (o.sam || '').toLowerCase().includes(q))).slice(0, 30).map(o => ({
+      dn: o.dn, kind: o.kind, name: o.name, account: o.sam, detail: [o.dept || o.os, ouPath(o.dn)].filter(Boolean).join(' · '), inManaged: under(o.dn, cfg.managedOu || ''),
+      status: ['user', 'computer'].includes(o.kind) ? status(o) : null,
+    }));
+  },
+  get_object: async ({ dn }) => {
+    await wait(200);
+    const o = ALL.find(x => x.dn === dn) || ous.find(x => x.dn === dn);
+    if (!o) throw 'el objeto ya no existe';
+    const inManaged = under(o.dn, cfg.managedOu || '');
+    const it = (label, value, mono = false) => value ? { label, value, mono } : null;
+    const sec = (title, items) => ({ title, items: items.filter(Boolean) });
+    const sections = o.kind === 'user' ? [
+      sec('Identidad', [it('Nombre para mostrar', o.name), it('Cuenta', o.sam, true), it('UPN', o.mail, true), it('Correo', o.mail)]),
+      sec('Organización', [it('Cargo', o.title), it('Departamento', o.dept), it('Empresa', 'Organismo de ejemplo')]),
+      sec('Cuenta', [it('Último inicio (replicado)', o.last ? fmt(o.last) : 'Nunca'), it('Contraseña cambiada', fmt(now - o.pwdDays * day)), it('Contraseña no caduca', o.neverExp ? 'Sí' : 'No'), it('Caducidad cuenta', 'Nunca')]),
+      sec('Registro', [it('Creado', fmt(o.created)), it('DN', o.dn, true)]),
+    ] : o.kind === 'computer' ? [
+      sec('Equipo', [it('Nombre', o.name, true), it('Nombre DNS', o.dns, true), it('Sistema operativo', o.os), it('Versión', o.ver, true)]),
+      sec('Cuenta de equipo', [it('Último inicio (replicado)', fmt(o.last)), it('Contraseña de equipo cambiada', fmt(now - 12 * day))]),
+      sec('Registro', [it('Creado', fmt(o.created)), it('DN', o.dn, true)]),
+    ] : [sec('General', [it('Nombre', o.name), it('Tipo', o.kind === 'group' ? `${o.security ? 'Seguridad' : 'Distribución'} · ${o.scope}` : 'Unidad organizativa'), it('DN', o.dn, true)])];
+    const link = d => ({ dn: d, name: rdn(d), detail: ouPath(d) });
+    return {
+      dn, kind: o.kind, kindLabel: { user: 'Usuario', computer: 'Equipo', group: 'Grupo', ou: 'Unidad organizativa' }[o.kind], name: o.name,
+      subtitle: o.kind === 'user' ? `${o.title} · ${o.dept} · ${o.mail}` : o.kind === 'computer' ? `${o.dns} · ${o.os}` : '',
+      status: ['user', 'computer'].includes(o.kind) ? status(o) : null, ouPath: ouPath(dn), inManaged,
+      sections, memberOf: (o.groups || []).map(link), members: (o.members || []).map(link), membersTruncated: false,
+      writableAttrs: inManaged ? Array(38).fill('x') : [],
+      raw: [['cn', o.name], ['distinguishedname', o.dn], ['samaccountname', o.sam || ''], ['objectclass', o.kind === 'computer' ? 'top\nperson\norganizationalPerson\nuser\ncomputer' : 'top\nperson\norganizationalPerson\nuser'], ['whencreated', new Date(o.created).toISOString()]].map(([label, value]) => ({ label, value, mono: true })),
+    };
+  },
+  real_last_logon: async ({ dn }) => {
+    await wait(600);
+    const o = ALL.find(x => x.dn === dn);
+    const per = ['dc01.corp.local', 'dc02.corp.local', 'dc03.corp.local'].map((dc, i) => ({ dc, value: o?.last ? fmt(o.last - i * 3 * 3600000) : null, error: null }));
+    return { best: per[0].value, bestDc: o?.last ? 'dc01.corp.local' : null, perDc: per };
+  },
+  saved_list: () => saved,
+  saved_save: ({ name, spec }) => { saved = saved.filter(s => s.name !== name); saved.push({ id: saved.length + 1, name, spec, created: new Date().toISOString() }); return saved.length; },
+  saved_delete: ({ id }) => { saved = saved.filter(s => s.id !== id); },
+  audit_list: () => audit,
+  export_table: ({ table, format }) => {
+    audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action: 'exportar', target: table.title, detail: `${format}, ${table.rows.length} filas (demostración: no se guarda archivo)` });
+    return null;
+  },
+};
+
+export async function invoke(cmd, args) {
+  const fn = handlers[cmd];
+  if (!fn) throw `orden desconocida: ${cmd}`;
+  return structuredClone(await fn(args || {}));
+}

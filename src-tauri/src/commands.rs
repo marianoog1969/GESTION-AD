@@ -1,0 +1,259 @@
+//! Órdenes que la interfaz invoca. Toda la lógica vive en `adcore`.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+
+use adcore::attrs::{self, ColumnDef, FieldDef, RenderCtx};
+use adcore::client::{DomainInfo, ObjectDetail, OuCheck, OuNode, RealLastLogon, SearchHit};
+use adcore::config::AppConfig;
+use adcore::export::{self, ExportTable, Format};
+use adcore::model::{Cell, ObjectKind};
+use adcore::predefined::{self, Predefined};
+use adcore::query::{QueryResult, QuerySpec};
+use adcore::store::{AuditEntry, SavedQuery};
+use adcore::{AdClient, AdError};
+use serde::{Deserialize, Serialize};
+use tauri::State;
+use tauri_plugin_dialog::DialogExt;
+
+use crate::AppState;
+
+type R<T> = Result<T, AdError>;
+
+fn cfg(state: &AppState) -> AppConfig {
+    state.cfg.lock().unwrap().clone()
+}
+
+fn ctx(state: &AppState) -> RenderCtx {
+    RenderCtx { inactive_days: cfg(state).inactive_days }
+}
+
+/// Devuelve el cliente conectado, conectando si hace falta.
+async fn client(state: &AppState) -> R<AdClient> {
+    if let Some(c) = state.client.read().await.as_ref() {
+        return Ok(c.clone());
+    }
+    let c = AdClient::connect(&cfg(state)).await?;
+    *state.client.write().await = Some(c.clone());
+    let _ = state.store.audit(&c.info.identity, "conectar", &c.info.server, &c.info.channel);
+    Ok(c)
+}
+
+fn who(c: &AdClient) -> String {
+    c.info.identity.clone()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppStateOut {
+    config: AppConfig,
+    domain: Option<DomainInfo>,
+    version: &'static str,
+}
+
+#[tauri::command]
+pub async fn get_state(state: State<'_, AppState>) -> R<AppStateOut> {
+    let domain = state.client.read().await.as_ref().map(|c| c.info.clone());
+    Ok(AppStateOut { config: cfg(&state), domain, version: env!("CARGO_PKG_VERSION") })
+}
+
+/// Conecta (o reconecta) con el dominio.
+#[tauri::command]
+pub async fn connect(state: State<'_, AppState>, force: Option<bool>) -> R<DomainInfo> {
+    if force.unwrap_or(false) {
+        *state.client.write().await = None;
+    }
+    Ok(client(&state).await?.info)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsIn {
+    server_override: Option<String>,
+    use_ldaps: Option<bool>,
+    inactive_days: Option<i64>,
+    max_results: Option<usize>,
+    page_size: Option<i32>,
+    theme: Option<String>,
+    pdf_style: Option<String>,
+    columns: Option<(String, Vec<String>)>,
+}
+
+#[tauri::command]
+pub async fn update_settings(state: State<'_, AppState>, s: SettingsIn) -> R<AppConfig> {
+    let (new, reconnect) = {
+        let mut c = state.cfg.lock().unwrap();
+        let before = (c.server_override.clone(), c.use_ldaps, c.page_size, c.max_results);
+        if let Some(v) = s.server_override {
+            c.server_override = Some(v.trim().to_string()).filter(|x| !x.is_empty());
+        }
+        if let Some(v) = s.use_ldaps {
+            c.use_ldaps = v;
+        }
+        if let Some(v) = s.inactive_days {
+            c.inactive_days = v.clamp(1, 3650);
+        }
+        if let Some(v) = s.max_results {
+            c.max_results = v.clamp(100, 200_000);
+        }
+        if let Some(v) = s.page_size {
+            c.page_size = v.clamp(50, 1000);
+        }
+        if let Some(v) = s.theme {
+            c.theme = v;
+        }
+        if let Some(v) = s.pdf_style {
+            c.pdf_style = v;
+        }
+        if let Some((kind, cols)) = s.columns {
+            c.columns.insert(kind, cols);
+        }
+        c.save()?;
+        let after = (c.server_override.clone(), c.use_ldaps, c.page_size, c.max_results);
+        (c.clone(), before != after)
+    };
+    if reconnect {
+        *state.client.write().await = None;
+    }
+    Ok(new)
+}
+
+#[tauri::command]
+pub async fn list_ous(state: State<'_, AppState>) -> R<Vec<OuNode>> {
+    client(&state).await?.list_ous().await
+}
+
+#[tauri::command]
+pub async fn check_ou(state: State<'_, AppState>, dn: String) -> R<OuCheck> {
+    client(&state).await?.check_ou(&dn).await
+}
+
+#[tauri::command]
+pub async fn set_managed_ou(state: State<'_, AppState>, dn: String, label: String) -> R<AppConfig> {
+    let c = client(&state).await?;
+    if c.read(&dn, &["1.1"]).await?.is_none() {
+        return Err(AdError::Query(format!("no existe la OU {dn}")));
+    }
+    let new = {
+        let mut cfg = state.cfg.lock().unwrap();
+        cfg.managed_ou = Some(dn.clone());
+        cfg.managed_ou_label = Some(label);
+        cfg.save()?;
+        cfg.clone()
+    };
+    let _ = state.store.audit(&who(&c), "elegir OU", &dn, "");
+    Ok(new)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Catalog {
+    columns: Vec<&'static ColumnDef>,
+    defaults: Vec<&'static str>,
+    fields: Vec<&'static FieldDef>,
+}
+
+#[tauri::command]
+pub fn catalog(kind: ObjectKind) -> Catalog {
+    Catalog { columns: attrs::columns_for(kind), defaults: attrs::default_columns(kind), fields: attrs::fields_for(kind) }
+}
+
+#[tauri::command]
+pub fn predefined(state: State<'_, AppState>) -> Vec<Predefined> {
+    predefined::all(cfg(&state).inactive_days)
+}
+
+#[tauri::command]
+pub async fn run_query(state: State<'_, AppState>, spec: QuerySpec) -> R<QueryResult> {
+    let c = client(&state).await?;
+    let conf = cfg(&state);
+    c.run_query(&spec, conf.managed_ou.as_deref(), &ctx(&state)).await
+}
+
+#[tauri::command]
+pub async fn real_last_logon_bulk(state: State<'_, AppState>, spec: QuerySpec) -> R<HashMap<String, Cell>> {
+    let c = client(&state).await?;
+    c.real_last_logon_bulk(&spec, cfg(&state).managed_ou.as_deref()).await
+}
+
+#[tauri::command]
+pub async fn global_search(state: State<'_, AppState>, text: String) -> R<Vec<SearchHit>> {
+    let c = client(&state).await?;
+    c.global_search(&text, cfg(&state).managed_ou.as_deref(), &ctx(&state)).await
+}
+
+#[tauri::command]
+pub async fn get_object(state: State<'_, AppState>, dn: String) -> R<ObjectDetail> {
+    let c = client(&state).await?;
+    c.get_object(&dn, cfg(&state).managed_ou.as_deref(), &ctx(&state)).await
+}
+
+#[tauri::command]
+pub async fn real_last_logon(state: State<'_, AppState>, dn: String) -> R<RealLastLogon> {
+    client(&state).await?.real_last_logon(&dn).await
+}
+
+#[tauri::command]
+pub fn saved_list(state: State<'_, AppState>) -> R<Vec<SavedQuery>> {
+    state.store.list_queries()
+}
+
+#[tauri::command]
+pub async fn saved_save(state: State<'_, AppState>, name: String, spec: QuerySpec) -> R<i64> {
+    if name.trim().is_empty() {
+        return Err(AdError::Query("ponle un nombre a la consulta".into()));
+    }
+    spec.build_filter()?;
+    state.store.save_query(&name, &spec)
+}
+
+#[tauri::command]
+pub fn saved_delete(state: State<'_, AppState>, id: i64) -> R<()> {
+    state.store.delete_query(id)
+}
+
+#[tauri::command]
+pub fn audit_list(state: State<'_, AppState>, limit: Option<i64>) -> R<Vec<AuditEntry>> {
+    state.store.audit_list(limit.unwrap_or(500))
+}
+
+/// Pide dónde guardar y exporta. Devuelve la ruta o `None` si se canceló.
+#[tauri::command]
+pub async fn export_table(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+    table: ExportTable,
+    format: Format,
+    file_name: String,
+) -> R<Option<String>> {
+    let (label, ext) = match format {
+        Format::Csv => ("CSV (separado por ;)", "csv"),
+        Format::Xlsx => ("Libro de Excel", "xlsx"),
+        Format::Pdf => ("Documento PDF", "pdf"),
+    };
+    let safe: String = file_name.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect();
+    let picked = app
+        .dialog()
+        .file()
+        .add_filter(label, &[ext])
+        .set_file_name(format!("{safe}.{ext}"))
+        .blocking_save_file();
+    let Some(path) = picked.and_then(|p| p.into_path().ok()) else {
+        return Ok(None);
+    };
+    let path: PathBuf = if path.extension().is_none() { path.with_extension(ext) } else { path };
+    let style = cfg(&state).pdf_style;
+    let t2 = table.clone();
+    let p2 = path.clone();
+    tauri::async_runtime::spawn_blocking(move || export::export(&t2, format, &p2, &style))
+        .await
+        .map_err(|e| AdError::Export(e.to_string()))??;
+    let user = state.client.read().await.as_ref().map(who).unwrap_or_default();
+    let _ = state.store.audit(
+        &user,
+        "exportar",
+        &table.title,
+        &format!("{ext}, {} filas → {}", table.rows.len(), path.display()),
+    );
+    Ok(Some(path.display().to_string()))
+}

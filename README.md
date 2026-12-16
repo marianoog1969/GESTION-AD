@@ -1,0 +1,86 @@
+# Consola AD
+
+Herramienta de escritorio para **consultar** Active Directory (y, en fases siguientes, administrar la OU delegada).
+Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no pide servidor ni contraseña.
+
+## Qué hace esta primera versión (fase 1)
+
+- **Primer arranque**: detecta el dominio (DsGetDcName), autentica con Kerberos (SSPI), lista las OUs marcando
+  dónde tienes permisos de escritura (`allowedChildClassesEffective` / `allowedAttributesEffective`) y comprueba la
+  OU elegida: nº de objetos, si puedes desbloquear, forzar cambio de contraseña, habilitar/deshabilitar y crear objetos.
+- **Listados** de usuarios, equipos, grupos y OUs. Ámbito: tu OU (por defecto), todo el dominio (solo lectura) u otra OU.
+  Los objetos fuera de tu OU llevan un candado.
+- **Consultas rápidas**: bloqueados, deshabilitados, contraseña no caduca, contraseña caducada, inactivos (+N días),
+  nunca iniciaron sesión, creados en 30 días, cuentas con caducidad, contraseña no requerida; equipos inactivos,
+  servidores, Windows 10/11, con delegación; grupos vacíos, de seguridad/distribución, sin responsable.
+- **Constructor de filtros** visual (todas/alguna condición; texto, fechas, banderas de cuenta, pertenencia a grupo
+  directa o anidada) y **filtro LDAP avanzado**. **Consultas guardadas**.
+- **Último inicio real**: `lastLogon` no se replica, así que se pregunta a todos los DC (en la ficha y para un listado entero).
+- **Búsqueda global Ctrl+K** en todo el dominio.
+- **Ficha** de cada objeto: resumen, grupos, miembros (con rangos para grupos grandes), último inicio por DC y todos los atributos.
+- **Columnas** elegibles por tipo, ordenación, filtro rápido en resultados, paginación LDAP.
+- **Exportación** CSV (UTF-8, `;`, apto para Excel en español), Excel (.xlsx con tabla) y PDF (A4 apaisado).
+  El estilo del PDF es intercambiable (`PdfStyle`); el institucional se añadirá sin tocar la maquetación.
+- **Registro** local de conexiones, cambio de OU y exportaciones.
+- Modo claro/oscuro.
+
+Pendiente (fase 2): LAPS (Windows LAPS y legacy), BitLocker, panel de salud de la OU, acciones masivas desde CSV,
+usuario conectado por equipo, acciones de administración (desbloquear, restablecer, habilitar, editar), caché SQLite.
+
+## Ejecutar sin instalar
+
+En un equipo **unido al dominio** e iniciando sesión con tu cuenta del dominio:
+
+1. Copia `consola-ad.exe` y `WebView2Loader.dll` en la misma carpeta.
+2. Ejecuta `consola-ad.exe`. Necesita WebView2 (viene con Windows 10/11 actualizados).
+
+Datos locales: `%APPDATA%\ConsolaAD\ConsolaAD\data\` (`config.json` y `consola-ad.db`).
+
+## Compilar
+
+Requisitos en Windows: Rust estable (MSVC) y, para el instalador, `cargo install tauri-cli --version "^2"`.
+
+```powershell
+cargo test -p adcore            # pruebas del núcleo
+cargo build --release -p consola-ad   # ejecutable en target\release\consola-ad.exe
+cd src-tauri; cargo tauri build       # instaladores MSI y NSIS en target\release\bundle
+```
+
+Desde Linux se puede compilar el .exe con MinGW:
+
+```bash
+rustup target add x86_64-pc-windows-gnu   # y apt install mingw-w64
+cargo build --release -p consola-ad --target x86_64-pc-windows-gnu
+```
+
+`.github/workflows/build.yml` genera los instaladores en GitHub Actions al subir una etiqueta `v*`.
+
+## Ver la interfaz sin dominio
+
+Sirve la carpeta `ui/` (por ejemplo `python -m http.server` dentro de `ui`) y abre `index.html` en el navegador:
+sin Tauri arranca en **modo demostración** con datos ficticios.
+
+## Estructura
+
+```
+crates/adcore/   núcleo: descubrimiento, conexión LDAP/Kerberos, filtros, consultas, exportación, SQLite
+  src/discovery.rs   DsGetDcName + usuario de la sesión
+  src/client.rs      conexión, búsquedas paginadas, OUs y permisos, fichas, último inicio real
+  src/attrs.rs       catálogo de columnas y campos de filtro
+  src/filter.rs      condiciones → filtro LDAP (con escapado RFC 4515)
+  src/predefined.rs  consultas rápidas
+  src/export/        CSV, Excel, PDF (PdfStyle)
+  src/store.rs       consultas guardadas y registro
+src-tauri/       app de escritorio (órdenes que llama la interfaz)
+ui/              interfaz (HTML/CSS/JS sin dependencias); ui/js/mock.js = datos de demostración
+```
+
+## Seguridad
+
+- Kerberos con **sellado** en LDAP 389, o LDAPS 636 (Ajustes) si el DC lo exige.
+- No se guardan credenciales. Todo lo que viene de AD se pinta como texto (sin HTML).
+- Los CSV neutralizan fórmulas (`=`, `+`, `-`, `@`).
+
+## Desarrollo fuera de Windows
+
+`AD_DOMAIN`, `AD_SERVER` y, opcionalmente, `AD_BIND_DN` / `AD_BIND_PW` (bind simple) permiten probar contra un DC de laboratorio.

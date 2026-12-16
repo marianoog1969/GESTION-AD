@@ -1,0 +1,48 @@
+// Sin consola negra detrás de la ventana en Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod commands;
+
+use std::sync::Mutex;
+
+use adcore::config::{self, AppConfig};
+use adcore::store::Store;
+use tokio::sync::RwLock;
+
+pub struct AppState {
+    pub cfg: Mutex<AppConfig>,
+    pub client: RwLock<Option<adcore::AdClient>>,
+    pub store: Store,
+}
+
+fn main() {
+    let cfg = AppConfig::load().unwrap_or_default();
+    let db = config::data_dir().expect("carpeta de datos").join("consola-ad.db");
+    let store = Store::open(&db).expect("no se pudo abrir la base de datos local");
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(AppState { cfg: Mutex::new(cfg), client: RwLock::new(None), store })
+        .invoke_handler(tauri::generate_handler![
+            commands::get_state,
+            commands::connect,
+            commands::update_settings,
+            commands::list_ous,
+            commands::check_ou,
+            commands::set_managed_ou,
+            commands::catalog,
+            commands::predefined,
+            commands::run_query,
+            commands::real_last_logon_bulk,
+            commands::global_search,
+            commands::get_object,
+            commands::real_last_logon,
+            commands::saved_list,
+            commands::saved_save,
+            commands::saved_delete,
+            commands::audit_list,
+            commands::export_table,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error al iniciar Consola AD");
+}
