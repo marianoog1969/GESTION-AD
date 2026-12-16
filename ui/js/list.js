@@ -284,6 +284,8 @@ function drawTable(kind, box, pager, countLine) {
           h('button', { class: 'btn pri', onclick: () => addScopeOu(kind) }, icon('ou', 14), 'Añadir OU a mi ámbito…'),
           h('button', { class: 'btn', onclick: () => { ls.spec.scope = { type: 'domain' }; runQuery(kind); } }, 'Buscar en todo el dominio'))));
     } else box.replaceChildren(h('div', { class: 'empty' }, 'Ningún objeto cumple el filtro.'));
+    box.append(h('details', { class: 'small muted', style: { padding: '0 16px 14px' } }, h('summary', { style: { cursor: 'pointer' } }, 'Detalles de la búsqueda'),
+      h('div', { class: 'mono', style: { marginTop: '6px', wordBreak: 'break-all' } }, `Base: ${r.base}`), h('div', { class: 'mono', style: { wordBreak: 'break-all' } }, `Filtro: ${r.filter}`)));
     pager.replaceChildren(); return;
   }
   const pages = Math.ceil(rows.length / PAGE);
