@@ -267,7 +267,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.4.1' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.4.2' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -284,7 +284,13 @@ const handlers = {
     P('u_todos', 'Todos', 'user'), P('u_bloqueados', 'Bloqueados', 'user', [], 'lockedNow'), P('u_deshabilitados', 'Deshabilitados', 'user', [C('deshabilitada', 'isTrue')]),
     P('u_pwd_no_caduca', 'Contraseña no caduca', 'user', [C('pwd_no_caduca', 'isTrue'), C('deshabilitada', 'isFalse')]),
     P('u_inactivos', 'Inactivos', 'user', [C('ultimo_inicio', 'olderThan', String(cfg.inactiveDays)), C('deshabilitada', 'isFalse')]),
-    P('u_nunca', 'Nunca iniciaron sesión', 'user', [C('ultimo_inicio', 'absent')]), P('u_con_correo', 'Con correo', 'user', [C('correo', 'present')]), P('u_sin_correo', 'Sin correo', 'user', [C('correo', 'absent')]), P('u_nuevos', 'Creados últimos 30 días', 'user', [C('creado', 'newerThan', '30')]),
+    P('u_nunca', 'Nunca iniciaron sesión', 'user', [C('ultimo_inicio', 'absent')]), P('u_con_correo', 'Con correo', 'user', [C('correo', 'present')]),
+    P('u_pwd_antigua', 'Contraseña sin cambiar', 'user', [C('pwd_cambiada', 'olderThan', String(cfg.inactiveDays)), C('deshabilitada', 'isFalse')]),
+    P('u_recientes', 'Inicio en últimos 7 días', 'user', [C('ultimo_inicio', 'newerThan', '7')]),
+    P('u_caduca_pronto', 'Cuenta caduca en 30 días', 'user', [], 'accountExpiringSoon'), P('u_cuenta_caducada', 'Cuenta caducada', 'user', [], 'accountExpired'),
+    (() => { const x = P('u_datos_incompletos', 'Sin departamento, cargo o teléfono', 'user', [C('departamento', 'absent'), C('cargo', 'absent'), C('telefono', 'absent')]); x.spec.matchAll = false; return x; })(),
+    P('u_privilegiados', 'Privilegiados (adminCount)', 'user', [], 'privileged'), P('u_debe_cambiar', 'Debe cambiar la contraseña', 'user', [], 'mustChangePassword'),
+    P('u_sin_grupos', 'Solo en Domain Users', 'user', [], 'onlyPrimaryGroup'), P('u_sin_correo', 'Sin correo', 'user', [C('correo', 'absent')]), P('u_nuevos', 'Creados últimos 30 días', 'user', [C('creado', 'newerThan', '30')]),
     P('c_todos', 'Todos', 'computer'), P('c_deshabilitados', 'Deshabilitados', 'computer', [C('deshabilitada', 'isTrue')]),
     P('c_inactivos', 'Inactivos', 'computer', [C('ultimo_inicio', 'olderThan', String(cfg.inactiveDays)), C('deshabilitada', 'isFalse')]),
     P('c_servidores', 'Servidores', 'computer', [C('so', 'contains', 'Server')]), P('c_win11', 'Windows 11', 'computer', [C('so', 'contains', 'Windows 11')]),
@@ -297,6 +303,9 @@ const handlers = {
     let list = ALL.filter(o => o.kind === spec.kind && (spec.scope.type === 'managed' ? inScope(o.dn) : spec.scope.type === 'custom' && spec.scope.subtree === false ? direct(o) : under(o.dn, base)));
     if (spec.conditions.length) list = list.filter(o => spec.matchAll ? spec.conditions.every(c => matches(o, c)) : spec.conditions.some(c => matches(o, c)));
     if (spec.post === 'lockedNow') list = list.filter(o => o.locked);
+    if (['accountExpiringSoon', 'accountExpired', 'mustChangePassword'].includes(spec.post)) list = [];
+    if (spec.post === 'privileged') list = list.filter(o => /admin/i.test(o.sam || ''));
+    if (spec.post === 'onlyPrimaryGroup') list = list.filter(o => !(o.groups || []).length);
     const cols = spec.columns.length ? spec.columns : defaults[spec.kind];
     return {
       columns: cols.map(id => ({ id, label: LABELS[id] || id, mono: MONO.has(id) })),

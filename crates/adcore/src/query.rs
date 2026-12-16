@@ -25,7 +25,8 @@ fn yes() -> bool {
     true
 }
 
-/// Filtros que AD no permite expresar en LDAP y se aplican tras la búsqueda.
+/// Filtros especiales: unos se aplican tras la búsqueda (AD no permite expresarlos en LDAP) y otros
+/// se calculan en el momento de consultar (fechas relativas a hoy) o usan atributos sin campo propio.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub enum PostFilter {
@@ -33,6 +34,16 @@ pub enum PostFilter {
     LockedNow,
     /// Contraseña caducada ahora mismo.
     PasswordExpired,
+    /// La cuenta caduca en los próximos 30 días.
+    AccountExpiringSoon,
+    /// La cuenta ya ha caducado (accountExpires en el pasado).
+    AccountExpired,
+    /// Marcada para cambiar la contraseña en el próximo inicio (pwdLastSet = 0).
+    MustChangePassword,
+    /// Cuentas protegidas por AdminSDHolder (adminCount = 1): son o han sido de grupos privilegiados.
+    Privileged,
+    /// Sin más grupos que el principal (Domain Users): memberOf vacío.
+    OnlyPrimaryGroup,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,6 +115,15 @@ impl QuerySpec {
                 filter::MATCH_BIT_AND,
                 uac::DONT_EXPIRE_PASSWORD | uac::ACCOUNTDISABLE
             )),
+            Some(PostFilter::AccountExpiringSoon) => parts.push(format!(
+                "(&(accountExpires>={})(accountExpires<={}))",
+                attrs::now_filetime_minus_days(0),
+                attrs::now_filetime_minus_days(-30)
+            )),
+            Some(PostFilter::AccountExpired) => parts.push(format!("(&(accountExpires>=1)(accountExpires<={}))", attrs::now_filetime_minus_days(0))),
+            Some(PostFilter::MustChangePassword) => parts.push("(pwdLastSet=0)".into()),
+            Some(PostFilter::Privileged) => parts.push("(adminCount=1)".into()),
+            Some(PostFilter::OnlyPrimaryGroup) => parts.push("(!(memberOf=*))".into()),
             None => {}
         }
         Ok(filter::combine(&parts, true).unwrap_or_default())
@@ -113,7 +133,7 @@ impl QuerySpec {
     pub fn attrs(&self) -> Vec<String> {
         let mut a = attrs::attrs_for_columns(&self.effective_columns());
         for extra in ["userAccountControl", "msDS-User-Account-Control-Computed"] {
-            if self.post.is_some() && !a.iter().any(|x| x.eq_ignore_ascii_case(extra)) {
+            if matches!(self.post, Some(PostFilter::LockedNow | PostFilter::PasswordExpired)) && !a.iter().any(|x| x.eq_ignore_ascii_case(extra)) {
                 a.push(extra.into());
             }
         }
@@ -123,7 +143,7 @@ impl QuerySpec {
     pub fn post_filter_keeps(&self, e: &Entry) -> bool {
         let computed = e.int("msDS-User-Account-Control-Computed").unwrap_or(0) as u32;
         match self.post {
-            None => true,
+            None | Some(PostFilter::AccountExpiringSoon | PostFilter::AccountExpired | PostFilter::MustChangePassword | PostFilter::Privileged | PostFilter::OnlyPrimaryGroup) => true,
             Some(PostFilter::LockedNow) => computed & uac::LOCKOUT != 0,
             Some(PostFilter::PasswordExpired) => computed & uac::PASSWORD_EXPIRED != 0,
         }
@@ -195,6 +215,12 @@ mod tests {
             "(&(&(objectCategory=person)(objectClass=user))(|(department=Compras)(department=Contabilidad)))"
         );
         q.raw_filter = Some("(title=Jefe*)".into());
+        let mut p = QuerySpec::new(ObjectKind::User);
+        p.post = Some(PostFilter::AccountExpiringSoon);
+        let f = p.build_filter().unwrap();
+        assert!(f.contains("(accountExpires>=") && f.contains("(accountExpires<="), "{f}");
+        p.post = Some(PostFilter::OnlyPrimaryGroup);
+        assert!(p.build_filter().unwrap().contains("(!(memberOf=*))"));
         assert!(q.build_filter().unwrap().ends_with("(title=Jefe*))"));
     }
 
