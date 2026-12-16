@@ -4,7 +4,10 @@ const KEY = 'consola-ad-ui';
 
 const DEFAULTS = {
   density: 'normal',      // normal | compacta
-  look: 'normal',         // normal | cis (tema institucional)
+  look: 'normal',
+  accent: 'azul',         // color de acento (tema estándar)
+  sideMini: false,        // barra lateral plegada a iconos
+  trend: {},              // recuentos de Inicio por día: { 'AAAA-MM-DD': { id: n } } (para los minigráficos)         // normal | cis (tema institucional)
   centre: '',             // nombre del centro en la banda del tema institucional
   centreOrg: '',
   fontSize: 14,           // 12–17
@@ -34,6 +37,7 @@ export function setPref(k, v) {
 export function applyLook(root) {
   root.classList.toggle('compact', P.density === 'compacta');
   root.classList.toggle('cis', P.look === 'cis');
+  root.dataset.acc = P.accent || 'azul';
   root.style.setProperty('--k', String(P.fontSize / 14));
 }
 
@@ -93,3 +97,20 @@ export function saveTemplate(t) {
 }
 
 export function deleteTemplate(id) { setPref('templates', templates().filter(t => t.id !== id)); }
+
+/** Colores de acento que se pueden elegir en Ajustes. */
+export const ACCENTS = [['azul', 'Azul', '#2350c8'], ['indigo', 'Índigo', '#5b4bdb'], ['violeta', 'Violeta', '#8b3fd1'], ['rosa', 'Frambuesa', '#c2255c'], ['naranja', 'Naranja', '#d0541a'], ['verde', 'Verde', '#16804a'], ['turquesa', 'Turquesa', '#0b7f8a'], ['grafito', 'Grafito', '#475569']];
+
+/** Guarda los recuentos de hoy y devuelve los de los últimos `days` días por indicador. */
+export function recordTrend(counts, days = 14) {
+  const today = new Date().toISOString().slice(0, 10);
+  const t = { ...(P.trend || {}), [today]: counts };
+  const keep = Object.keys(t).sort().slice(-60);
+  setPref('trend', Object.fromEntries(keep.map(k => [k, t[k]])));
+  const out = {};
+  for (let i = days - 1; i >= 0; i--) {
+    const k = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+    for (const [id] of Object.entries(counts)) (out[id] ||= []).push(P.trend[k]?.[id] ?? null);
+  }
+  return out;
+}

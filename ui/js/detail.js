@@ -137,7 +137,7 @@ export function renderDetail() {
 
   const head = h('div', { class: 'card' },
     h('div', { class: 'detail-head' },
-      h('div', { class: 'big-avatar' }, o.kind === 'user' ? initials(o.name) : icon({ computer: 'computer', group: 'group', ou: 'ou' }[o.kind] || 'cube', 24)),
+      h('div', { class: 'big-avatar' + (o.kind === 'user' ? ' person' : ''), style: o.kind === 'user' ? { '--hue': String([...(o.name || '')].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 0) % 360) } : null }, o.kind === 'user' ? initials(o.name) : icon({ computer: 'computer', group: 'group', ou: 'ou' }[o.kind] || 'cube', 24)),
       h('div', { class: 'grow', style: { minWidth: '240px' } },
         h('div', { class: 'small muted' }, o.kindLabel, ' · ', o.ouPath || 'raíz del dominio'),
         h('h2', { style: { fontSize: '22px', display: 'flex', alignItems: 'center', gap: '6px' } }, o.name,

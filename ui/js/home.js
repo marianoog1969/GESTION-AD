@@ -1,12 +1,12 @@
 // Inicio: resumen del ámbito con lo que requiere atención hoy y acceso directo a cada lista.
-import { call } from './api.js';
+import { call, isDemo } from './api.js';
 import { h, icon, errText, spinner, fmtDate, toast } from './dom.js';
 import { S, changed, scopeName } from './state.js';
 import { kpi, tableState, pool } from './table.js';
 import { openDetail } from './detail.js';
 import { reload } from './admin.js';
 import { objectMenu } from './ctxmenu.js';
-import { prefs } from './prefs.js';
+import { prefs, setPref, recordTrend } from './prefs.js';
 
 const V = () => (S.home ||= { data: null, loading: false, error: null, at: null, audit: null, stale: false });
 
@@ -16,6 +16,9 @@ async function load() {
   try {
     v.data = await call('ou_health', { scope: { type: 'managed' } });
     v.at = new Date();
+    const counts = Object.fromEntries(v.data.sections.flatMap(x => x.metrics).map(m => [m.id, m.count]));
+    if (isDemo()) seedDemoTrend(counts);
+    v.trend = recordTrend(counts);
     // Salud del ámbito reutiliza este cálculo si aún no tiene el suyo.
     if (!S.health?.data) S.health = { scope: { type: 'managed' }, data: v.data, loading: false, error: null, sel: null, tbl: tableState(), at: v.at };
   } catch (e) { v.error = errText(e); }
@@ -41,6 +44,40 @@ function goList(kind, presetId) {
   const p = S.predefined.find(x => x.id === presetId);
   changed();
   import('./list.js').then(m => m.runPreset(kind, p || null));
+}
+
+/** Modo demostración: inventa dos semanas de recuentos para que se vean los minigráficos. */
+function seedDemoTrend(counts) {
+  const t = prefs().trend || {};
+  if (Object.keys(t).length > 2) return;
+  const out = { ...t };
+  for (let i = 13; i >= 1; i--) {
+    const k = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+    out[k] = Object.fromEntries(Object.entries(counts).map(([id, n], j) => [id, Math.max(0, Math.round(n + Math.sin((i + j * 3) / 2.2) * (1 + n / 3) + (i > 7 ? (j % 2 ? 2 : -1) : 0)))]));
+  }
+  setPref('trend', out);
+}
+
+/** Minigráfico de tendencia (SVG) con los valores de los últimos días; null = sin dato ese día. */
+function sparkline(vals, tone) {
+  const pts = vals.map((v, i) => [i, v]).filter(([, v]) => v != null);
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 100 32'); svg.setAttribute('preserveAspectRatio', 'none'); svg.setAttribute('class', 'spark'); svg.setAttribute('aria-hidden', 'true');
+  if (pts.length < 2) return svg;
+  const max = Math.max(1, ...pts.map(p => p[1])), n = vals.length - 1;
+  const xy = pts.map(([i, v]) => [(i / n) * 100, 29 - (v / max) * 25]);
+  const d = xy.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
+  svg.innerHTML = `<path d="${d} L${xy.at(-1)[0].toFixed(1)} 32 L${xy[0][0].toFixed(1)} 32 Z" class="sa"/><path d="${d}" class="sl"/><circle cx="${xy.at(-1)[0].toFixed(1)}" cy="${xy.at(-1)[1].toFixed(1)}" r="2.2" class="sd"/>`;
+  svg.style.color = `var(--${tone})`;
+  return svg;
+}
+
+function trendNote(vals) {
+  const now = vals.at(-1), past = vals.at(-8);
+  if (now == null || past == null) return null;
+  const d = now - past;
+  return h('span', { class: 'delta' + (d > 0 ? ' up' : d < 0 ? ' down' : '') }, d === 0 ? 'igual que hace 7 días' : `${d > 0 ? '▲' : '▼'} ${Math.abs(d)} en 7 días`);
 }
 
 const TILES = [
@@ -75,7 +112,10 @@ export function renderHome() {
   const metrics = Object.fromEntries(v.data.sections.flatMap(s => s.metrics).map(m => [m.id, m]));
   wrap.append(h('div', { class: 'kpis six' }, TILES.filter(([id]) => metrics[id]).map(([id, label, tone]) => {
     const m = metrics[id];
-    const b = kpi(m.count, label, m.hint, m.count ? tone : 'ok', () => goMetric(id));
+    const b = kpi(m.count, label, null, m.count ? tone : 'ok', () => goMetric(id));
+    b.title = m.hint || '';
+    const tr = v.trend?.[id];
+    if (tr) b.append(sparkline(tr, m.count ? tone : 'ok'), trendNote(tr) || '');
     b.append(h('span', { class: 'go' }, m.count ? 'Ver la lista →' : 'Nada pendiente'));
     b.setAttribute('aria-label', `${label}: ${m.count}. Ver la lista`);
     return b;
