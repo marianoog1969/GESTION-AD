@@ -45,8 +45,9 @@ inactivos y equipos sin LAPS. Pulsa un indicador para ver la lista.
 
 ## Listas de usuarios, equipos y grupos
 
-- **Consultas rápidas**: los botones redondos de arriba, como *Bloqueados*, *Inactivos*, *Contraseña caducada*,
-  *Sin correo*, *Privilegiados* o *Solo en Domain Users*.
+- **Consultas rápidas**: arriba están **Todos** y un botón por tema (en usuarios: *Estado de la cuenta*,
+  *Contraseña*, *Actividad*, *Datos* y *Grupos y privilegios*). Pulsa un tema y elige la consulta en el menú.
+  El botón del tema activo se pone azul y muestra el nombre de la consulta.
 - **Filtro**: con **+ Añadir condición** eliges el campo, el operador y el valor. En «Avanzado» puedes escribir
   además un filtro LDAP.
 - **Ámbito**: *Mi ámbito*, *Todo el dominio* (solo lectura fuera de tu OU) u *Otra OU*. Con «Otra OU» puedes
