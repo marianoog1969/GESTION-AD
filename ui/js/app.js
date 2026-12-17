@@ -122,6 +122,7 @@ export function render() {
     const prev = scrolls.filter(x => x[0] === cls)[i];
     if (!prev) continue;
     if (cls === 'tbl-wrap' && !sameView) continue;
+    if (cls === 'side' && root.classList.contains('m2') && !el.matches(':hover')) continue;
     if (cls === 'dpanel' && prev[3] !== panelDn) continue;
     el.scrollTop = prev[1]; el.scrollLeft = prev[2];
   }
@@ -273,7 +274,7 @@ function toggleSide() { setPref('sideMini', !prefs().sideMini); render(); }
 function sidebar() {
   const d = S.domain;
   const mini = !!prefs().sideMini;
-  return h('aside', { class: 'side' + (mini ? ' mini' : '') },
+  return h('aside', { class: 'side' + (mini ? ' mini' : ''), onmouseleave: e => { if (root.classList.contains('m2') && !e.currentTarget.contains(document.activeElement)) e.currentTarget.scrollTop = 0; } },
     h('div', { class: 'brand' }, h('div', { class: 'logo' }, iconWhite('cube', 18)),
       h('div', { class: 'bt' }, h('b', null, 'Consola AD'), h('span', null, `${d?.locator?.dnsDomain || '…'} · v${S.version}`)),
       h('button', { class: 'fold', title: mini ? 'Desplegar la barra (Ctrl+B)' : 'Plegar a solo iconos (Ctrl+B)', 'aria-label': mini ? 'Desplegar la barra lateral' : 'Plegar la barra lateral', onclick: toggleSide },
@@ -348,11 +349,12 @@ function topbar() {
       h('h1', null, title)),
     h('button', { class: 'btn searchbtn', onclick: openPalette },
       h('span', { class: 'row' }, icon('search'), 'Buscar usuarios, equipos, grupos…'), h('span', { class: 'kbd' }, 'Ctrl K')),
-    conn,
-    isDemo() ? chip('Modo demostración', 'warn') : null,
-    bellButton(),
-    h('button', { class: 'iconbtn', title: 'Atajos de teclado (?)', 'aria-label': 'Atajos de teclado', onclick: showKeys }, icon('keyboard', 18)),
-    h('button', { class: 'btn', onclick: toggleTheme }, root.classList.contains('dk') ? 'Modo claro' : 'Modo oscuro'),
+    h('div', { class: 'topr' },
+      conn,
+      isDemo() ? chip('Modo demostración', 'warn') : null,
+      bellButton(),
+      h('button', { class: 'iconbtn', title: 'Atajos de teclado (?)', 'aria-label': 'Atajos de teclado', onclick: showKeys }, icon('keyboard', 18)),
+      h('button', { class: 'btn', onclick: toggleTheme }, root.classList.contains('dk') ? 'Modo claro' : 'Modo oscuro')),
   );
 }
 
@@ -494,7 +496,6 @@ async function refreshView() {
 const KEYS = [
   ['F1', 'Abrir el manual'],
   ['Ctrl K', 'Buscar en todo el dominio'],
-  ['Ctrl B', 'Plegar o desplegar la barra lateral'],
   ['/  o  Ctrl F', 'Filtrar en los resultados de la lista'],
   ['F5', 'Volver a consultar la vista actual'],
   ['Alt 1 … 9', 'Ir a Inicio, Usuarios, Equipos, Grupos, OUs, LAPS, BitLocker, Salud, Masivas'],
@@ -543,7 +544,6 @@ document.addEventListener('keydown', e => {
   if (mod && k === 'Tab') { e.preventDefault(); if (!overlay) cycleTab(e.shiftKey ? -1 : 1); return; }
   if (mod && !e.shiftKey && k.toLowerCase() === 't') { e.preventDefault(); if (!overlay) newTab({ clone: true }); return; }
   if (mod && k.toLowerCase() === 'w') { e.preventDefault(); if (!overlay) closeTab(); return; }
-  if (mod && k.toLowerCase() === 'b') { e.preventDefault(); if (!overlay) toggleSide(); return; }
   // F5 / Ctrl+R recargarían la ventana entera: aquí repiten la consulta.
   if (k === 'F1') { e.preventDefault(); if (!overlay) goSection('manual'); return; }
   if (k === 'F5' || (mod && k.toLowerCase() === 'r')) { e.preventDefault(); if (!overlay) refreshView(); return; }

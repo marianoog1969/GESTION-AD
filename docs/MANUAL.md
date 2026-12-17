@@ -28,11 +28,11 @@ y ciérralo con **Esc**. Para verlo otra vez: botón **Ver el tour guiado** en e
 - **Barra de título** (arriba del todo): arrástrala para mover la ventana y haz doble clic para maximizarla.
   A la derecha están minimizar, maximizar y cerrar. En Windows 11 deja ver el escritorio difuminado (Mica).
 - **Barra lateral** (izquierda): el recuadro «Administras» (pulsa para cambiar de OU), las secciones, el **árbol
-  de OUs** y, abajo, tu cuenta y el controlador al que estás conectado. La flecha junto al nombre (o
-  **Ctrl+B**) la pliega a solo iconos; pasa el ratón por un icono para ver su nombre.
+  de OUs** y, abajo, tu cuenta y el controlador al que estás conectado. Flota a la izquierda mostrando solo
+  iconos; al pasar el ratón (o al llegar con Tab) se despliega con los nombres, el ámbito y el árbol.
 - **Pestañas** (arriba): puedes tener varias vistas abiertas a la vez. **Ctrl+T** abre una nueva con la vista
   actual, **Ctrl+W** cierra la pestaña y **Ctrl+Tab** pasa a la siguiente.
-- **Cabecera**: el buscador (**Ctrl+K**), el estado de la conexión, la campana de avisos 🔔, los atajos de
+- **Cabecera**: la barra de búsqueda centrada (**Ctrl+K**), el estado de la conexión, la campana de avisos 🔔, los atajos de
   teclado y el modo claro u oscuro.
 - **Panel lateral** (derecha): al pulsar una fila se abre ahí su ficha, sin salir de la lista. **Esc** lo
   cierra y el botón ⤢ la abre a pantalla completa.
@@ -42,7 +42,7 @@ y ciérralo con **Esc**. Para verlo otra vez: botón **Ver el tour guiado** en e
 Resumen de tu ámbito: cuentas bloqueadas, contraseñas caducadas o a punto de caducar, usuarios y equipos
 inactivos y equipos sin LAPS. Pulsa un indicador para ver la lista.
 
-Cada indicador lleva un **minigráfico** con su evolución en las dos últimas semanas y cuánto ha subido o
+El indicador de cuentas bloqueadas va en grande y el resto en tarjetas más pequeñas. Cada indicador lleva un **minigráfico** con su evolución en las dos últimas semanas y cuánto ha subido o
 bajado en 7 días. Los recuentos se guardan en este equipo cada vez que abres Inicio, así que el gráfico se va
 completando con los días.
 
@@ -79,6 +79,8 @@ completando con los días.
   clic: ancho automático) y la **cabecera** entera para cambiar el orden. Pulsa la cabecera para ordenar.
 - **Último inicio real**: pregunta a todos los controladores, porque el dato replicado puede llevar hasta
   14 días de retraso. Una ventana muestra cuántos controladores han respondido y permite **Cancelar**.
+- **Acciones de la fila**: al pasar el ratón por una fila aparecen a la derecha **Ver en el panel** y **⋯**
+  (el mismo menú que el clic derecho). El estado se muestra como un punto de color.
 - **Exportar**: CSV, Excel o PDF de lo que ves, filtro incluido. El archivo se guarda directamente en tu
   carpeta **Descargas** sin preguntar (si el nombre ya existe se añade «(2)», «(3)»…). Sale un aviso con
   **Abrir** (lo abre con Excel o el visor de PDF) y **Abrir carpeta** (abre Descargas con el archivo
@@ -249,7 +251,6 @@ BitLocker y cada modificación, con su resultado.
 | Tecla | Qué hace |
 |---|---|
 | Ctrl+K | Buscar en todo el dominio |
-| Ctrl+B | Plegar o desplegar la barra lateral |
 | / o Ctrl+F | Filtrar en los resultados |
 | F1 | Abrir este manual |
 | F5 | Repetir la consulta de la vista |

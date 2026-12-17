@@ -357,7 +357,7 @@ function activeColf(ls) { return Object.entries(ls.colf || {}).filter(([, v]) =>
 function resultsBlock(kind) {
   const ls = listState(kind);
   const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
-  if (ls.loading) { wrap.append(h('div', { class: 'card empty' }, spinner(), ' Consultando el directorio…')); return wrap; }
+  if (ls.loading) { wrap.append(skeleton()); return wrap; }
   if (ls.error) { wrap.append(h('div', { class: 'err' }, ls.error)); return wrap; }
   if (!ls.result) { wrap.append(h('div', { class: 'card empty' }, S.domain ? 'Elige una consulta rápida o añade condiciones.' : 'Esperando la conexión con el dominio…')); return wrap; }
 
@@ -394,6 +394,14 @@ function resultsBlock(kind) {
     selBox, tableBox, pager);
   draw();
   return wrap;
+}
+
+/** Esqueleto de la tabla mientras llega la consulta: filas grises que «respiran». */
+function skeleton(n = 8) {
+  const bar = w => h('span', { class: 'skel', style: { width: w } });
+  return h('div', { class: 'card skelcard', 'aria-busy': 'true', 'aria-label': 'Consultando el directorio…' },
+    h('div', { class: 'skrow head' }, bar('18%'), bar('12%'), bar('14%'), bar('10%'), bar('16%')),
+    Array.from({ length: n }, (_, i) => h('div', { class: 'skrow' }, h('span', { class: 'skel av0' }), bar(`${22 - (i % 3) * 3}%`), bar('11%'), bar(`${12 + (i % 2) * 4}%`), bar('9%'), bar('15%'))));
 }
 
 /** Círculo con las iniciales; el color sale del nombre, así cada persona tiene siempre el mismo. */
@@ -543,6 +551,14 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
     input.addEventListener('blur', () => finish(true));
     input.addEventListener('click', e => e.stopPropagation());
   };
+  // Acciones de la fila: aparecen al pasar el ratón por encima.
+  const rowActions = row => h('td', { class: 'ra' }, h('span', { class: 'rab' },
+    h('button', { class: 'iconbtn sm', title: 'Ver en el panel', 'aria-label': 'Ver en el panel', onclick: e => { e.stopPropagation(); openDetail(row.dn); } }, icon('panel', 15, 1.6)),
+    h('button', { class: 'iconbtn sm', title: 'Más acciones', 'aria-label': 'Más acciones', onclick: e => {
+      e.stopPropagation();
+      const r = e.currentTarget.getBoundingClientRect();
+      e.currentTarget.closest('tr').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left, clientY: r.bottom + 4 }));
+    } }, h('span', { style: { fontSize: '18px', lineHeight: '1' } }, '⋯'))));
   const colfRow = () => h('tr', { class: 'colf' }, h('th', { class: 'ck' }), cols.map(c => {
     const input = h('input', { value: ls.colf?.[c.id] || '', placeholder: 'Filtrar…', 'aria-label': `Filtrar por ${c.label}`, 'data-colf': c.id });
     input.addEventListener('input', () => {
@@ -573,9 +589,9 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
   // La selección solo conserva filas que siguen en los resultados.
   for (const dn of [...ls.multi]) if (!byDn.has(dn)) ls.multi.delete(dn);
   const table = h('table', { class: 't' },
-    h('thead', null, h('tr', null, sel.headCell(), cols.map(th)), ls.showColf ? colfRow() : null),
+    h('thead', null, h('tr', null, sel.headCell(), cols.map(th), h('th', { class: 'ra', 'aria-label': 'Acciones' })), ls.showColf ? (() => { const r = colfRow(); r.append(h('th', { class: 'ra' })); return r; })() : null),
     h('tbody', null, slice.map(row => h('tr', sel.attrs(row.dn),
-      sel.checkCell(row.dn), cols.map((c, j) => td(c, row.cells[c.i], row, j === 0))))));
+      sel.checkCell(row.dn), cols.map((c, j) => td(c, row.cells[c.i], row, j === 0)), rowActions(row)))));
   box.replaceChildren(h('div', { class: 'tbl-wrap' }, table));
   if (ls.colfFocus) {
     const [id, pos] = ls.colfFocus; ls.colfFocus = null;

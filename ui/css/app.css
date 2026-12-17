@@ -567,3 +567,111 @@ html.mica-sim .titlebar,html.mica-sim .side{backdrop-filter:blur(40px) saturate(
 .accdot.on{border-color:var(--text);box-shadow:inset 0 0 0 3px var(--panel)}
 .accdot:disabled{opacity:.35;cursor:not-allowed}
 .app.dk:not(.cis)[data-acc] .btn.pri,.app.dk:not(.cis)[data-acc] .pill.on{background:color-mix(in srgb,var(--accbase) 80%,#fff);border-color:transparent;color:#fff}
+.topr{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+
+/* ================================================================ Aspecto moderno, segunda ronda */
+.app.m2{--r:18px;--glass:color-mix(in srgb,var(--panel) 72%,transparent);--glassline:color-mix(in srgb,var(--text) 9%,transparent)}
+/* Tipografía variable más grande (Segoe UI Variable en Windows 11) */
+.app.m2 .top h1,.app.m2 .hero h2,.app.m2 .kpi .n{font-family:"Segoe UI Variable Display","Segoe UI Variable",Inter,system-ui,sans-serif}
+.app.m2 .top h1{font-size:calc(32px*var(--k,1));font-weight:700;letter-spacing:-.025em}
+.app.m2 .hero h2{font-size:calc(34px*var(--k,1));letter-spacing:-.03em}
+.app.m2 .content h3{font-size:calc(16px*var(--k,1))}
+
+/* Barra de comandos centrada */
+.app.m2 .top{display:grid;grid-template-columns:minmax(200px,1fr) minmax(380px,560px) minmax(200px,1fr);align-items:center;gap:18px}
+.app.m2 .top>.cisband{grid-column:1/-1}
+.app.m2 .topr{justify-self:end}
+.app.m2 .searchbtn{width:100%;height:44px;border-radius:999px;padding:0 8px 0 18px;background:color-mix(in srgb,var(--soft) 70%,var(--panel));border-color:transparent;box-shadow:inset 0 0 0 1px var(--glassline),0 6px 20px rgba(15,23,42,.06);font-size:calc(14px*var(--k,1))}
+.app.m2 .searchbtn:hover{box-shadow:inset 0 0 0 1px var(--acc),0 8px 26px color-mix(in srgb,var(--acc) 18%,transparent)}
+.app.m2 .searchbtn .kbd{border-radius:999px;padding:3px 10px}
+.app.m2 .overlay:has(.palette){align-items:flex-start;padding-top:calc(var(--tb) + 70px)}
+.app.m2 .palette{border-radius:22px;background:var(--glass);backdrop-filter:blur(28px) saturate(1.5);border:1px solid var(--glassline);box-shadow:0 30px 80px rgba(0,0,0,.28)}
+.app.m2 .palette .in{padding:18px 20px}
+.app.m2 .palette .in input{font-size:calc(19px*var(--k,1))}
+.app.m2 .palette .hit{border-radius:12px;padding:11px 12px}
+
+/* Paneles flotantes de cristal (ficha, menús, ventanas) */
+.app.m2 .dpanel{margin:12px 12px 12px 0;height:calc(100vh - var(--tb) - 24px);top:calc(var(--tb) + 12px);border-radius:22px;border:1px solid var(--glassline);background:var(--glass);backdrop-filter:blur(28px) saturate(1.5);box-shadow:0 24px 60px rgba(15,23,42,.18)}
+.app.m2 .dpanel .card{background:color-mix(in srgb,var(--panel) 80%,transparent)}
+.app.m2 .ctx{border-radius:16px;background:var(--glass);backdrop-filter:blur(24px) saturate(1.5);border:1px solid var(--glassline);box-shadow:0 20px 50px rgba(15,23,42,.22)}
+.app.m2 .ctx button{border-radius:10px}
+.app.m2 .modal{background:var(--glass);backdrop-filter:blur(28px) saturate(1.5);border:1px solid var(--glassline);border-radius:22px}
+.app.m2 .toast{border-radius:16px;background:rgba(13,20,36,.82);backdrop-filter:blur(18px)}
+
+/* Tabla sin rejilla: filas altas, estado como punto de color, acciones al pasar el ratón */
+.app.m2 .t{border-spacing:0 2px}
+.app.m2 .t th{border-bottom:0;color:var(--muted)}
+.app.m2 .t td{border-bottom:0;padding-top:13px;padding-bottom:13px}
+.app.m2 .t tbody tr td:first-child{border-radius:12px 0 0 12px}
+.app.m2 .t tbody tr td:last-child{border-radius:0 12px 12px 0}
+.app.m2 .t tbody tr:hover td{background:color-mix(in srgb,var(--acc) 6%,var(--panel))}
+.app.m2 .t td .chip{background:transparent;padding:0;font-weight:500;color:var(--text)}
+.app.m2 .t td .chip::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--dotc,var(--muted));box-shadow:0 0 0 3px color-mix(in srgb,var(--dotc,var(--muted)) 18%,transparent);flex:none}
+.app.m2 .t td .chip.ok{--dotc:var(--ok)}.app.m2 .t td .chip.warn{--dotc:var(--warn)}.app.m2 .t td .chip.bad{--dotc:var(--bad)}.app.m2 .t td .chip.neu{--dotc:var(--muted)}
+.app.m2 .card:has(>.tbl-wrap){padding:4px 8px}
+.t th.ra,.t td.ra{width:84px;padding:0 8px;text-align:right}
+.rab{display:inline-flex;gap:2px;opacity:0;transform:translateX(4px);transition:opacity .12s,transform .12s}
+.t tbody tr:hover .rab,.t tbody tr:focus-within .rab,.t tbody tr.msel .rab{opacity:1;transform:none}
+.iconbtn.sm{width:30px;height:30px}
+
+/* Esqueleto de carga */
+.skelcard{padding:14px 18px;display:flex;flex-direction:column;gap:2px}
+.skrow{display:flex;align-items:center;gap:28px;height:46px}
+.skrow.head{height:34px}
+.skel{display:block;height:11px;border-radius:6px;background:linear-gradient(90deg,var(--soft) 0,color-mix(in srgb,var(--soft) 40%,var(--panel)) 50%,var(--soft) 100%);background-size:200% 100%;animation:shimmer 1.2s linear infinite}
+.skrow.head .skel{height:9px;opacity:.7}
+.skel.av0{width:26px;height:26px;border-radius:50%;flex:none;margin-right:-18px}
+@keyframes shimmer{to{background-position:-200% 0}}
+
+/* Inicio tipo bento */
+.app.m2 .kpis.six{grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:minmax(150px,auto);gap:16px}
+.app.m2 .kpis.six>.kpi:first-child{grid-column:span 2;grid-row:span 2;padding:24px 26px}
+.app.m2 .kpis.six>.kpi:first-child .n{font-size:calc(72px*var(--k,1))}
+.app.m2 .kpis.six>.kpi:first-child .spark{height:90px;margin-top:auto}
+.app.m2 .kpis.six>.kpi:last-child{grid-column:span 4;display:grid;grid-template-columns:auto minmax(140px,auto) 1fr auto auto;align-items:center;column-gap:24px;padding:18px 24px}
+.app.m2 .kpis.six>.kpi:last-child .spark{height:44px;margin:0}
+.app.m2 .kpi{padding:18px 20px}
+.app.m2 .home2{gap:16px}
+
+/* Microinteracciones */
+.app.m2 .btn:active,.app.m2 .pill:active,.app.m2 .iconbtn:active{transform:scale(.96)}
+.app.m2 .kpi:active{transform:scale(.985)}
+.app.m2 .btn,.app.m2 .pill,.app.m2 .iconbtn{transition:transform .08s,background .12s,border-color .12s,box-shadow .12s}
+
+/* Barra lateral flotante: solo iconos; los nombres aparecen al pasar el ratón */
+.app.m2 .shell{padding-left:96px}
+.app.m2 .side{position:fixed;left:12px;top:calc(var(--tb) + 12px);bottom:12px;height:auto;width:72px;padding:14px 12px;border-radius:24px;z-index:30;box-shadow:0 18px 50px rgba(8,12,22,.28);transition:width .2s var(--ease),box-shadow .2s;overflow:hidden auto}
+.app.m2 .side:hover,.app.m2 .side:focus-within{width:262px;box-shadow:0 24px 70px rgba(8,12,22,.4)}
+.app.m2 .side .fold{display:none}
+.app.m2 .side:not(:hover):not(:focus-within) :is(.bt,.scope,.stree,.who,.lbl,.badge,.vdel){display:none}
+.app.m2 .side:not(:hover):not(:focus-within) .brand{justify-content:center;padding:0}
+.app.m2 .side:not(:hover):not(:focus-within) .nav button{justify-content:center;padding:0;height:42px}
+.app.m2 .side:not(:hover):not(:focus-within) .nav .sep{font-size:0;padding:6px 0 4px;margin:4px 8px 0;border-top:1px solid rgba(255,255,255,.08)}
+.app.m2 .side:not(:hover):not(:focus-within) .me{justify-content:center;padding:10px 0}
+.app.m2 .side .lbl,.app.m2 .side .bt{white-space:nowrap}
+.app.m2 .nav button{border-radius:12px}
+html.mica .app.m2 .side{background:rgba(13,20,36,.66);backdrop-filter:blur(30px) saturate(1.4)}
+
+/* Oscuro profundo con acentos luminosos */
+.app.m2.dk{--bg:#060709;--panel:#0e1014;--line:#1d2129;--soft:#15181e;--text:#eef1f6;--muted:#9097a3;--shadow:0 20px 60px rgba(0,0,0,.6)}
+.app.m2.dk .side,.app.m2.dk .titlebar{background:#0a0b0e}
+.app.m2.dk .side{box-shadow:0 0 0 1px #1a1d24,0 20px 60px rgba(0,0,0,.7)}
+.app.m2.dk .card,.app.m2.dk .kpi{border-color:#1a1d24;box-shadow:none}
+.app.m2.dk .kpi:hover{box-shadow:0 0 0 1px color-mix(in srgb,var(--acc) 50%,transparent),0 0 32px color-mix(in srgb,var(--acc) 22%,transparent)}
+.app.m2.dk .btn.pri,.app.m2.dk .pill.on{box-shadow:0 0 22px color-mix(in srgb,var(--acc) 45%,transparent)}
+.app.m2.dk .nav button.on{box-shadow:inset 3px 0 0 var(--acc),0 0 20px color-mix(in srgb,var(--acc) 30%,transparent)}
+.app.m2.dk .spark .sl{filter:drop-shadow(0 0 4px currentColor)}
+.app.m2.dk .spark .sd{filter:drop-shadow(0 0 5px currentColor)}
+.app.m2.dk .t td .chip::before{box-shadow:0 0 8px var(--dotc,var(--muted))}
+.app.m2.dk .searchbtn{background:#101217}
+.app.m2.dk .hero{background:radial-gradient(circle at 0 0,color-mix(in srgb,var(--acc) 22%,transparent),transparent 55%),var(--panel)}
+@media (prefers-reduced-motion:reduce){.app.m2 .side{transition:none}.skel{animation:none}.rab{transition:none}}
+.app.m2 .top{grid-template-columns:minmax(180px,1fr) minmax(340px,520px) minmax(0,auto)}
+.app.m2 .topr{flex-wrap:nowrap;gap:10px}
+.app.m2 .kpis.six>.kpi:is(:first-child,:last-child) .spark .sd{display:none}
+.app.m2 .kpis.six>.kpi:first-child .l{font-size:calc(18px*var(--k,1))}
+.app.m2 .withpanel .top{display:flex;flex-wrap:wrap}
+.app.m2 .withpanel .searchbtn{flex:1 1 260px;width:auto}
+html.mica .app.m2.dk .side,html.mica .app.m2.dk .titlebar{background:rgba(8,9,12,.72)}
+html.mica .app.m2 .side:is(:hover,:focus-within){background:rgba(13,20,36,.93)}
+html.mica .app.m2.dk .side:is(:hover,:focus-within){background:rgba(8,9,12,.94)}
