@@ -106,6 +106,10 @@ function summaryStrip(o, d) {
     if (a && o.inManaged) acts.push(big('key', 'Restablecer cuenta', () => resetComputerModal(o), { disabled: !a.canReset, title: a.canReset ? 'Para cuando falla la relación de confianza con el dominio' : 'Tus permisos no permiten restablecer la cuenta' }));
   }
   if (o.kind === 'user' || o.kind === 'computer') acts.push(big('group', 'Añadir a un grupo…', () => import('./ctxmenu.js').then(m => m.addToGroup([me]))));
+  if (o.kind === 'user') {
+    acts.push(big('plus', 'Nuevo usuario como este…', () => import('./create.js').then(m => m.newUserLike(o))));
+    acts.push(big('copy', 'Crear plantilla…', () => import('./create.js').then(m => m.templateFromUser(o)), { title: 'Guarda su OU, campos y grupos como plantilla de alta' }));
+  }
   if (a?.canDelete) acts.push(big('trash', 'Borrar…', () => import('./admin.js').then(m => m.deleteObjects([me])), { danger: true }));
   if (o.kind === 'group' && o.inManaged) acts.push(big('plus', 'Añadir miembros…', () => import('./ctxmenu.js').then(m => m.addMembers({ dn: o.dn, name: o.name }))));
   if (!tiles.length && !acts.length) return null;

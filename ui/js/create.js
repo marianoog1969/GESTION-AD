@@ -51,7 +51,7 @@ const STEPS = ['Plantilla', 'Persona', 'Organización', 'Grupos', 'Contraseña y
  * Asistente de alta en pasos. Una plantilla (por departamento, por ejemplo) rellena la OU, los campos
  * y los grupos. Al final se puede guardar lo elegido como plantilla nueva.
  */
-export async function newUser() {
+export async function newUser(preset = null) {
   let ous;
   try { ous = await targetOus('user'); } catch (e) { return toast(errText(e), true); }
   if (!ous.length) return toast('No hay OUs en tu ámbito donde crear usuarios', true);
@@ -69,6 +69,7 @@ export async function newUser() {
     Object.assign(st, { department: t.department || '', title: t.title || '', description: t.description || '', extra: { ...(t.extra || {}) },
       groups: [...(t.groups || [])], mustChange: t.mustChange ?? true, enabled: t.enabled ?? true });
   };
+  if (preset) { useTemplate(preset); st.step = 1; }
   const box = h('div', { class: 'wz-body' });
   const msg = h('div', { class: 'small', style: { color: 'var(--bad)', minHeight: '16px' } });
   const stepsBar = h('ol', { class: 'wz-steps' });
@@ -238,6 +239,62 @@ export async function newComputer() {
     toast(`Equipo ${computer.name.toUpperCase()} creado`);
     refresh('computer');
     await openDetail(r.dn);
+  });
+}
+
+/** Valor de un atributo en la ficha: primero los campos editables, luego los atributos en bruto. */
+function attrOf(o, attr) {
+  const a = attr.toLowerCase();
+  const f = o.admin?.fields?.find(x => x.attr.toLowerCase() === a);
+  if (f) return f.value || '';
+  return o.raw?.find(x => x.label.toLowerCase() === a)?.value?.split('\n')[0] || '';
+}
+
+/**
+ * Plantilla con lo que comparten los compañeros de puesto: OU, departamento, cargo, descripción, empresa,
+ * oficina y grupos directos. No copia nada personal (nombre, cuenta, correo, teléfono, contraseña).
+ */
+export function templateFromObject(o, name = '') {
+  const parent = o.dn.split(/(?<!\\),/).slice(1).join(',');
+  return {
+    id: null, name, parent, department: attrOf(o, 'department'), title: attrOf(o, 'title'), description: attrOf(o, 'description'),
+    extra: { company: attrOf(o, 'company'), physicalDeliveryOfficeName: attrOf(o, 'physicalDeliveryOfficeName') },
+    groups: (o.memberOf || []).map(g => ({ dn: g.dn, name: g.name })), mustChange: true, enabled: true,
+  };
+}
+
+const userObj = async x => x.memberOf ? x : call('get_object', { dn: x.dn });
+
+/** «Nuevo usuario como este»: abre el asistente con la OU, los campos y los grupos de ese usuario. */
+export async function newUserLike(x) {
+  let o;
+  try { o = await userObj(x); } catch (e) { return toast(errText(e), true); }
+  newUser(templateFromObject(o, `Como ${o.name}`));
+}
+
+/** «Crear plantilla desde este usuario»: guarda la plantilla para el asistente de alta. */
+export async function templateFromUser(x) {
+  let o;
+  try { o = await userObj(x); } catch (e) { return toast(errText(e), true); }
+  const t = templateFromObject(o);
+  const name = inp('Nombre de la plantilla', { value: t.department || o.name, placeholder: 'Contabilidad' });
+  const ouName = t.parent.split(/(?<!\\),/).filter(p => /^ou=/i.test(p)).map(p => p.slice(3)).reverse().join(' › ') || t.parent;
+  const rows = [['OU', ouName], ['Departamento', t.department], ['Cargo', t.title], ['Descripción', t.description],
+    ['Empresa', t.extra.company], ['Oficina', t.extra.physicalDeliveryOfficeName],
+    ['Grupos', t.groups.length ? t.groups.map(g => g.name).join(', ') : 'Ninguno']].filter(r => r[1]);
+  const exists = h('div', { class: 'small muted', style: { minHeight: '16px' } });
+  const check = () => { exists.textContent = templates().some(p => p.name.toLowerCase() === name.value.trim().toLowerCase()) ? 'Ya hay una plantilla con ese nombre: se sustituirá.' : ''; };
+  name.addEventListener('input', check); check();
+  const body = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } },
+    h('div', { class: 'small muted' }, `Se copia lo que comparten los compañeros de puesto de ${o.name}. No se copian el nombre, la cuenta, el correo, el teléfono ni la contraseña.`),
+    h('div', { class: 'card', style: { padding: '10px 14px' } }, h('div', { class: 'kv' }, rows.map(([k, v]) => h('div', null, h('span', null, k), h('span', null, v))))),
+    h('div', { style: { display: 'grid', gridTemplateColumns: '150px 1fr', gap: '8px 12px', alignItems: 'center' } }, field('Nombre de la plantilla', name, '')), exists);
+  modal(`Plantilla desde ${o.name}`, body, 'Guardar plantilla', async msg => {
+    const n = name.value.trim();
+    if (!n) { msg.textContent = 'Pon nombre a la plantilla.'; return false; }
+    const old = templates().find(p => p.name.toLowerCase() === n.toLowerCase());
+    saveTemplate({ ...t, id: old?.id || null, name: n });
+    toast(`Plantilla «${n}» guardada. La verás en Nuevo usuario.`, { action: { label: 'Usarla ahora', fn: () => newUser({ ...t, name: n }) } });
   });
 }
 

@@ -109,7 +109,7 @@ de tu ámbito y con permiso sobre ese campo.
 Sobre cualquier fila (o con la tecla **Menú** o **Mayús+F10**):
 
 - **Ver en el panel**, **Abrir ficha completa**, **Abrir en pestaña nueva** (también con clic central).
-- Usuarios: **Desbloquear** y **Restablecer contraseña…**
+- Usuarios: **Desbloquear**, **Restablecer contraseña…**, **Nuevo usuario como este…** y **Crear plantilla desde este usuario…**
 - Equipos: **Ver contraseña LAPS**, **Ver claves BitLocker** y **Sesiones abiertas**.
 - **Habilitar / Deshabilitar** y **Editar campos…**
 - **Mover a otra OU…**, **Añadir a un grupo…** y **Quitar de un grupo…**
@@ -163,6 +163,14 @@ Hace falta permiso para modificar el grupo. Normalmente son los grupos de tu ám
    el resumen y pulsa **Crear usuario**. Marca **Guardar como plantilla** para reutilizar lo elegido.
 
 Las plantillas se guardan en este equipo. La ✕ de una plantilla la borra.
+
+**A partir de un usuario que ya existe** (clic derecho sobre él o botones de su ficha):
+
+- **Crear plantilla desde este usuario…**: guarda como plantilla su OU, departamento, cargo, descripción, empresa,
+  oficina y grupos directos. Propone como nombre el departamento. Si ya hay una plantilla con ese nombre, la sustituye.
+- **Nuevo usuario como este…**: abre el asistente ya relleno con esos mismos datos, sin guardar plantilla.
+
+En los dos casos no se copia nada personal: nombre, cuenta, correo, teléfono ni contraseña.
 
 ## Mover objetos de OU
 
