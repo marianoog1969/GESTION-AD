@@ -496,7 +496,6 @@ async function refreshView() {
 const KEYS = [
   ['F1', 'Abrir el manual'],
   ['Ctrl K', 'Buscar en todo el dominio'],
-  ['Ctrl B', 'Plegar o desplegar la barra lateral'],
   ['/  o  Ctrl F', 'Filtrar en los resultados de la lista'],
   ['F5', 'Volver a consultar la vista actual'],
   ['Alt 1 … 9', 'Ir a Inicio, Usuarios, Equipos, Grupos, OUs, LAPS, BitLocker, Salud, Masivas'],
@@ -545,7 +544,6 @@ document.addEventListener('keydown', e => {
   if (mod && k === 'Tab') { e.preventDefault(); if (!overlay) cycleTab(e.shiftKey ? -1 : 1); return; }
   if (mod && !e.shiftKey && k.toLowerCase() === 't') { e.preventDefault(); if (!overlay) newTab({ clone: true }); return; }
   if (mod && k.toLowerCase() === 'w') { e.preventDefault(); if (!overlay) closeTab(); return; }
-  if (mod && k.toLowerCase() === 'b') { e.preventDefault(); if (!overlay) toggleSide(); return; }
   // F5 / Ctrl+R recargarían la ventana entera: aquí repiten la consulta.
   if (k === 'F1') { e.preventDefault(); if (!overlay) goSection('manual'); return; }
   if (k === 'F5' || (mod && k.toLowerCase() === 'r')) { e.preventDefault(); if (!overlay) refreshView(); return; }
