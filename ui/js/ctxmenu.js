@@ -2,7 +2,7 @@
 import { call } from './api.js';
 import { h, icon, toast, errText, spinner } from './dom.js';
 import { openDetail } from './detail.js';
-import { unlockObj, setEnabledObj, resetModal, editModal, bulkAction, moveObjects, groupMembers, resetComputerModal } from './admin.js';
+import { unlockObj, setEnabledObj, resetModal, editModal, bulkAction, moveObjects, groupMembers, resetComputerModal, deleteObjects } from './admin.js';
 import { pickOu } from './oupicker.js';
 import { isFavorite, toggleFavorite } from './prefs.js';
 import { changed } from './state.js';
@@ -162,6 +162,7 @@ export function objectMenu(x, y, dn, from = null) {
     }
     if (o.kind === 'group') out.push({ label: 'Añadir miembros…', icon: 'plus', disabled: !o.inManaged, title: why || 'También puedes arrastrar filas sobre el panel de este grupo', onclick: () => addMembers(o) });
     if (['user', 'computer', 'group'].includes(o.kind)) out.push({ label: 'Comparar con…', icon: 'compare', onclick: () => compareWith(me) });
+    if (o.kind === 'user' || o.kind === 'computer') out.push({ label: 'Borrar…', icon: 'trash', danger: true, disabled: !inScope || !a.canDelete, title: why || null, onclick: () => deleteObjects([me]) });
     out.push({ label: isFavorite(o.dn) ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: 'star', onclick: () => { const on = toggleFavorite(me); toast(on ? `${o.name} añadido a favoritos` : `${o.name} quitado de favoritos`); changed(); } });
     out.push('sep',
       { label: 'Copiar nombre', icon: 'copy', onclick: () => copy(o.name, 'Nombre copiado') },
@@ -185,6 +186,8 @@ export function selectionMenu(x, y, rows, kind, extra = [], from = null) {
     list.push({ label: `Habilitar (${own.length})`, icon: 'power', disabled: !own.length, onclick: () => bulkAction(own, 'enable') });
     list.push({ label: `Deshabilitar (${own.length})`, icon: 'power', danger: true, disabled: !own.length, onclick: () => bulkAction(own, 'disable') });
   }
+  const deletable = own.filter(r => r.kind === 'user' || r.kind === 'computer' || ((kind === 'user' || kind === 'computer') && !r.kind));
+  if (kind === 'user' || kind === 'computer') list.push({ label: `Borrar… (${deletable.length})`, icon: 'trash', danger: true, disabled: !deletable.length, onclick: () => deleteObjects(deletable.map(r => ({ ...r, kind: r.kind || kind }))) });
   list.push('sep',
     { label: `Mover a otra OU… (${own.length})`, icon: 'move', disabled: !own.length, onclick: () => moveTo(own) },
     { label: `Añadir a un grupo… (${rows.length})`, icon: 'group', onclick: () => addToGroup(rows) },

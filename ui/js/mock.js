@@ -285,7 +285,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '0.10.0' }),
+  get_state: () => ({ config: cfg, domain: null, version: '0.11.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -384,7 +384,7 @@ const handlers = {
       sections, memberOf: (o.groups || []).map(link), members: (o.members || []).map(link), membersTruncated: false,
       writableAttrs: inManaged ? Array(38).fill('x') : [],
       admin: ['user', 'computer', 'group'].includes(o.kind) ? {
-        locked: !!o.locked, disabled: !!o.disabled, mustChange: false, canUnlock: inManaged && o.kind === 'user', canEnable: inManaged && o.kind !== 'group', canReset: inManaged && (o.kind === 'user' || o.kind === 'computer'),
+        locked: !!o.locked, disabled: !!o.disabled, mustChange: false, canUnlock: inManaged && o.kind === 'user', canEnable: inManaged && o.kind !== 'group', canReset: inManaged && (o.kind === 'user' || o.kind === 'computer'), canDelete: inManaged && (o.kind === 'user' || o.kind === 'computer'),
         fields: (o.kind === 'user' ? [['displayName', 'Nombre para mostrar', o.name], ['description', 'Descripción', o.desc || ''], ['title', 'Cargo', o.title], ['department', 'Departamento', o.dept], ['telephoneNumber', 'Teléfono', o.phone || ''], ['mail', 'Correo', o.mail]]
           : [['description', 'Descripción', o.desc || ''], ['info', 'Notas', '']]).map(([attr, label, value]) => ({ attr, label, value: value || '', writable: inManaged })),
       } : null,
@@ -450,6 +450,15 @@ const handlers = {
     const ok = inScope(k.computerDn);
     logAudit('ver clave BitLocker', k.computerDn, `${k.computer} · ID ${k.keyId}${ok ? '' : ' · sin acceso'}`);
     return { dn, keyId: k.keyId, computer: k.computer, password: ok ? k.pw : null, note: ok ? null : 'No tienes permiso para leer esta clave (el atributo es confidencial y la delegación no lo incluye).' };
+  },
+  admin_delete: async ({ dn }) => {
+    await wait(250); const o = mustManage(dn);
+    if (o.kind !== 'user' && o.kind !== 'computer') throw 'solo se pueden borrar usuarios y equipos';
+    if (o.sam === 'admin.lperez') throw 'no puedes borrar tu propia cuenta';
+    for (const arr of [users, computers, ALL]) { const i = arr.indexOf(o); if (i >= 0) arr.splice(i, 1); }
+    for (const g of groups) g.members = g.members.filter(m => m !== dn);
+    for (let i = blKeys.length - 1; i >= 0; i--) if (blKeys[i].computerDn === dn) blKeys.splice(i, 1);
+    logAudit('borrar', dn);
   },
   admin_unlock: async ({ dn }) => { await wait(250); const o = mustManage(dn); o.locked = false; logAudit('desbloquear', dn); },
   admin_set_enabled: async ({ dn, enabled }) => { await wait(250); const o = mustManage(dn); const ch = o.disabled === enabled; o.disabled = !enabled; logAudit(enabled ? 'habilitar' : 'deshabilitar', dn, ch ? '' : 'ya estaba así'); return ch; },

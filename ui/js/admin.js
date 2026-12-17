@@ -85,6 +85,47 @@ export async function bulkAction(items, action) {
   await reload();
 }
 
+/**
+ * Borra usuarios o equipos. Pide escribir BORRAR, porque no se puede deshacer desde aquí
+ * (si el dominio tiene la papelera de reciclaje de AD activada, se puede recuperar desde allí).
+ */
+export async function deleteObjects(items) {
+  items = items.filter(o => o.kind === 'user' || o.kind === 'computer');
+  if (!items.length) return;
+  const n = items.length;
+  const noun = nounOf(items);
+  const ok = await confirmList({
+    title: n === 1 ? `¿Borrar ${items[0].kind === 'user' ? 'el usuario' : 'el equipo'} «${items[0].name}»?` : `Vas a borrar ${n} ${noun}`,
+    items: items.map(o => ({ name: o.name, detail: (o.dn.split(/(?<!\\),/)[1] || '').replace(/^OU=/i, '') })),
+    note: (items.some(o => o.kind === 'computer') ? 'Un equipo borrado deja de poder iniciar sesión en el dominio y hay que volver a unirlo. Se borran también sus claves de BitLocker guardadas en AD. ' : '')
+      + 'No se puede deshacer desde la consola; solo se recupera si el dominio tiene activada la papelera de reciclaje de AD. Si dudas, deshabilítalo en su lugar.',
+    okLabel: n === 1 ? 'Borrar' : `Borrar ${n}`, danger: true, typeToConfirm: 'BORRAR',
+  });
+  if (!ok) return;
+  const done = [], errs = [];
+  const { pool } = await import('./table.js');
+  const prog = n > 1 ? progressDialog(`Borrando ${noun}`, { total: n }) : null;
+  await pool(items, 3, async o => {
+    if (prog?.cancelled) return;
+    try { await call('admin_delete', { dn: o.dn }); done.push(o); } catch (e) { errs.push([o, errText(e)]); }
+  }, (d, t) => prog?.step(d, t));
+  prog?.close();
+  // Lo borrado sale de favoritos, recientes, selección y ficha abierta.
+  const gone = new Set(done.map(o => o.dn.toLowerCase()));
+  if (gone.size) {
+    const { prefs, setPref } = await import('./prefs.js');
+    const P = prefs();
+    setPref('favorites', P.favorites.filter(f => !gone.has(f.dn.toLowerCase())));
+    setPref('history', P.history.filter(f => !gone.has(f.dn.toLowerCase())));
+    for (const ls of Object.values(S.lists)) if (ls.multi instanceof Set) for (const dn of [...ls.multi]) if (gone.has(dn.toLowerCase())) ls.multi.delete(dn);
+    if (S.detail && gone.has(S.detail.dn.toLowerCase())) { const back = S.detail.from; S.detail = null; if (S.view === 'detail') S.view = back || 'list'; }
+  }
+  const g = items.every(o => o.kind === 'user') ? 'as' : 'os';
+  toast(n === 1 && done.length ? `${items[0].name} borrad${ending(items[0])}` : `${done.length} de ${n} borrad${g}${prog?.cancelled ? ' · cancelado' : ''}${errs.length ? ' · ' + errSummary(errs) : ''}`,
+    { bad: !done.length && errs.length > 0 });
+  await reload();
+}
+
 export function adminCard(o) {
   const a = o.admin;
   const card = h('div', { class: 'card', style: { alignSelf: 'start' } }, h('h3', null, 'Administración'));

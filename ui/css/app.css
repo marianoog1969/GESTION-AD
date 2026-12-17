@@ -675,3 +675,7 @@ html.mica .app.m2 .side{background:rgba(13,20,36,.66);backdrop-filter:blur(30px)
 html.mica .app.m2.dk .side,html.mica .app.m2.dk .titlebar{background:rgba(8,9,12,.72)}
 html.mica .app.m2 .side:is(:hover,:focus-within){background:rgba(13,20,36,.93)}
 html.mica .app.m2.dk .side:is(:hover,:focus-within){background:rgba(8,9,12,.94)}
+.bigbtn.danger{color:var(--bad)}
+.bigbtn.danger:hover:not(:disabled){border-color:var(--bad);color:var(--bad);background:var(--bads)}
+.typeok{display:flex;flex-direction:column;gap:6px}
+.typeok .input{width:180px;letter-spacing:.08em}

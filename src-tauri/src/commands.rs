@@ -501,6 +501,15 @@ pub async fn admin_set_enabled(state: State<'_, AppState>, dn: String, enabled: 
     audited(&state, &c, if enabled { "habilitar" } else { "deshabilitar" }, &dn, ok, r)
 }
 
+/// Borra un usuario o equipo de tu ámbito. Queda en el registro con su nombre y su OU.
+#[tauri::command]
+pub async fn admin_delete(state: State<'_, AppState>, dn: String) -> R<()> {
+    ensure_in_scope(&state, &dn)?;
+    let c = client(&state).await?;
+    let r = c.delete_object(&dn).await;
+    audited(&state, &c, "borrar", &dn, "", r)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResetOut {

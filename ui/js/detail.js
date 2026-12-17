@@ -90,7 +90,7 @@ function summaryStrip(o, d) {
   }
   const a = o.admin;
   const me = { dn: o.dn, name: o.name, kind: o.kind, inManaged: o.inManaged };
-  const big = (ic, label, onclick, opts = {}) => h('button', { class: 'bigbtn' + (opts.pri ? ' pri' : ''), disabled: !!opts.disabled, title: opts.title || null, onclick }, icon(ic, 18), h('span', null, label));
+  const big = (ic, label, onclick, opts = {}) => h('button', { class: 'bigbtn' + (opts.pri ? ' pri' : '') + (opts.danger ? ' danger' : ''), disabled: !!opts.disabled, title: opts.title || null, onclick }, icon(ic, 18), h('span', null, label));
   const acts = [];
   if (a && o.inManaged) {
     if (o.kind === 'user') {
@@ -106,6 +106,7 @@ function summaryStrip(o, d) {
     if (a && o.inManaged) acts.push(big('key', 'Restablecer cuenta', () => resetComputerModal(o), { disabled: !a.canReset, title: a.canReset ? 'Para cuando falla la relación de confianza con el dominio' : 'Tus permisos no permiten restablecer la cuenta' }));
   }
   if (o.kind === 'user' || o.kind === 'computer') acts.push(big('group', 'Añadir a un grupo…', () => import('./ctxmenu.js').then(m => m.addToGroup([me]))));
+  if (a?.canDelete) acts.push(big('trash', 'Borrar…', () => import('./admin.js').then(m => m.deleteObjects([me])), { danger: true }));
   if (o.kind === 'group' && o.inManaged) acts.push(big('plus', 'Añadir miembros…', () => import('./ctxmenu.js').then(m => m.addMembers({ dn: o.dn, name: o.name }))));
   if (!tiles.length && !acts.length) return null;
   return h('div', { class: 'summary' },

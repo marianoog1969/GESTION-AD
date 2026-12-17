@@ -114,6 +114,7 @@ Sobre cualquier fila (o con la tecla **Menú** o **Mayús+F10**):
 - **Habilitar / Deshabilitar** y **Editar campos…**
 - **Mover a otra OU…**, **Añadir a un grupo…** y **Quitar de un grupo…**
 - **Comparar con…**, **Añadir a favoritos**, **Copiar nombre** y **Copiar DN**.
+- Usuarios y equipos: **Borrar…** (en rojo, al final del menú).
 
 Las opciones que tus permisos no permiten salen en gris. Pasa el ratón por encima para ver el motivo.
 
@@ -167,6 +168,19 @@ Las plantillas se guardan en este equipo. La ✕ de una plantilla la borra.
 
 Arrastra las filas (o la selección) hasta una OU del **árbol** de la barra lateral, o usa clic derecho ›
 **Mover a otra OU…**. La consola pide confirmación. El origen y el destino tienen que estar en tu ámbito.
+
+## Borrar usuarios y equipos
+
+Tres sitios: clic derecho › **Borrar…**, el botón rojo **Borrar…** de la ficha, o con varias filas marcadas
+› **Acciones** › **Borrar… (n)**. Para confirmar hay que escribir **BORRAR**.
+
+- Solo dentro de tu ámbito, y solo si tu delegación en esa OU incluye «Eliminar» (o «Eliminar subárbol» para
+  equipos con objetos dentro, como claves BitLocker). Si no, AD lo rechaza y la consola te dice el motivo.
+- No se puede borrar tu propia cuenta ni objetos críticos del sistema.
+- No se deshace desde la consola: solo se recupera si el dominio tiene la papelera de reciclaje de AD.
+  Si dudas, deshabilita o usa la limpieza en dos pasos.
+- Al borrar un equipo se pierden sus claves BitLocker y LAPS guardadas en AD; para volver a usarlo hay que unirlo
+  de nuevo al dominio. Cada borrado queda en el registro de auditoría.
 
 ## Vista dividida
 
