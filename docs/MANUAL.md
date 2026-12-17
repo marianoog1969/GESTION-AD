@@ -25,8 +25,11 @@ y ciérralo con **Esc**. Para verlo otra vez: botón **Ver el tour guiado** en e
 
 ## La pantalla
 
+- **Barra de título** (arriba del todo): arrástrala para mover la ventana y haz doble clic para maximizarla.
+  A la derecha están minimizar, maximizar y cerrar. En Windows 11 deja ver el escritorio difuminado (Mica).
 - **Barra lateral** (izquierda): el recuadro «Administras» (pulsa para cambiar de OU), las secciones, el **árbol
-  de OUs** y, abajo, tu cuenta y el controlador al que estás conectado.
+  de OUs** y, abajo, tu cuenta y el controlador al que estás conectado. La flecha junto al nombre (o
+  **Ctrl+B**) la pliega a solo iconos; pasa el ratón por un icono para ver su nombre.
 - **Pestañas** (arriba): puedes tener varias vistas abiertas a la vez. **Ctrl+T** abre una nueva con la vista
   actual, **Ctrl+W** cierra la pestaña y **Ctrl+Tab** pasa a la siguiente.
 - **Cabecera**: el buscador (**Ctrl+K**), el estado de la conexión, la campana de avisos 🔔, los atajos de
@@ -38,6 +41,10 @@ y ciérralo con **Esc**. Para verlo otra vez: botón **Ver el tour guiado** en e
 
 Resumen de tu ámbito: cuentas bloqueadas, contraseñas caducadas o a punto de caducar, usuarios y equipos
 inactivos y equipos sin LAPS. Pulsa un indicador para ver la lista.
+
+Cada indicador lleva un **minigráfico** con su evolución en las dos últimas semanas y cuánto ha subido o
+bajado en 7 días. Los recuentos se guardan en este equipo cada vez que abres Inicio, así que el gráfico se va
+completando con los días.
 
 - **Bloqueadas ahora** tiene un botón **Desbloquear** por cuenta y otro para desbloquearlas todas.
 - **Actividad reciente** muestra lo último del registro.
@@ -224,7 +231,8 @@ Las exportaciones con contraseñas o claves solo salen como Excel cifrado con un
 ## Ajustes
 
 - **Tu ámbito**: cambiar la OU y añadir o quitar OUs adicionales.
-- **Apariencia y avisos**: tema (**Estándar** o **Institucional**, con los colores de los informes del
+- **Apariencia y avisos**: modo claro u oscuro (**Como Windows** cambia a la vez que Windows), color de
+  acento, tema (**Estándar** o **Institucional**, con los colores de los informes del
   centro y una banda arriba con el nombre del centro, que escribes tú), densidad compacta, tamaño de letra, avisos de bloqueos y borrar el historial.
 - **Conexión**: controlador concreto y LDAPS (actívalo si el DC rechaza LDAP sin TLS o para cambiar
   contraseñas).
@@ -241,6 +249,7 @@ BitLocker y cada modificación, con su resultado.
 | Tecla | Qué hace |
 |---|---|
 | Ctrl+K | Buscar en todo el dominio |
+| Ctrl+B | Plegar o desplegar la barra lateral |
 | / o Ctrl+F | Filtrar en los resultados |
 | F1 | Abrir este manual |
 | F5 | Repetir la consulta de la vista |
