@@ -368,7 +368,7 @@ function resultsBlock(kind) {
   const selBox = h('div');
   const draw = () => drawTable(kind, tableBox, pager, countLine, selBox);
 
-  const quick = h('input', { class: 'input quickf', placeholder: 'Filtrar en los resultados…', value: ls.quick, 'aria-label': 'Filtrar en los resultados', style: { width: '220px' } });
+  const quick = h('input', { class: 'input quickf', placeholder: 'Filtrar en los resultados…', value: ls.quick, 'aria-label': 'Filtrar en los resultados', style: { width: '190px' } });
   quick.addEventListener('input', () => { ls.quick = quick.value; ls.page = 0; draw(); });
 
   const nColf = activeColf(ls).length;
@@ -387,8 +387,13 @@ function resultsBlock(kind) {
 
   const exp = fmt => h('button', { class: 'btn', onclick: () => doExport(kind, fmt) }, icon('download', 15), { csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' }[fmt]);
 
+  const groupSel = h('select', { class: 'select', 'aria-label': 'Agrupar por', title: 'Agrupar las filas por una columna', style: { width: '150px' },
+    onchange: e => { ls.groupBy = e.target.value || null; ls.collapsed = new Set(); ls.page = 0; draw(); } },
+    h('option', { value: '' }, 'Sin agrupar'), r.columns.map(c => h('option', { value: c.id }, `Agrupar por ${c.label.toLowerCase()}`)));
+  groupSel.value = ls.groupBy || '';
+
   add(wrap,
-    h('div', { class: 'row', style: { gap: '10px' } }, countLine, quick, colfBtn, realBtn, colsBtn,
+    h('div', { class: 'row', style: { gap: '10px' } }, countLine, quick, groupSel, colfBtn, realBtn, colsBtn,
       h('span', { style: { width: '1px', height: '24px', background: 'var(--line)' } }), exp('csv'), exp('xlsx'), exp('pdf')),
     r.truncated ? h('div', { class: 'note' }, `Se han traído los primeros ${r.rows.length} resultados (límite de Ajustes). Afina el filtro para ver el resto.`) : null,
     selBox, tableBox, pager);
@@ -445,9 +450,18 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
     }
     pager.replaceChildren(); selBox.replaceChildren(); return;
   }
+  // Agrupar por una columna: filas ordenadas por grupo (dentro de cada grupo se respeta el orden elegido).
+  const gcol = ls.groupBy ? cols.find(c => c.id === ls.groupBy) : null;
+  const gkey = row => (row.cells[gcol.i]?.t || '').trim() || '(vacío)';
+  if (gcol) {
+    const pos = new Map(rows.map((r, i) => [r, i]));
+    rows.sort((a, b) => gkey(a).localeCompare(gkey(b), 'es') || pos.get(a) - pos.get(b));
+  }
+  ls.collapsed ||= new Set();
   const pages = Math.ceil(rows.length / PAGE);
   ls.page = Math.min(ls.page, pages - 1);
   const slice = rows.slice(ls.page * PAGE, (ls.page + 1) * PAGE);
+  const visible = gcol ? slice.filter(r => !ls.collapsed.has(gkey(r))) : slice;
   const redraw = () => drawTable(kind, box, pager, countLine, selBox);
   const editMap = EDIT[ls.spec.kind] || {};
   const wOf = c => colWidth(kind, c.id);
@@ -572,7 +586,7 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
   }));
   const byDn = new Map(rows.map(r => [r.dn, r]));
   const sel = rowSelection(ls, {
-    keys: () => slice.map(r => r.dn),
+    keys: () => visible.map(r => r.dn),
     rowOf: dn => { const r = byDn.get(dn); return r && { dn, name: r.cells[0]?.t || dn, kind: ls.spec.kind, inManaged: r.inManaged }; },
     open: dn => openDetail(dn),
     redraw,
@@ -590,8 +604,31 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
   for (const dn of [...ls.multi]) if (!byDn.has(dn)) ls.multi.delete(dn);
   const table = h('table', { class: 't' },
     h('thead', null, h('tr', null, sel.headCell(), cols.map(th), h('th', { class: 'ra', 'aria-label': 'Acciones' })), ls.showColf ? (() => { const r = colfRow(); r.append(h('th', { class: 'ra' })); return r; })() : null),
-    h('tbody', null, slice.map(row => h('tr', sel.attrs(row.dn),
-      sel.checkCell(row.dn), cols.map((c, j) => td(c, row.cells[c.i], row, j === 0)), rowActions(row)))));
+    h('tbody', null, (() => {
+      const rowEl = row => h('tr', sel.attrs(row.dn), sel.checkCell(row.dn), cols.map((c, j) => td(c, row.cells[c.i], row, j === 0)), rowActions(row));
+      if (!gcol) return slice.map(rowEl);
+      const counts = new Map();
+      for (const r of rows) counts.set(gkey(r), (counts.get(gkey(r)) || 0) + 1);
+      const out = [];
+      let last = null;
+      for (const row of slice) {
+        const g = gkey(row);
+        if (g !== last) {
+          last = g;
+          const shut = ls.collapsed.has(g);
+          const members = rows.filter(r => gkey(r) === g).map(r => r.dn);
+          out.push(h('tr', { class: 'grow-h' + (shut ? ' shut' : ''), onclick: () => { shut ? ls.collapsed.delete(g) : ls.collapsed.add(g); redraw(); } },
+            h('td', { colspan: String(cols.length + 2) },
+              h('span', { class: 'gchev' }, icon('chevd', 14)), h('b', null, g), h('span', { class: 'gcount' }, String(counts.get(g))),
+              h('span', { class: 'gsub small muted' }, gcol.label),
+              h('button', { class: 'btn sm ghost gsel', title: `Seleccionar los ${counts.get(g)} de este grupo`, onclick: e => {
+                e.stopPropagation(); ls.multi.clear(); members.forEach(d => ls.multi.add(d)); ls.collapsed.delete(g); redraw();
+              } }, 'Seleccionar grupo'))));
+        }
+        if (!ls.collapsed.has(g)) out.push(rowEl(row));
+      }
+      return out;
+    })()));
   box.replaceChildren(h('div', { class: 'tbl-wrap' }, table));
   if (ls.colfFocus) {
     const [id, pos] = ls.colfFocus; ls.colfFocus = null;

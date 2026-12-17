@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 17/12/2026 | 1.2.0 | Barra flotante al seleccionar, tarjeta al pasar el ratón, **Agrupar por** en las listas, ficha con franja de color y aro de estado, **acciones en Ctrl+K**. |
 | 17/12/2026 | 1.1.0 | **Vista dividida**: se abre con tus usuarios a un lado y tus grupos al otro; suelta usuarios encima de cualquier grupo para añadirlos. Casilla **Con subOUs**. |
 | 17/12/2026 | 1.0.0 | Primera versión mayor: reúne todo lo anterior. Desde aquí, cada 10 versiones menores sube la mayor. |
 | 17/12/2026 | 0.12.1 | Esta tabla de novedades en el manual. |
@@ -81,6 +82,8 @@ completando con los días.
 
 - **Ctrl+K** abre el buscador global, que busca en todo el dominio por nombre, cuenta, correo o equipo. Sin
   escribir nada te muestra tus favoritos y lo último que has abierto.
+- **Acciones desde Ctrl+K**: escribe lo que quieres hacer, como «nuevo usuario», «dividida», «salud», «ajustes»
+  u «oscuro», y pulsa Intro. Empieza por **>** para ver solo acciones.
 - En cualquier lista, **/** o **Ctrl+F** lleva al cuadro «Filtrar en los resultados».
 
 ## Listas de usuarios, equipos y grupos
@@ -121,9 +124,13 @@ completando con los días.
 - Antes de actuar sobre varios objetos (deshabilitar, mover, añadir o quitar de un grupo…) verás **cuántos son y
   la lista con sus nombres**. Mientras se aplica, una barra muestra el progreso y **Cancelar** detiene lo que
   falta. Lo ya hecho se puede deshacer desde el aviso.
-- Con varias filas marcadas aparece una barra azul. **Acciones** (o el clic derecho) permite desbloquear,
-  habilitar, deshabilitar, mover a otra OU, añadir o quitar de un grupo, comparar dos, copiar y exportar la
-  selección.
+- Con varias filas marcadas aparece abajo una **barra flotante** con botones directos: **Desbloquear**,
+  **Deshabilitar**, **Mover**, **A un grupo** y **Borrar**. **Más** (o el clic derecho) tiene el resto: habilitar,
+  quitar de un grupo, comparar dos, copiar y exportar la selección. La ✕ o **Esc** quitan la selección.
+- **Agrupar por**: el desplegable junto al filtro agrupa las filas por cualquier columna (departamento, estado,
+  OU…). Pulsa la cabecera de un grupo para plegarlo o desplegarlo; **Seleccionar grupo** marca todas sus filas.
+- **Tarjeta al pasar el ratón**: deja el ratón un momento sobre una fila y verás un resumen (cuenta, último
+  inicio, grupos y OU) sin abrir la ficha.
 
 ### Editar en la tabla
 
@@ -146,6 +153,9 @@ Sobre cualquier fila (o con la tecla **Menú** o **Mayús+F10**):
 Las opciones que tus permisos no permiten salen en gris. Pasa el ratón por encima para ver el motivo.
 
 ## La ficha de un objeto
+
+Arriba, una franja de color con el avatar; el aro del avatar indica el estado (verde activa, ámbar aviso, rojo
+bloqueada o con problema).
 
 Pestañas: **Resumen**, **Miembro de**, **Miembros** (grupos), **LAPS**, **BitLocker**, **Sesiones** (equipos),
 **Equipos con sesión** (usuarios), **Último inicio real** y **Atributos** (todos, con buscador).

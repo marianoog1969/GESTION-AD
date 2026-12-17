@@ -21,6 +21,7 @@ import { renderBulk } from './bulk.js';
 import { renderCleanup } from './cleanup.js';
 import { startTour, tourPending } from './tour.js';
 import { renderSplit } from './split.js';
+import { initHoverCards } from './hovercard.js';
 
 const root = document.getElementById('app');
 // En Windows 11 la ventana usa Mica: el fondo del escritorio se ve difuminado detrás de la barra de título y la lateral.
@@ -52,6 +53,7 @@ async function boot() {
   splashVersion(st.version, S.cfg.managedOuLabel);
   applyTheme();
   applyLook(root);
+  initHoverCards();
   splash('Cargando consultas y columnas…', 30);
   S.predefined = await call('predefined');
   for (const k of Object.keys(KINDS)) S.catalogs[k] = await call('catalog', { kind: k });
@@ -393,6 +395,33 @@ function body() {
 
 // ---------------------------------------------------------------- Ctrl+K
 let paletteOpen = false;
+
+// Acciones de la paleta: escribe «nuevo usuario», «dividida», «oscuro»… (o empieza por > para ver solo acciones).
+const nav = id => () => document.querySelector(`[data-nav="${id}"]`)?.click();
+const COMMANDS = [
+  ['Nuevo usuario', 'plus', 'alta crear usuario asistente', () => import('./create.js').then(m => m.newUser())],
+  ['Nuevo equipo', 'plus', 'alta crear equipo ordenador', () => import('./create.js').then(m => m.newComputer())],
+  ['Ir a Inicio', 'home', 'inicio resumen', nav('inicio')],
+  ['Ir a Usuarios', 'user', 'usuarios lista', nav('user')],
+  ['Ir a Equipos', 'computer', 'equipos ordenadores lista', nav('computer')],
+  ['Ir a Grupos', 'group', 'grupos lista', nav('group')],
+  ['Vista dividida', 'columns', 'dividida dos listas arrastrar', nav('dividida')],
+  ['Salud del ámbito', 'health', 'salud problemas', nav('salud')],
+  ['LAPS', 'laps', 'laps contraseñas administrador local', nav('laps')],
+  ['BitLocker', 'lock', 'bitlocker claves recuperacion', nav('bitlocker')],
+  ['Acciones masivas desde CSV', 'bulk', 'masivas csv', nav('masivas')],
+  ['Limpieza de equipos', 'trash', 'limpieza obsoletos', nav('limpieza')],
+  ['Registro de actividad', 'clock', 'registro auditoria log', nav('audit')],
+  ['Ajustes', 'settings', 'ajustes configuracion preferencias', nav('settings')],
+  ['Manual', 'book', 'manual ayuda novedades f1', nav('manual')],
+  ['Cambiar modo claro / oscuro', 'moon', 'oscuro claro tema modo noche', () => toggleTheme()],
+].map(([name, ic, kw, run]) => ({ cmd: true, name, icon: ic, kw, run, kind: 'cmd' }));
+const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+function matchCommands(q) {
+  const words = norm(q.replace(/^>\s*/, '')).split(/\s+/).filter(Boolean);
+  if (!words.length) return COMMANDS;
+  return COMMANDS.filter(c => { const t = norm(`${c.name} ${c.kw}`); return words.every(w => t.includes(w)); });
+}
 /**
  * Búsqueda global. Con `pick` ({ title, kinds, resolve }) sirve para elegir un objeto (grupo, otro usuario…)
  * en lugar de abrir su ficha. Sin texto muestra favoritos y recientes.
@@ -402,11 +431,12 @@ function openPalette(pick = null) {
   paletteOpen = true;
   let hits = [], sel = 0, seq = 0;
   const kinds = pick?.kinds ? new Set(pick.kinds) : null;
-  const input = h('input', { 'aria-label': pick ? pick.title : 'Buscar en el directorio', placeholder: pick ? pick.title : 'Nombre, cuenta, correo, equipo…', autocomplete: 'off' });
+  const input = h('input', { 'aria-label': pick ? pick.title : 'Buscar en el directorio', placeholder: pick ? pick.title : 'Busca personas y equipos, o escribe una acción: «nuevo usuario», «oscuro»…', autocomplete: 'off' });
   const res = h('div', { class: 'res', role: 'listbox' });
   let resolved = false;
   const close = () => { paletteOpen = false; ov.remove(); document.removeEventListener('keydown', onKey, true); if (pick && !resolved) pick.resolve(null); };
   const open = hit => {
+    if (hit.cmd) { close(); hit.run(); return; }
     if (pick) { resolved = true; close(); pick.resolve(hit); return; }
     close(); openDetail(hit.dn);
   };
@@ -427,8 +457,13 @@ function openPalette(pick = null) {
     }
     let last = null;
     hits.forEach((x, i) => {
-      const g = x.group || { user: 'USUARIOS', computer: 'EQUIPOS', group: 'GRUPOS', ou: 'UNIDADES ORGANIZATIVAS' }[x.kind] || 'OTROS';
+      const g = x.cmd ? 'ACCIONES' : x.group || { user: 'USUARIOS', computer: 'EQUIPOS', group: 'GRUPOS', ou: 'UNIDADES ORGANIZATIVAS' }[x.kind] || 'OTROS';
       if (g !== last) { res.append(h('div', { class: 'grp' }, g)); last = g; }
+      if (x.cmd) {
+        res.append(h('div', { class: 'hit cmd' + (i === sel ? ' on' : ''), role: 'option', onclick: () => open(x), onmouseenter: () => { sel = i; draw(); } },
+          h('span', { class: 'row' }, h('span', { class: 'cmdic' }, icon(x.icon, 15)), h('b', null, x.name)), h('span', { class: 'small muted' }, '↵ ejecutar')));
+        return;
+      }
       res.append(h('div', { class: 'hit' + (i === sel ? ' on' : ''), role: 'option', onclick: () => open(x), onmouseenter: () => { sel = i; draw(); } },
         h('span', null, x.group === 'FAVORITOS' ? '★ ' : '', h('b', null, x.name), x.account ? h('span', { class: 'muted' }, ` · ${x.account}`) : null),
         h('span', { class: 'small muted row' }, x.status ? chip(x.status.t, x.status.tone) : null, x.detail, x.inManaged ? null : h('span', { class: 'lock', title: 'Fuera de tu OU: solo lectura' }, icon('lock', 12)))));
@@ -438,9 +473,12 @@ function openPalette(pick = null) {
   const search = debounce(async () => {
     const my = ++seq;
     const q = input.value.trim();
-    if (q.length < 2) { hits = quick(); sel = 0; draw(); return; }
-    res.replaceChildren(h('div', { class: 'empty small' }, spinner(), ' Buscando…'));
-    try { const r = await call('global_search', { text: q }); if (my === seq) { hits = kinds ? r.filter(x => kinds.has(x.kind)) : r; sel = 0; draw(); } }
+    const cmds = pick ? [] : matchCommands(q);
+    if (!pick && q.startsWith('>')) { hits = cmds; sel = 0; draw(); return; }
+    if (q.length < 2) { hits = [...quick(), ...(pick ? [] : COMMANDS.slice(0, 4))]; sel = 0; draw(); return; }
+    hits = cmds.slice(0, 4); sel = 0; draw();
+    res.append(h('div', { class: 'empty small' }, spinner(), ' Buscando en el directorio…'));
+    try { const r = await call('global_search', { text: q }); if (my === seq) { hits = [...cmds.slice(0, 4), ...(kinds ? r.filter(x => kinds.has(x.kind)) : r)]; sel = 0; draw(); } }
     catch (e) { if (my === seq) res.replaceChildren(h('div', { class: 'err' }, errText(e))); }
   }, 250);
   input.addEventListener('input', search);
@@ -458,7 +496,7 @@ function openPalette(pick = null) {
       res,
       h('div', { class: 'foot' }, h('span', null, '↑↓ moverse'), h('span', null, pick ? '↵ elegir' : '↵ abrir ficha'), h('span', null, 'Esc cerrar'))));
   root.append(ov);
-  hits = quick(); draw();
+  hits = [...quick(), ...(pick ? [] : COMMANDS.slice(0, 4))]; draw();
   input.focus();
 }
 

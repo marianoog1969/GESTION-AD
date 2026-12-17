@@ -683,3 +683,69 @@ html.mica .app.m2.dk .side:is(:hover,:focus-within){background:rgba(8,9,12,.94)}
 .sppane tr.grpdrop td{background:var(--accs) !important;box-shadow:inset 0 2px 0 var(--acc),inset 0 -2px 0 var(--acc)}
 .sppane tr.grpdrop td:first-child{box-shadow:inset 2px 2px 0 var(--acc),inset 0 -2px 0 var(--acc)}
 .sppane tr.grpno td{opacity:.5}
+
+/* ---------- Propuestas 3ª ronda ---------- */
+/* Barra de selección flotante */
+.selbar.float{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:60;display:flex;flex-wrap:nowrap;align-items:center;gap:4px;
+  padding:6px 6px 6px 8px;border-radius:999px;background:#0f172aee;color:#fff;backdrop-filter:blur(14px);box-shadow:0 18px 44px rgba(2,6,23,.35),0 0 0 1px #ffffff14;
+  animation:fbIn .22s cubic-bezier(.2,.9,.3,1.2)}
+@keyframes fbIn{from{opacity:0;transform:translate(-50%,16px) scale(.96)}to{opacity:1;transform:translate(-50%,0)}}
+.selbar.float .fcount{min-width:26px;height:26px;padding:0 8px;border-radius:999px;background:var(--acc);color:#fff;display:inline-grid;place-items:center;font-weight:700;font-size:13px}
+.app.dk .selbar.float .fcount{color:#0b111e}
+.selbar.float .flabel{font-size:13px;opacity:.85;margin:0 6px 0 2px;white-space:nowrap}
+.selbar.float .fsep{width:1px;height:20px;background:#ffffff26;margin:0 4px}
+.selbar.float .fb{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:999px;border:0;background:transparent;color:#e5e9f2;font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap}
+.selbar.float .fb:hover:not(:disabled){background:#ffffff1c;color:#fff}
+.selbar.float .fb:disabled{opacity:.4;cursor:default}
+.selbar.float .fb.danger{color:#ffb4ab}
+.selbar.float .fb.danger:hover:not(:disabled){background:#ef44442e}
+.selbar.float .fb.more{background:#ffffff14}
+.selbar.float .fb.x{width:34px;padding:0;justify-content:center}
+.sppane .selbar.float{position:static;transform:none;animation:none;margin-bottom:8px;width:max-content;max-width:100%;overflow:auto}
+
+/* Agrupar por */
+.t tbody tr.grow-h td{background:var(--soft);padding:9px 12px;font-size:calc(13px*var(--k,1));border-top:1px solid var(--line);cursor:pointer}
+.t tbody tr.grow-h:hover td{background:var(--accs)}
+.t tbody tr.grow-h .gchev{display:inline-flex;vertical-align:-2px;margin-right:6px;transition:transform .15s}
+.t tbody tr.grow-h.shut .gchev{transform:rotate(-90deg)}
+.t tbody tr.grow-h .gcount{display:inline-block;margin-left:8px;padding:1px 8px;border-radius:999px;background:var(--panel);border:1px solid var(--line);font-size:12px;font-weight:600;color:var(--muted)}
+.t tbody tr.grow-h .gsub{margin-left:8px}
+.t tbody tr.grow-h .gsel{float:right;height:24px;opacity:0;transition:opacity .12s}
+.t tbody tr.grow-h:hover .gsel{opacity:1}
+
+/* Tarjeta al pasar el ratón */
+.hcard{position:fixed;z-index:70;padding:14px;border-radius:16px;background:var(--panel);border:1px solid var(--line);box-shadow:0 22px 50px rgba(15,23,42,.22);display:flex;flex-direction:column;gap:10px;pointer-events:none;animation:hcIn .16s ease-out}
+.app.m2 .hcard{background:color-mix(in srgb,var(--panel) 86%,transparent);backdrop-filter:blur(18px) saturate(1.4)}
+@keyframes hcIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.hc-top{display:flex;align-items:center;gap:12px}
+.hc-av{width:44px;height:44px;border-radius:14px;flex:none;display:grid;place-items:center;font-weight:700;font-size:15px;color:#fff;background:#334155}
+.hc-av.person{background:hsl(var(--hue) 55% 46%)}
+.hc-name{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc-sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hc-facts{display:grid;gap:4px;font-size:12.5px}
+.hc-facts div{display:flex;justify-content:space-between;gap:12px}
+.hc-facts span:first-child{color:var(--muted)}
+.hc-facts span:last-child{font-weight:500;text-align:right}
+.hc-groups{display:flex;flex-wrap:wrap;align-items:center;gap:5px;color:var(--muted)}
+.hc-g{padding:2px 8px;border-radius:999px;background:var(--soft);color:var(--text);font-size:11.5px}
+.hc-foot{border-top:1px solid var(--line);padding-top:8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Ficha con cabecera «hero» */
+.card.dhero{overflow:hidden;position:relative}
+.card.dhero::before{content:"";position:absolute;inset:0 0 auto 0;height:92px;background:linear-gradient(120deg,color-mix(in srgb,var(--acc) 85%,#000) 0%,var(--acc) 45%,color-mix(in srgb,var(--acc) 45%,#7c3aed) 100%);opacity:.95}
+.card.dhero::after{content:"";position:absolute;inset:0 0 auto 0;height:92px;background:radial-gradient(circle at 85% -40%,#ffffff40,transparent 55%),radial-gradient(circle at 10% 140%,#ffffff22,transparent 50%)}
+.card.dhero .detail-head{position:relative;z-index:1;padding:64px 24px 16px;align-items:flex-end}
+.card.dhero .big-avatar{width:92px;height:92px;border-radius:28px;font-size:30px;box-shadow:0 0 0 5px var(--panel),0 12px 28px rgba(15,23,42,.25)}
+.card.dhero .big-avatar.ring-ok{box-shadow:0 0 0 5px var(--panel),0 0 0 8px var(--ok),0 12px 28px rgba(15,23,42,.25)}
+.card.dhero .big-avatar.ring-warn{box-shadow:0 0 0 5px var(--panel),0 0 0 8px var(--warn),0 12px 28px rgba(15,23,42,.25)}
+.card.dhero .big-avatar.ring-bad{box-shadow:0 0 0 5px var(--panel),0 0 0 8px var(--bad),0 12px 28px rgba(15,23,42,.25)}
+.card.dhero .detail-head > .grow{padding-bottom:4px}
+.card.dhero .detail-head > .grow > .small.muted:first-child{color:#ffffffd9;position:absolute;top:16px;left:132px;font-weight:500;letter-spacing:.01em}
+.card.dhero .detail-head h2{font-size:28px!important;letter-spacing:-.02em}
+.card.dhero .detail-head > .row{padding-bottom:6px}
+.card.dhero .tabs{position:relative;z-index:1}
+
+/* Paleta con acciones */
+.palette .hit.cmd .cmdic{width:26px;height:26px;border-radius:8px;display:inline-grid;place-items:center;background:var(--accs);color:var(--acc);flex:none}
+.palette .hit.cmd .row{gap:10px}
+.app.dk .selbar.float{background:#243049f0;box-shadow:0 18px 44px rgba(0,0,0,.55),0 0 0 1px #ffffff26}
