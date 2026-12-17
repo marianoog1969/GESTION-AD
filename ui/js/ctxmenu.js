@@ -136,6 +136,8 @@ export function objectMenu(x, y, dn, from = null) {
         onclick: () => unlockObj(o) });
       out.push({ label: 'Restablecer contraseña…', icon: 'key', disabled: !inScope || !a.canReset,
         title: why || (!a?.canReset ? 'Tus permisos no permiten restablecerla' : null), onclick: () => resetModal(o) });
+      out.push({ label: 'Nuevo usuario como este…', icon: 'plus', title: 'Asistente de alta con su OU, campos y grupos', onclick: () => import('./create.js').then(m => m.newUserLike(o)) });
+      out.push({ label: 'Crear plantilla desde este usuario…', icon: 'copy', onclick: () => import('./create.js').then(m => m.templateFromUser(o)) });
     }
     if (o.kind === 'computer') {
       out.push({ label: 'Ver contraseña LAPS', icon: 'laps', onclick: () => openDetail(dn, 'laps') });
