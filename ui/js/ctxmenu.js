@@ -179,20 +179,25 @@ export function objectMenu(x, y, dn, from = null) {
  * `extra`: entradas añadidas al final (p. ej. exportar la selección).
  */
 export function selectionMenu(x, y, rows, kind, extra = [], from = null) {
+  return showMenu(x, y, selectionItems(rows, kind, extra), from);
+}
+
+/** Entradas de las acciones sobre una selección. Las marcadas con `quick` salen también como botones en la barra flotante. */
+export function selectionItems(rows, kind, extra = []) {
   const own = rows.filter(r => r.inManaged !== false);
   const ro = rows.length - own.length;
   const note = ro ? ` · ${ro} fuera de tu OU` : '';
   const list = [{ header: `${rows.length} seleccionados${note}` }];
-  if (kind === 'user') list.push({ label: `Desbloquear (${own.length})`, icon: 'unlock', disabled: !own.length, onclick: () => bulkAction(own, 'unlock') });
+  if (kind === 'user') list.push({ quick: 'Desbloquear', label: `Desbloquear (${own.length})`, icon: 'unlock', disabled: !own.length, onclick: () => bulkAction(own, 'unlock') });
   if (kind === 'user' || kind === 'computer') {
     list.push({ label: `Habilitar (${own.length})`, icon: 'power', disabled: !own.length, onclick: () => bulkAction(own, 'enable') });
-    list.push({ label: `Deshabilitar (${own.length})`, icon: 'power', danger: true, disabled: !own.length, onclick: () => bulkAction(own, 'disable') });
+    list.push({ quick: 'Deshabilitar', label: `Deshabilitar (${own.length})`, icon: 'power', danger: true, disabled: !own.length, onclick: () => bulkAction(own, 'disable') });
   }
   const deletable = own.filter(r => r.kind === 'user' || r.kind === 'computer' || ((kind === 'user' || kind === 'computer') && !r.kind));
-  if (kind === 'user' || kind === 'computer') list.push({ label: `Borrar… (${deletable.length})`, icon: 'trash', danger: true, disabled: !deletable.length, onclick: () => deleteObjects(deletable.map(r => ({ ...r, kind: r.kind || kind }))) });
+  if (kind === 'user' || kind === 'computer') list.push({ quick: 'Borrar', label: `Borrar… (${deletable.length})`, icon: 'trash', danger: true, disabled: !deletable.length, onclick: () => deleteObjects(deletable.map(r => ({ ...r, kind: r.kind || kind }))) });
   list.push('sep',
-    { label: `Mover a otra OU… (${own.length})`, icon: 'move', disabled: !own.length, onclick: () => moveTo(own) },
-    { label: `Añadir a un grupo… (${rows.length})`, icon: 'group', onclick: () => addToGroup(rows) },
+    { quick: 'Mover', label: `Mover a otra OU… (${own.length})`, icon: 'move', disabled: !own.length, onclick: () => moveTo(own) },
+    { quick: 'A un grupo', label: `Añadir a un grupo… (${rows.length})`, icon: 'group', onclick: () => addToGroup(rows) },
     { label: `Quitar de un grupo… (${rows.length})`, icon: 'x', onclick: async () => {
       const g = await pickObject(`Quitar ${rows.length} objetos de un grupo: escribe parte del nombre del grupo`, ['group']);
       if (g) groupMembers(rows, { dn: g.dn, name: g.name }, false);
@@ -200,5 +205,5 @@ export function selectionMenu(x, y, rows, kind, extra = [], from = null) {
   if (rows.length === 2 && kind && kind !== 'ou') list.push({ label: 'Comparar los dos', icon: 'compare', onclick: () => import('./compare.js').then(m => m.openCompare(rows[0].dn, rows[1].dn)) });
   list.push('sep', { label: 'Copiar nombres', icon: 'copy', onclick: () => copy(rows.map(r => r.name).join('\n'), `${rows.length} nombres copiados`) },
     { label: 'Copiar DN', icon: 'copy', onclick: () => copy(rows.map(r => r.dn).join('\n'), `${rows.length} DN copiados`) }, ...extra);
-  return showMenu(x, y, list, from);
+  return list;
 }

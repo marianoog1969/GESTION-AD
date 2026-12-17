@@ -1,6 +1,6 @@
 // Selección de filas compartida por los listados: clic, Ctrl+clic, Mayús+clic, casillas, teclado y menú contextual.
 import { h, icon } from './dom.js';
-import { objectMenu, selectionMenu, anchorPoint } from './ctxmenu.js';
+import { objectMenu, selectionMenu, selectionItems, anchorPoint } from './ctxmenu.js';
 import { startDrag, endDrag } from './dnd.js';
 
 /** Asegura los campos de selección en el estado de una tabla. */
@@ -117,21 +117,28 @@ export function rowSelection(st, ctx) {
     return h('th', { class: 'ck', scope: 'col', style: { cursor: 'default' } }, cb);
   };
 
-  /** Barra azul con las acciones sobre la selección (o null si no hay selección). */
+  /**
+   * Barra flotante abajo con las acciones más usadas sobre la selección (o null si no hay selección).
+   * «Más» abre el menú completo; Esc o ✕ quita la selección.
+   */
   const bar = () => {
     if (!st.multi.size) return null;
     const rows = [...st.multi].map(ctx.rowOf).filter(Boolean);
     const kinds = new Set(rows.map(r => r.kind));
     const kind = kinds.size === 1 ? [...kinds][0] : null;
-    const more = h('button', { class: 'btn sm', onclick: e => {
+    const items = selectionItems(rows, kind, ctx.extraMenu?.(rows) || []);
+    const quick = items.filter(i => i && i.quick).sort((a, b) => (a.icon === 'trash') - (b.icon === 'trash'));
+    const more = h('button', { class: 'fb more', onclick: e => {
       const r = e.currentTarget.getBoundingClientRect();
-      selectionMenu(r.left, r.bottom + 4, rows, kind, ctx.extraMenu?.(rows) || [], e.currentTarget);
-    } }, 'Acciones', icon('chevd', 14));
-    return h('div', { class: 'selbar', role: 'region', 'aria-label': 'Selección' },
-      h('span', { class: 'grow' }, `${rows.length} seleccionado${rows.length === 1 ? '' : 's'}`,
-        h('span', { style: { opacity: .8, fontWeight: 400 } }, ' · clic derecho o «Acciones» para actuar sobre todos')),
+      selectionMenu(r.left, r.top - 8, rows, kind, ctx.extraMenu?.(rows) || [], e.currentTarget);
+    } }, 'Más', icon('chevd', 14));
+    return h('div', { class: 'selbar float', role: 'region', 'aria-label': 'Selección' },
+      h('span', { class: 'fcount' }, String(rows.length)),
+      h('span', { class: 'flabel' }, `seleccionado${rows.length === 1 ? '' : 's'}`),
+      h('span', { class: 'fsep' }),
+      quick.map(i => h('button', { class: 'fb' + (i.danger ? ' danger' : ''), disabled: i.disabled, title: i.label, onclick: () => i.onclick() }, icon(i.icon, 15), i.quick)),
       more,
-      h('button', { class: 'btn sm ghost', onclick: () => { st.multi.clear(); ctx.redraw(); } }, 'Quitar selección'));
+      h('button', { class: 'fb x', title: 'Quitar selección (Esc)', 'aria-label': 'Quitar selección', onclick: () => { st.multi.clear(); ctx.redraw(); } }, icon('x', 15)));
   };
 
   return { attrs, checkCell, headCell, bar };
