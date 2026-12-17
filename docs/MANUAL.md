@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 17/12/2026 | 1.1.0 | **Vista dividida**: se abre con tus usuarios a un lado y tus grupos al otro; suelta usuarios encima de cualquier grupo para añadirlos. Casilla **Con subOUs**. |
 | 17/12/2026 | 1.0.0 | Primera versión mayor: reúne todo lo anterior. Desde aquí, cada 10 versiones menores sube la mayor. |
 | 17/12/2026 | 0.12.1 | Esta tabla de novedades en el manual. |
 | 17/12/2026 | 0.12.0 | **Plantilla desde un usuario** y **Nuevo usuario como este** (clic derecho o ficha): copia OU, departamento, cargo, oficina y grupos. |
@@ -218,13 +219,21 @@ Tres sitios: clic derecho › **Borrar…**, el botón rojo **Borrar…** de la 
 
 ## Vista dividida
 
-**Vista dividida** (barra lateral) pone dos listas una junto a otra. En cada lado eliges con **OU…** una
-unidad organizativa (se ven los objetos que están directamente en ella, del tipo que elijas: usuarios, equipos
-o grupos) o con **Grupo…** un grupo (se ven sus miembros).
+**Vista dividida** (barra lateral, icono de dos columnas) pone dos listas una junto a otra. Al abrirla se ven los
+**usuarios de tu OU** a la izquierda y los **grupos de tu OU** a la derecha. En cada lado puedes cambiar:
+
+- **OU…**: la unidad organizativa, y el desplegable de tipo (usuarios, equipos o grupos). **Con subOUs** incluye
+  también las OUs que cuelgan de ella (por ejemplo, Usuarios y Grupos dentro de tu sede).
+- **Grupo…**: un grupo concreto; se ven sus miembros.
+
+Para trabajar:
 
 - Selecciona filas a un lado (Ctrl+clic, Mayús+clic) y **arrástralas** al otro.
-- Si el otro lado es una **OU**, se mueven a esa OU. Si es un **grupo**, se añaden como miembros.
-- Antes pide confirmación y después el aviso trae **Deshacer**. Solo se mueven objetos de tu ámbito.
+- Si el otro lado es una **lista de grupos**, suelta **encima del grupo** que quieras: se resalta y los usuarios o
+  equipos se añaden a ese grupo.
+- Si el otro lado es un **grupo** (Grupo…), lo que sueltes se añade como miembro.
+- Si el otro lado es una **OU** con usuarios o equipos, se mueven a esa OU.
+- Antes pide confirmación cuando son varios y después el aviso trae **Deshacer**. Solo se mueven objetos de tu ámbito.
 - Doble clic en una fila abre su ficha en el panel lateral.
 
 ## Árbol de OUs

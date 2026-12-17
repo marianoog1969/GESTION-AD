@@ -679,3 +679,7 @@ html.mica .app.m2.dk .side:is(:hover,:focus-within){background:rgba(8,9,12,.94)}
 .bigbtn.danger:hover:not(:disabled){border-color:var(--bad);color:var(--bad);background:var(--bads)}
 .typeok{display:flex;flex-direction:column;gap:6px}
 .typeok .input{width:180px;letter-spacing:.08em}
+/* Vista dividida: soltar sobre un grupo de la lista */
+.sppane tr.grpdrop td{background:var(--accs) !important;box-shadow:inset 0 2px 0 var(--acc),inset 0 -2px 0 var(--acc)}
+.sppane tr.grpdrop td:first-child{box-shadow:inset 2px 2px 0 var(--acc),inset 0 -2px 0 var(--acc)}
+.sppane tr.grpno td{opacity:.5}

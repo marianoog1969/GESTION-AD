@@ -88,6 +88,7 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   - **Comparar dos objetos**: selecciona dos filas y «Comparar los dos», o «Comparar con…». Muestra campos distintos
     y grupos de cada uno, con botón para igualar los grupos que faltan.
   - **Campana de avisos**: cada pocos minutos (configurable) busca cuentas bloqueadas nuevas en tu ámbito y avisa.
+- **1.1.0**: vista dividida con usuarios y grupos de tu OU; soltar usuarios sobre cualquier grupo de la lista los añade a ese grupo; casilla «Con subOUs».
 - **1.0.0**: primera versión mayor. Nueva numeración: tras la x.9 se pasa a la siguiente mayor (1.9 → 2.0.0).
 - **0.12.1**: tabla de novedades por fechas al principio del manual (F1 › Novedades por fecha).
 - **0.12.0**: plantillas de alta a partir de un usuario existente («Crear plantilla desde este usuario») y «Nuevo usuario como este» (copia OU, campos de puesto y grupos).
