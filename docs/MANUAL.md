@@ -6,6 +6,30 @@ consultar pero no modificar, y verás un candado 🔒 junto a esos objetos.
 
 Este manual también está dentro de la aplicación: pulsa **F1** o entra en **Manual** en la barra lateral.
 
+## Novedades por fecha
+
+Cada versión nueva actualiza este manual. La versión instalada se ve abajo en la barra lateral.
+
+| Fecha | Versión | Novedades |
+|---|---|---|
+| 17/12/2026 | 0.12.1 | Esta tabla de novedades en el manual. |
+| 17/12/2026 | 0.12.0 | **Plantilla desde un usuario** y **Nuevo usuario como este** (clic derecho o ficha): copia OU, departamento, cargo, oficina y grupos. |
+| 17/12/2026 | 0.11.0 | **Borrar usuarios y equipos** (clic derecho, ficha o selección), escribiendo BORRAR para confirmar. Respeta tus permisos delegados. |
+| 17/12/2026 | 0.10.0 | Aspecto moderno (2): búsqueda centrada, paneles de cristal, tabla sin rejilla con acciones al pasar el ratón, Inicio en bloques, barra lateral flotante. |
+| 17/12/2026 | 0.9.0 | Aspecto moderno: ventana sin marco con Mica, tarjetas redondeadas, avatares, minigráficos en Inicio, color de acento y modo como Windows. |
+| 16/12/2026 | 0.8.0 | Tema institucional del CIS, vista dividida y exportaciones directas a Descargas con «Abrir» y «Abrir carpeta». |
+| 16/12/2026 | 0.7.1 | Tour guiado la primera vez. |
+| 16/12/2026 | 0.7.0 | Consultas de equipos (sin soporte, sin BitLocker, LAPS caducado, duplicados), limpieza de obsoletos en dos pasos, restablecer cuenta de equipo, historial de sesiones. |
+| 16/12/2026 | 0.6.0 | Filtros por columna, chips que filtran, vistas guardadas, asistente de alta con plantillas, progreso y cancelar. |
+| 16/12/2026 | 0.5.1 | Consultas rápidas agrupadas por temas. |
+| 16/12/2026 | 0.5.0 | Pantalla de arranque, añadir y quitar de grupos desde la ficha y el clic derecho, este manual (F1). |
+| 16/12/2026 | 0.4.1 – 0.4.2 | Más consultas rápidas de usuarios: con y sin correo, contraseñas, caducidad, datos incompletos, privilegiados. |
+| 16/12/2026 | 0.4.0 | Columnas ajustables, pestañas, edición en la tabla, arrastrar a OU o grupo, favoritos, densidad, comparar, campana de avisos. |
+| 16/12/2026 | 0.3.0 | Inicio, panel lateral, clic derecho, árbol de OUs, selección múltiple y deshacer. |
+| 16/12/2026 | 0.2.3 – 0.2.6 | LAPS, BitLocker, administración, sesiones, altas de usuarios y equipos, salud del ámbito, acciones masivas desde CSV. |
+| 16/12/2026 | 0.1.1 – 0.1.5 | Cambiar de OU desde la barra lateral, ámbito con varias OUs, versión visible. |
+| 16/12/2026 | 0.1.0 | Primera versión: consultas, filtros, exportar a CSV, Excel y PDF, lastLogon real, registro. |
+
 ## Primeros pasos
 
 1. Abre Consola AD en un equipo unido al dominio, con tu cuenta del dominio.
