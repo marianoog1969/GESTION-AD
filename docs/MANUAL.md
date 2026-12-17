@@ -8,10 +8,12 @@ Este manual también está dentro de la aplicación: pulsa **F1** o entra en **M
 
 ## Novedades por fecha
 
-Cada versión nueva actualiza este manual. La versión instalada se ve abajo en la barra lateral.
+Cada versión nueva actualiza este manual. La versión instalada se ve abajo en la barra lateral. Numeración: cada 10
+versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 17/12/2026 | 1.0.0 | Primera versión mayor: reúne todo lo anterior. Desde aquí, cada 10 versiones menores sube la mayor. |
 | 17/12/2026 | 0.12.1 | Esta tabla de novedades en el manual. |
 | 17/12/2026 | 0.12.0 | **Plantilla desde un usuario** y **Nuevo usuario como este** (clic derecho o ficha): copia OU, departamento, cargo, oficina y grupos. |
 | 17/12/2026 | 0.11.0 | **Borrar usuarios y equipos** (clic derecho, ficha o selección), escribiendo BORRAR para confirmar. Respeta tus permisos delegados. |
