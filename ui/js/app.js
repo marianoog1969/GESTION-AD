@@ -122,6 +122,7 @@ export function render() {
     const prev = scrolls.filter(x => x[0] === cls)[i];
     if (!prev) continue;
     if (cls === 'tbl-wrap' && !sameView) continue;
+    if (cls === 'side' && root.classList.contains('m2') && !el.matches(':hover')) continue;
     if (cls === 'dpanel' && prev[3] !== panelDn) continue;
     el.scrollTop = prev[1]; el.scrollLeft = prev[2];
   }
@@ -273,7 +274,7 @@ function toggleSide() { setPref('sideMini', !prefs().sideMini); render(); }
 function sidebar() {
   const d = S.domain;
   const mini = !!prefs().sideMini;
-  return h('aside', { class: 'side' + (mini ? ' mini' : '') },
+  return h('aside', { class: 'side' + (mini ? ' mini' : ''), onmouseleave: e => { if (root.classList.contains('m2') && !e.currentTarget.contains(document.activeElement)) e.currentTarget.scrollTop = 0; } },
     h('div', { class: 'brand' }, h('div', { class: 'logo' }, iconWhite('cube', 18)),
       h('div', { class: 'bt' }, h('b', null, 'Consola AD'), h('span', null, `${d?.locator?.dnsDomain || '…'} · v${S.version}`)),
       h('button', { class: 'fold', title: mini ? 'Desplegar la barra (Ctrl+B)' : 'Plegar a solo iconos (Ctrl+B)', 'aria-label': mini ? 'Desplegar la barra lateral' : 'Plegar la barra lateral', onclick: toggleSide },
@@ -348,11 +349,12 @@ function topbar() {
       h('h1', null, title)),
     h('button', { class: 'btn searchbtn', onclick: openPalette },
       h('span', { class: 'row' }, icon('search'), 'Buscar usuarios, equipos, grupos…'), h('span', { class: 'kbd' }, 'Ctrl K')),
-    conn,
-    isDemo() ? chip('Modo demostración', 'warn') : null,
-    bellButton(),
-    h('button', { class: 'iconbtn', title: 'Atajos de teclado (?)', 'aria-label': 'Atajos de teclado', onclick: showKeys }, icon('keyboard', 18)),
-    h('button', { class: 'btn', onclick: toggleTheme }, root.classList.contains('dk') ? 'Modo claro' : 'Modo oscuro'),
+    h('div', { class: 'topr' },
+      conn,
+      isDemo() ? chip('Modo demostración', 'warn') : null,
+      bellButton(),
+      h('button', { class: 'iconbtn', title: 'Atajos de teclado (?)', 'aria-label': 'Atajos de teclado', onclick: showKeys }, icon('keyboard', 18)),
+      h('button', { class: 'btn', onclick: toggleTheme }, root.classList.contains('dk') ? 'Modo claro' : 'Modo oscuro')),
   );
 }
 
