@@ -22,6 +22,8 @@ import { renderCleanup } from './cleanup.js';
 import { startTour, tourPending } from './tour.js';
 import { renderSplit } from './split.js';
 import { initHoverCards } from './hovercard.js';
+import { renderOrg } from './orgchart.js';
+import { renderSchedules } from './schedules.js';
 
 const root = document.getElementById('app');
 // En Windows 11 la ventana usa Mica: el fondo del escritorio se ve difuminado detrás de la barra de título y la lateral.
@@ -294,6 +296,7 @@ function sidebar() {
       navItem('ou', 'Unidades org.', 'ou'),
       navItem('saved', 'Mis consultas', 'query', { view: 'saved' }),
       navItem('dividida', 'Vista dividida', 'columns', { view: 'dividida' }),
+      navItem('organigrama', 'Organigrama', 'group', { view: 'organigrama' }),
       viewsNav(),
       h('div', { class: 'sep' }, 'SEGURIDAD Y EQUIPOS'),
       navItem('laps', 'LAPS', 'laps', { view: 'laps' }),
@@ -304,6 +307,7 @@ function sidebar() {
       navItem('limpieza', 'Limpieza de equipos', 'trash', { view: 'limpieza' }),
       navItem('masivas', 'Acciones masivas', 'bulk', { view: 'masivas' }),
       h('div', { class: 'sep' }, 'HERRAMIENTA'),
+      navItem('programados', 'Informes programados', 'clock', { view: 'programados' }),
       navItem('audit', 'Registro', 'log', { view: 'audit' }),
       navItem('settings', 'Ajustes', 'settings', { view: 'settings' }),
       navItem('manual', 'Manual', 'book', { view: 'manual' }),
@@ -337,7 +341,7 @@ function viewsNav() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida' };
+  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', organigrama: 'Organigrama', programados: 'Informes programados' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -389,6 +393,8 @@ function body() {
   else if (S.view === 'historial') wrap.append(renderHistory());
   else if (S.view === 'dividida') wrap.append(renderSplit());
   else if (S.view === 'audit') wrap.append(renderAudit());
+  else if (S.view === 'organigrama') wrap.append(renderOrg());
+  else if (S.view === 'programados') wrap.append(renderSchedules());
   else if (S.view === 'settings') wrap.append(renderSettings());
   return wrap;
 }
@@ -650,19 +656,59 @@ function runSaved(q) {
 }
 
 // ---------------------------------------------------------------- Registro
+const short = t => (t || '').replace(/,(OU|DC)=.*$/i, '').replace(/^CN=/i, '');
+const undoText = a => ({ group: a.undo.add ? `Volver a añadir a ${short(a.undo.member)} al grupo ${short(a.undo.group)}` : `Quitar a ${short(a.undo.member)} del grupo ${short(a.undo.group)}`,
+  field: `Devolver ${a.undo.attr} de ${short(a.undo.dn)} a «${a.undo.value}»`, enable: `${a.undo.enabled ? 'Habilitar' : 'Deshabilitar'} de nuevo a ${short(a.undo.dn)}` })[a.undo.op] || 'Deshacer';
+async function undoAudit(a) {
+  if (!(await askConfirm(`¿Deshacer «${a.action}» del ${fmtDate(new Date(a.ts))}? Se hará lo contrario: ${undoText(a)}.`, 'Deshacer'))) return;
+  try { await call('audit_undo', { id: a.id }); toast('Hecho: ' + undoText(a)); render(); } catch (e) { toast(errText(e), true); }
+}
 function renderAudit() {
   const box = h('div', { class: 'card' }, h('div', { class: 'empty' }, spinner()));
   call('audit_list', { limit: 1000 }).then(list => {
     if (!list.length) { box.replaceChildren(h('div', { class: 'empty' }, 'Sin actividad registrada todavía.')); return; }
     const t = h('table', { class: 't' },
-      h('thead', null, h('tr', null, ['Fecha', 'Usuario', 'Acción', 'Objeto', 'Detalle'].map(x => h('th', { scope: 'col', style: { cursor: 'default' } }, x)))),
-      h('tbody', null, list.map(a => h('tr', { style: { cursor: 'default' } },
+      h('thead', null, h('tr', null, ['Fecha', 'Usuario', 'Acción', 'Objeto', 'Detalle', ''].map(x => h('th', { scope: 'col', style: { cursor: 'default' } }, x)))),
+      h('tbody', null, list.map(a => h('tr', { style: { cursor: 'default' }, class: a.undone ? 'undone' : null },
         h('td', null, fmtDate(new Date(a.ts))), h('td', { class: 'mono' }, a.user), h('td', null, a.action),
-        h('td', { title: a.target }, a.target), h('td', { class: 'muted', title: a.detail }, a.detail)))));
+        h('td', { title: a.target }, short(a.target)), h('td', { class: 'muted', title: a.detail }, short(a.detail)),
+        h('td', { class: 'ra', style: { textAlign: 'right' } }, a.undone ? h('span', { class: 'chip neu' }, 'Deshecho')
+          : a.undo ? h('button', { class: 'btn sm', title: undoText(a), onclick: () => undoAudit(a) }, icon('undo', 13), 'Deshacer') : null)))));
     box.replaceChildren(h('div', { class: 'small muted', style: { padding: '12px 16px' } }, 'Registro local de este equipo: conexiones, cambios de OU, exportaciones, consultas de contraseñas LAPS y claves BitLocker, y cambios.'),
       h('div', { class: 'tbl-wrap' }, t));
   }).catch(e => box.replaceChildren(h('div', { class: 'err' }, errText(e))));
   return box;
+}
+
+// ---------------------------------------------------------------- Copia local y avisos de Windows
+function cacheCard(line) {
+  const mode = h('select', { class: 'select' }, h('option', { value: 'on' }, 'Activada: abrir al instante y refrescar en segundo plano'), h('option', { value: 'off' }, 'Desactivada: preguntar siempre a AD'));
+  const every = h('select', { class: 'select' }, [2, 5, 10, 15].map(n => h('option', { value: n }, `cada ${n} min`))); every.value = '5';
+  return h('div', { class: 'card' }, h('h3', null, 'Copia local'),
+    line('Copia local (caché)', mode, 'Las listas, la búsqueda y la ficha salen al momento desde este equipo. Mientras, se piden a AD solo los cambios.'),
+    line('Comprobar cambios', every, 'También al volver a la ventana y al pulsar F5.'),
+    line('Tamaño', h('div', { class: 'row' }, h('span', { class: 'small muted' }, '1.284 objetos · 3,2 MB · cifrada con tu usuario de Windows'),
+      h('button', { class: 'btn sm', onclick: () => toast('Copia local vaciada (demostración)') }, icon('trash', 13), 'Vaciar')), 'No guarda contraseñas LAPS ni claves BitLocker.'));
+}
+
+function winNotifyCard(line) {
+  const opt = (label, on = true) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on }), label);
+  return h('div', { class: 'card' }, h('h3', null, 'Avisos de Windows'),
+    line('Avisarme en el escritorio de', h('div', { style: { display: 'grid', gap: '6px' } },
+      opt('Cuentas bloqueadas nuevas'), opt('Contraseñas LAPS caducadas'), opt('Equipos sin clave BitLocker en AD'), opt('Contraseñas que caducan en 7 días', false), opt('Informes programados que fallan')),
+      'Salen en la esquina de Windows aunque la consola esté minimizada. Al pulsar el aviso se abre la ficha.'),
+    line('Prueba', h('button', { class: 'btn sm', onclick: () => winToast({ title: 'Cuenta bloqueada', text: 'Ana García López (agarcia) se ha bloqueado hace 1 min en Sede Norte.', actions: ['Desbloquear', 'Abrir ficha'] }) }, icon('bell', 13), 'Enviar un aviso de prueba')));
+}
+
+/** Simula en la demostración el aviso de Windows 11 (en la app real lo muestra Windows). */
+export function winToast({ title, text, actions = [] }) {
+  document.querySelector('.wintoast')?.remove();
+  const t = h('div', { class: 'wintoast', role: 'status' },
+    h('div', { class: 'wt-app' }, h('span', { class: 'wt-ic' }, icon('cube', 12)), 'Consola AD', h('span', { class: 'grow' }), h('span', null, '···'), h('button', { class: 'wt-x', 'aria-label': 'Cerrar', onclick: () => t.remove() }, icon('x', 12))),
+    h('div', { class: 'wt-body' }, h('span', { class: 'wt-big' }, icon('lock', 20)), h('div', null, h('b', null, title), h('div', null, text))),
+    actions.length ? h('div', { class: 'wt-acts' }, actions.map(a => h('button', { onclick: () => t.remove() }, a))) : null);
+  document.body.append(t);
+  setTimeout(() => t.remove(), 12000);
 }
 
 // ---------------------------------------------------------------- Ajustes
@@ -749,6 +795,8 @@ function renderSettings() {
         h('div', null, h('button', { class: 'btn sm', onclick: () => addScopeOu(null) }, 'Añadir OU…'))),
         'Úsalo si tus usuarios y tus equipos están en OUs distintas: «Mi ámbito» buscará en todas.')),
     appearanceCard(line),
+    cacheCard(line),
+    winNotifyCard(line),
     h('div', { class: 'card' }, h('h3', null, 'Conexión'),
       line('Controlador de dominio', f.server, 'Déjalo vacío para usar el que asigna Windows.'),
       line('Usar LDAPS (636)', h('label', { class: 'check' }, f.ldaps, 'Cifrado TLS en lugar de LDAP sellado con Kerberos'), 'Actívalo si el DC rechaza LDAP sin TLS.'),

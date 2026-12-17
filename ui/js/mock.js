@@ -53,6 +53,14 @@ users.forEach((u, i) => {
   g.members.push(u.dn); u.groups.push(g.dn);
   if (i % 3 === 0) { groups[3].members.push(u.dn); u.groups.push(groups[3].dn); }
 });
+// Responsables (atributo manager) para el organigrama de demostración.
+{
+  const loc = users.filter(u => u.dn.includes('OU=Usuarios,OU=Sede Norte'));
+  const boss = loc[7]; boss.title = 'Director'; boss.dept = 'Dirección';
+  const heads = [loc[3], loc[10], loc[14]]; heads.forEach(h => { h.title = 'Jefe de sección'; h.manager = boss.dn; });
+  loc.forEach((u, i) => { if (u !== boss && !heads.includes(u)) { u.manager = heads[i % 3].dn; if (u.title === 'Jefe de sección') u.title = 'Técnico'; } });
+  loc.forEach((u, i) => { u.office = ['Planta baja', 'Planta 1', 'Planta 2'][i % 3]; });
+}
 const ous = OUS.map(([name, depth, w]) => ({ kind: 'ou', dn: ouDn[name], name, depth, writable: w }));
 const ALL = [...users, ...computers, ...groups, ...ous];
 
@@ -282,6 +290,20 @@ async function bulkProcess(table, plan, execute, progress) {
   return out;
 }
 
+// Actividad de ejemplo en el Registro (con lo necesario para deshacer).
+{
+  const t = m => new Date(now - m * 60000).toISOString();
+  const u = n => users.find(x => x.name === n)?.dn || '';
+  const gV = groups[3].dn, gC = groups[0].dn;
+  audit.push(
+    { id: 6, ts: t(12), user: 'CORP\\admin.lperez', action: 'añadir a grupo', target: gV, detail: u('Laura Méndez Soler'), undo: { op: 'group', group: gV, member: u('Laura Méndez Soler'), add: false } },
+    { id: 5, ts: t(25), user: 'CORP\\admin.lperez', action: 'editar', target: u('Bruno Martín Ruiz'), detail: 'department: «Contabilidad» → «Compras»', undo: { op: 'field', dn: u('Bruno Martín Ruiz'), attr: 'department', value: 'Contabilidad' } },
+    { id: 4, ts: t(41), user: 'CORP\\admin.lperez', action: 'deshabilitar', target: u('Elena Romero Sanz'), detail: '', undo: { op: 'enable', dn: u('Elena Romero Sanz'), enabled: true } },
+    { id: 3, ts: t(63), user: 'CORP\\admin.lperez', action: 'mover', target: u('Paula Serrano Calvo'), detail: `de OU=Equipos,OU=Sede Norte,OU=Sedes,DC=corp,DC=local a OU=Usuarios,OU=Sede Norte,OU=Sedes,DC=corp,DC=local`, undo: null },
+    { id: 2, ts: t(95), user: 'CORP\\admin.lperez', action: 'quitar de grupo', target: gC, detail: u('Tomás León Garrido'), undo: { op: 'group', group: gC, member: u('Tomás León Garrido'), add: true } },
+    { id: 1, ts: t(120), user: 'CORP\\admin.lperez', action: 'restablecer contraseña', target: u('Ana García López'), detail: 'contraseña generada, debe cambiarla', undo: null },
+  );
+}
 const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
 
 const handlers = {
@@ -385,7 +407,7 @@ const handlers = {
       writableAttrs: inManaged ? Array(38).fill('x') : [],
       admin: ['user', 'computer', 'group'].includes(o.kind) ? {
         locked: !!o.locked, disabled: !!o.disabled, mustChange: false, canUnlock: inManaged && o.kind === 'user', canEnable: inManaged && o.kind !== 'group', canReset: inManaged && (o.kind === 'user' || o.kind === 'computer'), canDelete: inManaged && (o.kind === 'user' || o.kind === 'computer'),
-        fields: (o.kind === 'user' ? [['displayName', 'Nombre para mostrar', o.name], ['description', 'Descripción', o.desc || ''], ['title', 'Cargo', o.title], ['department', 'Departamento', o.dept], ['telephoneNumber', 'Teléfono', o.phone || ''], ['mail', 'Correo', o.mail]]
+        fields: (o.kind === 'user' ? [['displayName', 'Nombre para mostrar', o.name], ['description', 'Descripción', o.desc || ''], ['title', 'Cargo', o.title], ['department', 'Departamento', o.dept], ['physicalDeliveryOfficeName', 'Oficina', o.office || ''], ['company', 'Empresa', o.company || 'Organismo de ejemplo'], ['telephoneNumber', 'Teléfono', o.phone || ''], ['mail', 'Correo', o.mail]]
           : [['description', 'Descripción', o.desc || ''], ['info', 'Notas', '']]).map(([attr, label, value]) => ({ attr, label, value: value || '', writable: inManaged })),
       } : null,
       raw: [['cn', o.name], ['distinguishedname', o.dn], ['samaccountname', o.sam || ''], ['objectclass', o.kind === 'computer' ? 'top\nperson\norganizationalPerson\nuser\ncomputer' : 'top\nperson\norganizationalPerson\nuser'], ['whencreated', new Date(o.created).toISOString()]].map(([label, value]) => ({ label, value, mono: true })),
@@ -471,7 +493,7 @@ const handlers = {
   },
   admin_set_field: async ({ dn, attr, value }) => {
     await wait(200); const o = mustManage(dn);
-    const map = { displayName: 'name', description: 'desc', title: 'title', department: 'dept', telephoneNumber: 'phone', mail: 'mail' };
+    const map = { displayName: 'name', description: 'desc', title: 'title', department: 'dept', telephoneNumber: 'phone', mail: 'mail', physicalDeliveryOfficeName: 'office', company: 'company' };
     const before = o[map[attr]] || ''; if (map[attr]) o[map[attr]] = value.trim();
     logAudit('editar', dn, `${attr}: «${before}» → «${value.trim()}»`);
   },
@@ -577,6 +599,16 @@ const handlers = {
   saved_save: ({ name, spec }) => { saved = saved.filter(s => s.name !== name); saved.push({ id: saved.length + 1, name, spec, created: new Date().toISOString() }); return saved.length; },
   saved_delete: ({ id }) => { saved = saved.filter(s => s.id !== id); },
   audit_list: () => audit,
+  audit_undo: async ({ id }) => {
+    await wait(300); const a = audit.find(x => x.id === id);
+    if (!a?.undo) throw 'Esta acción no se puede deshacer automáticamente';
+    const u = a.undo;
+    if (u.op === 'group') await handlers.admin_group_member({ group: u.group, member: u.member, add: u.add });
+    else if (u.op === 'field') await handlers.admin_set_field({ dn: u.dn, attr: u.attr, value: u.value });
+    else if (u.op === 'enable') await handlers.admin_set_enabled({ dn: u.dn, enabled: u.enabled });
+    a.undone = true; audit[0].detail = `${audit[0].detail} (deshace #${id})`.trim();
+  },
+  org_chart: async () => { await wait(300); return users.filter(x => inScope(x.dn)).map(x => ({ dn: x.dn, name: x.name, title: x.title, dept: x.dept, manager: x.manager || null, status: status(x), office: x.office || '' })); },
   export_table: ({ table, format, password, fileName }) => {
     if (table.secret && (format !== 'xlsx' || !password)) throw 'esta tabla contiene contraseñas o claves: solo se puede exportar a Excel cifrado';
     audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action: 'exportar', target: table.title, detail: `${format}${password ? ' cifrado' : ''}, ${table.rows.length} filas (demostración: no se guarda archivo)` });

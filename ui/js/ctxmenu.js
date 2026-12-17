@@ -193,6 +193,7 @@ export function selectionItems(rows, kind, extra = []) {
     list.push({ label: `Habilitar (${own.length})`, icon: 'power', disabled: !own.length, onclick: () => bulkAction(own, 'enable') });
     list.push({ quick: 'Deshabilitar', label: `Deshabilitar (${own.length})`, icon: 'power', danger: true, disabled: !own.length, onclick: () => bulkAction(own, 'disable') });
   }
+  if (kind === 'user') list.push({ quick: 'Editar campos', label: `Editar campos… (${own.length})`, icon: 'edit', disabled: !own.length, onclick: () => import('./bulkedit.js').then(m => m.bulkEdit(own.map(r => ({ ...r, kind: r.kind || kind })))) });
   const deletable = own.filter(r => r.kind === 'user' || r.kind === 'computer' || ((kind === 'user' || kind === 'computer') && !r.kind));
   if (kind === 'user' || kind === 'computer') list.push({ quick: 'Borrar', label: `Borrar… (${deletable.length})`, icon: 'trash', danger: true, disabled: !deletable.length, onclick: () => deleteObjects(deletable.map(r => ({ ...r, kind: r.kind || kind }))) });
   list.push('sep',

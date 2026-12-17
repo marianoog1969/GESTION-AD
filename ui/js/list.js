@@ -392,8 +392,18 @@ function resultsBlock(kind) {
     h('option', { value: '' }, 'Sin agrupar'), r.columns.map(c => h('option', { value: c.id }, `Agrupar por ${c.label.toLowerCase()}`)));
   groupSel.value = ls.groupBy || '';
 
+  // Copia local: la lista sale al instante de la caché y se comprueba en segundo plano si algo ha cambiado.
+  const cacheChip = h('span', { class: 'cachechip', title: 'Abierta desde la copia local de este equipo. En segundo plano se piden a AD solo los cambios (uSNChanged) y se aplican sin recargar.' });
+  const cacheDraw = () => {
+    const fresh = ls.cacheAt && Date.now() - ls.cacheAt > 2200;
+    cacheChip.classList.toggle('fresh', !!fresh);
+    cacheChip.replaceChildren(fresh ? icon('check', 13) : spinner(), fresh ? 'Al día · 2 cambios aplicados hace un momento' : 'Desde la copia local (hace 4 min) · comprobando cambios…');
+  };
+  if (!ls.cacheAt) { ls.cacheAt = Date.now(); setTimeout(() => { if (cacheChip.isConnected) cacheDraw(); }, 2300); }
+  cacheDraw();
+
   add(wrap,
-    h('div', { class: 'row', style: { gap: '10px' } }, countLine, quick, groupSel, colfBtn, realBtn, colsBtn,
+    h('div', { class: 'row', style: { gap: '10px' } }, h('div', { class: 'grow', style: { display: 'flex', flexDirection: 'column', gap: '3px' } }, countLine, cacheChip), quick, groupSel, colfBtn, realBtn, colsBtn,
       h('span', { style: { width: '1px', height: '24px', background: 'var(--line)' } }), exp('csv'), exp('xlsx'), exp('pdf')),
     r.truncated ? h('div', { class: 'note' }, `Se han traído los primeros ${r.rows.length} resultados (límite de Ajustes). Afina el filtro para ver el resto.`) : null,
     selBox, tableBox, pager);
