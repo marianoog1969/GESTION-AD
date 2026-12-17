@@ -1,7 +1,7 @@
 // Listados: consultas rápidas, constructor de filtros, tabla y exportación.
 import { call, listen } from './api.js';
 import { afterExport } from './table.js';
-import { h, icon, chip, toast, errText, spinner, fmtDate, askText, progressDialog } from './dom.js';
+import { h, icon, chip, toast, errText, spinner, fmtDate, askText, progressDialog, initials } from './dom.js';
 import { S, KINDS, listState, visibleColumns, changed, extraOus, scopeName } from './state.js';
 import { pickOu } from './oupicker.js';
 import { openDetail } from './detail.js';
@@ -396,6 +396,13 @@ function resultsBlock(kind) {
   return wrap;
 }
 
+/** Círculo con las iniciales; el color sale del nombre, así cada persona tiene siempre el mismo. */
+export function avatar(name) {
+  let hsh = 0;
+  for (const ch of name || '') hsh = (hsh * 31 + ch.charCodeAt(0)) >>> 0;
+  return h('span', { class: 'av', style: { '--hue': String(hsh % 360) }, 'aria-hidden': 'true' }, initials(name));
+}
+
 function add(el, ...kids) { el.append(...kids.filter(Boolean)); }
 
 function drawTable(kind, box, pager, countLine, selBox) {
@@ -498,10 +505,10 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
         e.stopPropagation();
         ls.colf = { ...(ls.colf || {}), [c.id]: `=${base}` }; ls.page = 0; ls.showColf = true;
         redraw();
-        toast(`Filtrado por ${c.label}: ${base}`, { ms: 4000, action: { label: 'Quitar', onclick: () => { delete ls.colf[c.id]; redraw(); } } });
+        toast(`Filtrado por ${c.label}: ${base}`, { ms: 4000, action: { label: 'Quitar', fn: () => { delete ls.colf[c.id]; redraw(); } } });
       });
     }
-    if (first) return h('td', { title: row.dn, style: w }, h('b', { style: { fontWeight: 500 } }, content),
+    if (first) return h('td', { title: row.dn, style: w }, row.kind === 'user' ? avatar(cell?.t) : null, h('b', { style: { fontWeight: 500 } }, content),
       row.inManaged ? null : h('span', { class: 'lock', title: 'Fuera de tu OU delegada: solo lectura' }, icon('lock', 12)));
     const attr = row.inManaged ? editMap[c.id] : null;
     const el = h('td', { class: [c.mono ? 'mono' : null, attr ? 'editable' : null].filter(Boolean).join(' ') || null, style: w,

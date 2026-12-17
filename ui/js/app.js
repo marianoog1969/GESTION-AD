@@ -11,7 +11,7 @@ import { renderTabs, newTab, closeTab, cycleTab, resetAllTabs } from './tabs.js'
 import { renderCompare } from './compare.js';
 import { renderManual } from './manual.js';
 import { bellButton, startNotify, resetNotify } from './notify.js';
-import { prefs, setPref, applyLook, views, deleteView, saveView } from './prefs.js';
+import { prefs, setPref, applyLook, views, deleteView, saveView, ACCENTS } from './prefs.js';
 import { splash, splashVersion, hideSplash } from './splash.js';
 import { renderLaps } from './laps.js';
 import { renderBitlocker } from './bitlocker.js';
@@ -23,6 +23,11 @@ import { startTour, tourPending } from './tour.js';
 import { renderSplit } from './split.js';
 
 const root = document.getElementById('app');
+// En Windows 11 la ventana usa Mica: el fondo del escritorio se ve difuminado detrás de la barra de título y la lateral.
+// Windows 11 se reconoce por platformVersion >= 13 (Windows 10 da 10 o menos, y allí no hay Mica).
+if (!isDemo()) navigator.userAgentData?.getHighEntropyValues?.(['platformVersion'])
+  .then(v => { if (navigator.userAgentData.platform === 'Windows' && parseInt(v.platformVersion, 10) >= 13) document.documentElement.classList.add('mica'); })
+  .catch(() => {});
 
 // ---------------------------------------------------------------- tema
 function applyTheme() {
@@ -91,7 +96,7 @@ let lastShape = '';
 export function render() {
   closeMenu();
   if (S.view === 'wizard') {
-    root.replaceChildren(renderWizard({ onDone: ouChanged, onCancel: () => { S.view = S.prevView || 'list'; render(); }, toggleTheme }));
+    root.replaceChildren(titlebar(), renderWizard({ onDone: ouChanged, onCancel: () => { S.view = S.prevView || 'list'; render(); }, toggleTheme }));
     lastShape = 'wizard';
     return;
   }
@@ -107,7 +112,9 @@ export function render() {
   // Las ventanas abiertas (diálogos, contraseñas generadas…) sobreviven al repintado.
   const keep = [...root.querySelectorAll(':scope > .overlay, :scope > .tourlay')];
   const panel = S.view !== 'detail' && S.detail?.panel ? h('aside', { class: 'dpanel', 'aria-label': 'Ficha', 'data-dn': S.detail.dn }, renderDetail()) : null;
-  root.replaceChildren(h('div', { class: 'shell withtabs' + (panel ? ' withpanel' : '') }, sidebar(), h('main', null, renderTabs(), topbar(), body()), panel), ...keep);
+  const content = body();
+  if (!sameView) content.classList.add('enter');
+  root.replaceChildren(titlebar(), h('div', { class: 'shell withtabs' + (panel ? ' withpanel' : '') }, sidebar(), h('main', null, renderTabs(), topbar(), content), panel), ...keep);
   const seen = {};
   for (const el of root.querySelectorAll('.side, .otree, .tbl-wrap, .dpanel')) {
     const cls = el.className.split(' ')[0];
@@ -226,7 +233,7 @@ function openOuMenu(anchor) {
 
 function navItem(id, label, ic, opts = {}) {
   const on = (S.view === 'list' || S.view === 'detail') ? (S.kind === id && !opts.view) : S.view === opts.view;
-  return h('button', {
+  const b = h('button', {
     class: on ? 'on' : '', disabled: opts.soon, 'data-nav': id,
     title: opts.soon ? 'Llega en la siguiente fase' : null,
     onclick: () => {
@@ -236,14 +243,41 @@ function navItem(id, label, ic, opts = {}) {
       const ls = listState(id);
       if (!ls.result && !ls.loading && S.domain) runPreset(id, firstPreset(id));
     },
-  }, icon(ic, 18, 1.8), h('span', { class: 'lbl' }, label), opts.soon ? h('span', { class: 'badge' }, 'fase 2') : null);
+  }, icon(ic, 18, 1.6), h('span', { class: 'lbl' }, label), opts.soon ? h('span', { class: 'badge' }, 'fase 2') : null);
+  if (prefs().sideMini) { b.title = label; b.setAttribute('aria-label', label); }
+  return b;
 }
+
+// ---------------------------------------------------------------- barra de título propia
+// La ventana no tiene marco de Windows: esta barra sirve para moverla (arrastrando) y tiene
+// los botones de minimizar, maximizar y cerrar. Con Mica, Windows 11 difumina el escritorio detrás.
+const tauriWin = () => window.__TAURI__?.window?.getCurrentWindow?.();
+function titlebar() {
+  const w = tauriWin();
+  const d = S.domain;
+  const btn = (cls, label, svg, fn) => h('button', { class: 'tbtn ' + cls, title: label, 'aria-label': label, onclick: fn, tabindex: -1 }, svg);
+  const line = d => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('width', 10); s.setAttribute('height', 10); s.setAttribute('viewBox', '0 0 10 10'); s.innerHTML = `<path d="${d}" stroke="currentColor" stroke-width="1" fill="none"/>`; return s; };
+  return h('div', { class: 'titlebar', 'data-tauri-drag-region': '', ondblclick: e => { if (!e.target.closest('button')) w?.toggleMaximize(); } },
+    h('span', { class: 'tlogo', 'data-tauri-drag-region': '' }, iconWhite('cube', 11)),
+    h('span', { class: 'ttl', 'data-tauri-drag-region': '' }, 'Consola AD'),
+    h('span', { class: 'tsub', 'data-tauri-drag-region': '' }, [d?.locator?.dnsDomain, S.cfg?.managedOuLabel].filter(Boolean).join(' · ')),
+    h('span', { class: 'grow', 'data-tauri-drag-region': '' }),
+    btn('min', 'Minimizar', line('M0 5.5h10'), () => w?.minimize()),
+    btn('max', 'Maximizar', line('M.5.5h9v9h-9z'), () => w?.toggleMaximize()),
+    btn('close', 'Cerrar', line('M0 0l10 10M10 0L0 10'), () => w?.close()));
+}
+
+/** Pliega o despliega la barra lateral (Ctrl+B). */
+function toggleSide() { setPref('sideMini', !prefs().sideMini); render(); }
 
 function sidebar() {
   const d = S.domain;
-  return h('aside', { class: 'side' },
+  const mini = !!prefs().sideMini;
+  return h('aside', { class: 'side' + (mini ? ' mini' : '') },
     h('div', { class: 'brand' }, h('div', { class: 'logo' }, iconWhite('cube', 18)),
-      h('div', null, h('b', null, 'Consola AD'), h('span', null, `${d?.locator?.dnsDomain || '…'} · v${S.version}`))),
+      h('div', { class: 'bt' }, h('b', null, 'Consola AD'), h('span', null, `${d?.locator?.dnsDomain || '…'} · v${S.version}`)),
+      h('button', { class: 'fold', title: mini ? 'Desplegar la barra (Ctrl+B)' : 'Plegar a solo iconos (Ctrl+B)', 'aria-label': mini ? 'Desplegar la barra lateral' : 'Plegar la barra lateral', onclick: toggleSide },
+        icon(mini ? 'chev' : 'back', 15, 1.8))),
     h('button', { class: 'scope', title: `${S.cfg.managedOu || ''}\nPulsa para cambiar de OU`, 'aria-haspopup': 'menu', onclick: e => openOuMenu(e.currentTarget) },
       h('div', { class: 'k row', style: { justifyContent: 'space-between' } }, 'Administras', h('span', { class: 'chg' }, 'Cambiar ▾')),
       h('div', { class: 'v' }, S.cfg.managedOuLabel || S.cfg.managedOu || '—'),
@@ -460,6 +494,7 @@ async function refreshView() {
 const KEYS = [
   ['F1', 'Abrir el manual'],
   ['Ctrl K', 'Buscar en todo el dominio'],
+  ['Ctrl B', 'Plegar o desplegar la barra lateral'],
   ['/  o  Ctrl F', 'Filtrar en los resultados de la lista'],
   ['F5', 'Volver a consultar la vista actual'],
   ['Alt 1 … 9', 'Ir a Inicio, Usuarios, Equipos, Grupos, OUs, LAPS, BitLocker, Salud, Masivas'],
@@ -508,6 +543,7 @@ document.addEventListener('keydown', e => {
   if (mod && k === 'Tab') { e.preventDefault(); if (!overlay) cycleTab(e.shiftKey ? -1 : 1); return; }
   if (mod && !e.shiftKey && k.toLowerCase() === 't') { e.preventDefault(); if (!overlay) newTab({ clone: true }); return; }
   if (mod && k.toLowerCase() === 'w') { e.preventDefault(); if (!overlay) closeTab(); return; }
+  if (mod && k.toLowerCase() === 'b') { e.preventDefault(); if (!overlay) toggleSide(); return; }
   // F5 / Ctrl+R recargarían la ventana entera: aquí repiten la consulta.
   if (k === 'F1') { e.preventDefault(); if (!overlay) goSection('manual'); return; }
   if (k === 'F5' || (mod && k.toLowerCase() === 'r')) { e.preventDefault(); if (!overlay) refreshView(); return; }
@@ -610,7 +646,15 @@ function appearanceCard(line) {
   look.value = P.look || 'normal';
   const centre = h('input', { class: 'input', style: { width: '320px' }, value: P.centre || '', placeholder: 'CIS «Guillermo Miranda» — Murcia', 'aria-label': 'Nombre del centro',
     onchange: e => { setPref('centre', e.target.value.trim()); render(); } });
+  const mode = h('select', { class: 'select', 'aria-label': 'Modo claro u oscuro', onchange: async e => { S.cfg = await call('update_settings', { s: { theme: e.target.value } }); applyTheme(); render(); } },
+    h('option', { value: 'system' }, 'Como Windows (cambia solo)'), h('option', { value: 'light' }, 'Claro'), h('option', { value: 'dark' }, 'Oscuro'));
+  mode.value = S.cfg?.theme || 'system';
+  const acc = h('div', { class: 'accents', role: 'radiogroup', 'aria-label': 'Color de acento' }, ACCENTS.map(([id, name, hex]) =>
+    h('button', { class: 'accdot' + ((P.accent || 'azul') === id ? ' on' : ''), role: 'radio', 'aria-checked': String((P.accent || 'azul') === id), title: name, 'aria-label': name, style: { background: hex },
+      disabled: P.look === 'cis', onclick: () => { setPref('accent', id); applyLook(root); render(); } })));
   return h('div', { class: 'card' }, h('h3', null, 'Apariencia y avisos'),
+    line('Modo claro u oscuro', mode, 'Como Windows sigue el modo de Windows y cambia a la vez que él.'),
+    line('Color de acento', acc, P.look === 'cis' ? 'El tema institucional usa sus propios colores.' : 'Botones, selección y enlaces.'),
     line('Tema', look, 'Institucional usa los colores de los informes del centro y muestra su nombre arriba.'),
     P.look === 'cis' ? line('Nombre del centro', centre, 'Sale en la banda superior de todas las pantallas.') : null,
     line('Densidad', dens, 'Compacta reduce el espacio entre filas y controles.'),
