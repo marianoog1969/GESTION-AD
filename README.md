@@ -88,6 +88,7 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   - **Comparar dos objetos**: selecciona dos filas y «Comparar los dos», o «Comparar con…». Muestra campos distintos
     y grupos de cada uno, con botón para igualar los grupos que faltan.
   - **Campana de avisos**: cada pocos minutos (configurable) busca cuentas bloqueadas nuevas en tu ámbito y avisa.
+- **0.11.0**: borrar usuarios y equipos (clic derecho, ficha o selección múltiple), escribiendo BORRAR para confirmar; respeta los permisos delegados y queda en auditoría.
 - **0.10.0**: aspecto moderno (2): barra de búsqueda centrada, paneles flotantes de cristal, tabla sin rejilla con acciones al pasar el ratón, esqueletos de carga, Inicio tipo bento, oscuro profundo y barra lateral flotante.
 - **0.9.0**: aspecto moderno: ventana sin marco con Mica (Windows 11), tarjetas redondeadas, barra lateral plegable (Ctrl+B), animaciones, avatares con iniciales, minigráficos en Inicio, color de acento y modo claro/oscuro como Windows.
 - **0.8.0**: tema institucional (colores del CIS y nombre del centro arriba), vista dividida (dos listas, arrastrar para mover o añadir a grupo), exportaciones directas a Descargas con «Abrir» y «Abrir carpeta».

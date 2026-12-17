@@ -250,12 +250,16 @@ export function secretBox(value, { onReveal, label = 'Contraseña', big = false,
  * Confirmación con resumen: «Vas a deshabilitar 12 usuarios» y la lista de afectados.
  * `items`: nombres (o { name, detail }). Devuelve true si se acepta.
  */
-export function confirmList({ title, text = null, items, okLabel, danger = false, note = null }) {
+export function confirmList({ title, text = null, items, okLabel, danger = false, note = null, typeToConfirm = null }) {
   return new Promise(resolve => {
     const done = v => { ov.remove(); document.removeEventListener('keydown', onKey, true); resolve(v); };
     const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); } };
     const max = 300;
     const rows = items.slice(0, max).map(x => typeof x === 'string' ? { name: x } : x);
+    const okBtn = h('button', { class: 'btn pri' + (danger ? ' danger' : ''), disabled: !!typeToConfirm, onclick: () => done(true) }, okLabel);
+    const typed = typeToConfirm ? h('input', { class: 'input mono', autocomplete: 'off', spellcheck: 'false', 'aria-label': `Escribe ${typeToConfirm} para confirmar`,
+      oninput: e => { okBtn.disabled = e.target.value.trim().toUpperCase() !== typeToConfirm.toUpperCase(); },
+      onkeydown: e => { if (e.key === 'Enter' && !okBtn.disabled) { e.preventDefault(); done(true); } } }) : null;
     const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) done(false); } },
       h('div', { class: 'card modal', role: 'alertdialog', 'aria-label': title, style: { width: '560px' } },
         h('h2', { style: { fontSize: '17px' } }, title),
@@ -263,12 +267,13 @@ export function confirmList({ title, text = null, items, okLabel, danger = false
         h('div', { class: 'clist', role: 'list' }, rows.map((x, i) => h('div', { role: 'listitem' }, h('span', { class: 'muted small' }, `${i + 1}.`), h('span', { class: 'grow' }, x.name), x.detail ? h('span', { class: 'small muted' }, x.detail) : null)),
           items.length > max ? h('div', { class: 'small muted' }, `… y ${items.length - max} más`) : null),
         note ? h('div', { class: 'small muted' }, note) : null,
+        typeToConfirm ? h('label', { class: 'typeok' }, h('span', { class: 'small' }, 'Para confirmar, escribe ', h('b', { class: 'mono' }, typeToConfirm)), typed) : null,
         h('div', { class: 'row', style: { justifyContent: 'flex-end' } },
           h('button', { class: 'btn ghost', onclick: () => done(false) }, 'Cancelar'),
-          h('button', { class: 'btn pri' + (danger ? ' danger' : ''), onclick: () => done(true) }, okLabel))));
+          okBtn)));
     document.addEventListener('keydown', onKey, true);
     document.getElementById('app').append(ov);
-    ov.querySelector('.btn.pri').focus();
+    (typeToConfirm ? typed : okBtn).focus();
   });
 }
 

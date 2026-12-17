@@ -51,6 +51,8 @@ pub struct AdClient {
 }
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// Control LDAP de borrado de árbol (LDAP_SERVER_TREE_DELETE_OID).
+const TREE_DELETE_OID: &str = "1.2.840.113556.1.4.805";
 const OP_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Abre y autentica una conexión con un servidor concreto.
@@ -780,6 +782,44 @@ impl AdClient {
         let op = if add { Mod::Add(b"member".to_vec(), m) } else { Mod::Delete(b"member".to_vec(), m) };
         self.modify(group, vec![op]).await?;
         Ok(true)
+    }
+
+    // ------------------------------------------------------------------ borrar
+
+    /// Borra un usuario o un equipo. Si es un equipo con objetos dentro (claves de BitLocker,
+    /// puntos de conexión…) y AD no deja borrarlo tal cual, se repite con el control de borrado
+    /// de árbol, que necesita además el permiso «Eliminar subárbol».
+    pub async fn delete_object(&self, dn: &str) -> Result<()> {
+        let e = self.read(dn, &["objectClass", "isCriticalSystemObject"]).await?.ok_or_else(|| AdError::Query("el objeto ya no existe".into()))?;
+        if !matches!(e.kind(), ObjectKind::User | ObjectKind::Computer) {
+            return Err(AdError::Query("solo se pueden borrar usuarios y equipos".into()));
+        }
+        if e.first("isCriticalSystemObject").is_some_and(|v| v.eq_ignore_ascii_case("TRUE")) {
+            return Err(AdError::Denied("es un objeto crítico del sistema: no se borra desde aquí".into()));
+        }
+        if self.info.user_dn.as_deref().is_some_and(|me| me.eq_ignore_ascii_case(dn)) {
+            return Err(AdError::Denied("no puedes borrar tu propia cuenta".into()));
+        }
+        let mut ldap = self.ldap.clone();
+        let res = ldap.with_timeout(OP_TIMEOUT).delete(dn).await?;
+        let res = if res.rc == 66 {
+            // notAllowedOnNonLeaf: tiene objetos dentro.
+            let tree = ldap3::controls::RawControl { ctype: TREE_DELETE_OID.into(), crit: true, val: None };
+            ldap.with_controls(vec![tree]).with_timeout(OP_TIMEOUT).delete(dn).await?
+        } else {
+            res
+        };
+        match res.rc {
+            0 => Ok(()),
+            32 => Err(AdError::Query("el objeto ya no existe".into())),
+            50 => Err(AdError::Denied("no tienes permiso para borrar este objeto (pide «Eliminar» o «Eliminar subárbol» en la delegación de la OU)".into())),
+            53 => Err(AdError::Denied(format!("AD no deja borrarlo{}", ad_reason(&res.text)))),
+            66 => Err(AdError::Denied("tiene objetos dentro y no tienes permiso para borrar el subárbol".into())),
+            _ => {
+                res.success()?;
+                Ok(())
+            }
+        }
     }
 
     // ------------------------------------------------------------------ administración

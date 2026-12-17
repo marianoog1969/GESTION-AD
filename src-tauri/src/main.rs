@@ -64,6 +64,7 @@ fn main() {
             commands::bitlocker_reveal,
             commands::admin_unlock,
             commands::admin_set_enabled,
+            commands::admin_delete,
             commands::admin_reset_password,
             commands::admin_set_field,
             commands::admin_move,

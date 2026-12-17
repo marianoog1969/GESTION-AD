@@ -26,6 +26,9 @@ pub struct AdminInfo {
     pub can_unlock: bool,
     pub can_enable: bool,
     pub can_reset: bool,
+    /// Borrar: AD no publica de antemano si se tiene el permiso, así que se ofrece en tu ámbito
+    /// y, si falta, AD lo rechaza con un mensaje claro.
+    pub can_delete: bool,
     pub fields: Vec<EditField>,
 }
 
@@ -75,6 +78,7 @@ pub fn info(e: &Entry, in_managed: bool) -> AdminInfo {
         // Restablecer es un derecho extendido que AD no publica en allowedAttributesEffective:
         // se ofrece si se puede escribir pwdLastSet, que suele ir en la misma delegación.
         can_reset: matches!(kind, ObjectKind::User | ObjectKind::Computer) && can("pwdLastSet"),
+        can_delete: in_managed && matches!(kind, ObjectKind::User | ObjectKind::Computer),
         fields: fields_for(kind)
             .iter()
             .map(|(a, l)| EditField { attr: a, label: l, value: e.all(a).join("\n"), writable: can(a) })
