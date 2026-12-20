@@ -7,6 +7,7 @@ import { openDetail } from './detail.js';
 import { reload } from './admin.js';
 import { objectMenu } from './ctxmenu.js';
 import { prefs, setPref, recordTrend } from './prefs.js';
+import { changesCard, expiringCard } from './ronda5.js';
 
 const V = () => (S.home ||= { data: null, loading: false, error: null, at: null, audit: null, stale: false });
 
@@ -164,7 +165,7 @@ export function renderHome() {
   const recCard = h('div', { class: 'card' }, h('h3', null, 'Abiertos recientemente'),
     P.history.length ? h('div', { class: 'mini' }, P.history.slice(0, 10).map(x => { const r = objRow(x); r.append(h('span', { class: 'small muted' }, fmtDate(new Date(x.at)))); return r; }))
       : h('div', { class: 'empty small', style: { padding: '22px' } }, 'Aún no has abierto ninguna ficha.'));
-  wrap.append(h('div', { class: 'home2' }, lockedCard, actCard), h('div', { class: 'home2' }, favCard, recCard), quick);
+  wrap.append(h('div', { class: 'home2' }, lockedCard, actCard), h('div', { class: 'home2' }, changesCard(), expiringCard()), h('div', { class: 'home2' }, favCard, recCard), quick);
   if (v.data.truncated) wrap.append(h('div', { class: 'note' }, 'Algún recuento se ha recortado por el límite de resultados de Ajustes.'));
   return wrap;
 }

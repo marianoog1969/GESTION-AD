@@ -809,3 +809,42 @@ html.mica .app.m2.dk .side:is(:hover,:focus-within){background:rgba(8,9,12,.94)}
 .wt-acts button:first-child{background:#4cc2ff;color:#000;border-color:transparent}
 #app:has(.selbar.float) ~ #toasts,body:has(.selbar.float) #toasts{bottom:84px}
 .cachechip.bad{color:var(--bad)}
+
+/* Ronda 5: cambios en AD, caducidades, origen de bloqueo, acceso efectivo, hoja de entrega, tarea de Windows */
+.chg{display:flex;flex-direction:column;padding:4px 8px 10px}
+.chg-i{display:flex;align-items:center;gap:12px;padding:8px;border-radius:10px;cursor:pointer}
+.chg-i:hover{background:var(--soft)}
+.chg-i b{white-space:nowrap;font-weight:600}
+.chg-ic{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;background:var(--accs);color:var(--acc);flex:none}
+.exp-bars{display:flex;align-items:flex-end;gap:4px;height:70px;padding:4px 16px 18px}
+.exp-b{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;position:relative}
+.exp-b span{display:block;border-radius:5px 5px 2px 2px;background:var(--acc);opacity:.55}
+.exp-b.hot span{background:var(--warn);opacity:1}
+.exp-b i{position:absolute;bottom:-16px;left:50%;transform:translateX(-50%);font-size:10.5px;font-style:normal;color:var(--muted);white-space:nowrap}
+.lk-hint{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:12px;background:color-mix(in srgb,var(--warn) 12%,transparent);color:var(--text)}
+.lk-hint svg{color:var(--warn);flex:none;margin-top:2px}
+.acc,.acc ul{list-style:none;margin:0;padding:0}
+.acc-row{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:8px;flex-wrap:wrap}
+.acc-el{color:var(--muted);font-family:var(--mono)}
+.acc.searching .acc-n:not(.hit) > .acc-row{opacity:.38}
+.acc-n.hit > .acc-row{background:var(--accs);opacity:1}
+.hs{background:#fff;color:#1a1a1a;border:1px solid #e0e6ef;border-radius:6px;padding:28px 34px;font-size:13px;display:flex;flex-direction:column;gap:16px}
+.hs-top{display:flex;justify-content:space-between;font-size:11px;color:#4a4a4a;border-bottom:1.5px solid #2563a8;padding-bottom:6px}
+.hs-top b{color:#2563a8}
+.hs-tit{display:flex;gap:10px;align-items:stretch}
+.hs-bar{width:4px;background:#e8601c;border-radius:1px}
+.hs-lab{font-size:10px;color:#4a90d9;letter-spacing:.5px}
+.hs h2{margin:2px 0 0;font-size:24px}
+.hs-grid{display:grid;grid-template-columns:130px 1fr;gap:6px 12px}
+.hs-grid span{color:#9b9b9b}
+.hs-pw{background:#1b3a6b;color:#fff;border-radius:8px;padding:14px 18px}
+.hs-pw .hs-lab{color:#c6d3ea}
+.hs-pw .mono{font-size:24px;font-weight:700;color:#ffb38a;letter-spacing:1px;margin:4px 0}
+.hs-pw .small{color:#c6d3ea}
+.hs-steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:4px}
+.hs-sign{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:10px}
+.hs-sign div{display:flex;flex-direction:column;gap:30px;font-size:11px;color:#9b9b9b}
+.hs-sign i{border-top:1px solid #9b9b9b;padding-top:4px;font-style:normal;color:#4a4a4a}
+.hs-foot{font-size:10.5px;color:#9b9b9b;border-top:1px solid #4a90d9;padding-top:6px}
+.task5{display:flex;align-items:center;gap:14px;padding:14px 16px}
+.hs-lab.wide{letter-spacing:3px}

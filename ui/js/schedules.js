@@ -9,6 +9,7 @@ import { modal } from './admin.js';
 import { pdfExtras } from './table.js';
 import { healthReportTable } from './health.js';
 import { winNotify } from './notify.js';
+import { taskCard } from './ronda5.js';
 
 const FMT = { 'pdf-cis': 'PDF institucional', pdf: 'PDF sencillo', xlsx: 'Excel', csv: 'CSV' };
 const DAYS = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -133,7 +134,7 @@ export function renderSchedules() {
     h('button', { class: 'btn pri', onclick: () => editSchedule() }, icon('plus', 14), 'Nuevo informe programado'));
   if (!rows.length) return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } }, head,
     h('div', { class: 'card empty' }, 'Aún no hay informes programados. Por ejemplo: las cuentas bloqueadas cada mañana, o el informe de salud cada lunes en PDF institucional.'));
-  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } }, head,
+  return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } }, head, taskCard(),
     h('div', { class: 'sched-grid' }, rows.map(s => {
       const next = s.on ? nextRun(s, new Date(s.last?.at || s.created || Date.now())) : null;
       const busy = running.has(s.id);

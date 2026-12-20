@@ -613,6 +613,68 @@ const handlers = {
   reveal_export: async () => { await wait(100); },
 };
 
+// ---- Ronda 5 (propuestas): datos de ejemplo
+handlers.recent_changes = async () => {
+  await wait(300);
+  const m = min => new Date(now - min * 60000).toISOString();
+  const u = n => users.find(x => x.name === n);
+  const c = n => computers.find(x => x.name === n);
+  const L = (o, min, attrs, by, dc = 'DC01') => o && ({ dn: o.dn, name: o.name, kind: o.kind, at: m(min), attrs, by, dc });
+  return [
+    L(u('Ana García López'), 4, ['lockoutTime', 'badPwdCount'], 'Sistema (bloqueo por contraseña)', 'DC02'),
+    L(u('Bruno Martín Ruiz'), 26, ['department'], 'CORP\\admin.lperez'),
+    L(groups[3], 38, ['member (+1)'], 'CORP\\admin.lperez'),
+    L(c('PC-NOR-010'), 52, ['msLAPS-PasswordExpirationTime', 'msLAPS-EncryptedPassword'], 'PC-NOR-010$ (el propio equipo)'),
+    L(u('Elena Romero Sanz'), 95, ['userAccountControl'], 'CORP\\admin.lperez'),
+    L(u('Laura Méndez Soler'), 140, ['pwdLastSet'], 'La propia usuaria (Ctrl+Alt+Supr)'),
+    L(c('PC-NOR-003'), 260, ['operatingSystemVersion'], 'PC-NOR-003$ (el propio equipo)'),
+    L(u('Sara Ibáñez Crespo'), 410, ['telephoneNumber', 'mobile'], 'CORP\\otro.admin', 'DC02'),
+    L(u('Paula Serrano Calvo'), 700, ['distinguishedName (movida)'], 'CORP\\admin.lperez'),
+  ].filter(Boolean);
+};
+handlers.lockout_source = async ({ dn }) => {
+  await wait(700);
+  const o = users.find(x => x.dn === dn);
+  const t = min => new Date(now - min * 60000).toISOString();
+  return {
+    pdc: 'DC01.corp.local',
+    events: [
+      { at: t(4), caller: 'PC-NOR-007', dc: 'DC01', id: 4740 },
+      { at: t(3 * 24 * 60 + 12), caller: 'PC-NOR-007', dc: 'DC01', id: 4740 },
+    ],
+    failures: [
+      { dc: 'DC01', badPwdCount: 5, lastBad: t(4), from: 'PC-NOR-007' },
+      { dc: 'DC02', badPwdCount: 2, lastBad: t(9), from: 'PC-NOR-007' },
+      { dc: 'DC03 (Sede Sur)', badPwdCount: 0, lastBad: null, from: null },
+    ],
+    hint: `Los intentos fallidos de ${o?.sam || 'la cuenta'} salen siempre de PC-NOR-007. Suele ser una contraseña antigua guardada: una unidad de red, Outlook en el móvil, una tarea programada o una sesión abierta en otro equipo.`,
+  };
+};
+handlers.effective_access = async ({ dn }) => {
+  await wait(400);
+  const o = ALL.find(x => x.dn === dn);
+  const direct = (o?.groups || []).map(g => ALL.find(x => x.dn === g)).filter(Boolean);
+  const nest = {
+    'GG-Contabilidad-Norte': [{ name: 'GL-Carpeta-Contabilidad-RW', note: 'Modificar en \\\\srv-norte\\Contabilidad', children: [{ name: 'GL-Carpetas-Sede-Norte-R', note: 'Leer en \\\\srv-norte\\Comun' }] }, { name: 'GG-App-Nominas', note: 'Acceso a la aplicación de nóminas' }],
+    'GG-Compras-Norte': [{ name: 'GL-Carpeta-Compras-RW', note: 'Modificar en \\\\srv-norte\\Compras', children: [{ name: 'GL-Carpetas-Sede-Norte-R', note: 'Leer en \\\\srv-norte\\Comun' }] }],
+    'GG-Impresoras-Norte': [{ name: 'GL-Impresion-Planta1', note: 'Imprimir en IMP-P1-COLOR y IMP-P1-BN' }],
+    'GG-VPN': [{ name: 'GL-NPS-VPN', note: 'Conectar por VPN (directiva de red)' }],
+  };
+  return {
+    primary: 'Domain Users',
+    groups: direct.map(g => ({ name: g.name, dn: g.dn, direct: true, children: nest[g.name] || [] })),
+    total: direct.length + direct.reduce((n, g) => n + JSON.stringify(nest[g.name] || []).split('"name"').length - 1, 0) + 1,
+  };
+};
+handlers.pwd_expiring = async () => {
+  await wait(250);
+  const MAX = 90;
+  return users.filter(u => inScope(u.dn) && !u.disabled && !u.neverExp && MAX - u.pwdDays <= 14)
+    .map(u => ({ dn: u.dn, name: u.name, sam: u.sam, mail: u.mail, days: Math.max(0, MAX - u.pwdDays), expires: new Date(now + (MAX - u.pwdDays) * day).toISOString() }))
+    .sort((a, b) => a.days - b.days);
+};
+handlers.schedule_task = async () => ({ installed: false, name: 'Consola AD · Informes programados', every: 15, user: domain.identity });
+
 // Copia local de la demostración: en memoria, igual que la base de datos local de la app.
 const qcache = new Map();
 {
