@@ -215,7 +215,9 @@ export function showGenerated(o, pw) {
       h('h2', { style: { fontSize: '17px' } }, 'Contraseña generada'),
       h('div', { class: 'small muted' }, `Nueva contraseña de ${o.name}. Cópiala ahora: no se guarda en ningún sitio y no se volverá a mostrar.`),
       secretBox(pw, { big: true, shown: true }),
-      h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn pri', onclick: () => ov.remove() }, 'Hecho'))));
+      h('div', { class: 'row', style: { justifyContent: 'flex-end' } },
+        h('button', { class: 'btn', title: 'PDF para imprimir y firmar, con la contraseña provisional', onclick: () => import('./insight.js').then(m => m.handoverSheet(S.detail?.data?.dn === o.dn ? S.detail.data : o, pw)) }, icon('download', 14), 'Hoja de entrega'),
+        h('button', { class: 'btn pri', onclick: () => ov.remove() }, 'Hecho'))));
   document.getElementById('app').append(ov);
 }
 

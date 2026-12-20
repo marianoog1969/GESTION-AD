@@ -88,6 +88,7 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   - **Comparar dos objetos**: selecciona dos filas y «Comparar los dos», o «Comparar con…». Muestra campos distintos
     y grupos de cada uno, con botón para igualar los grupos que faltan.
   - **Campana de avisos**: cada pocos minutos (configurable) busca cuentas bloqueadas nuevas en tu ámbito y avisa.
+- **1.4.0**: cambios en AD de las últimas 24 h y contraseñas que caducan en 14 días (Inicio), origen de un bloqueo (eventos 4740 del PDC e intentos por controlador), acceso efectivo con grupos anidados y hoja de entrega de la cuenta en PDF.
 - **1.3.0**: PDF institucional (portada, cabecera del centro, apartados y cifras) e informe de salud completo en PDF, copia local de las listas, informes programados a una carpeta, deshacer desde el Registro, pestaña Historia en la ficha, avisos de Windows y editar campos de varios usuarios a la vez.
 - **1.2.0**: aspecto moderno (3): barra flotante de selección, tarjeta al pasar el ratón, agrupar por columna, ficha con franja y aro de estado, acciones en Ctrl+K.
 - **1.1.0**: vista dividida con usuarios y grupos de tu OU; soltar usuarios sobre cualquier grupo de la lista los añade a ese grupo; casilla «Con subOUs».

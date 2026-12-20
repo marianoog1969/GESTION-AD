@@ -11,6 +11,7 @@ import { dropTarget } from './dnd.js';
 import { groupMembers, unlockObj, resetModal, setEnabledObj, resetComputerModal } from './admin.js';
 import { askConfirm } from './dom.js';
 import { timelineTab } from './timeline.js';
+import { lockoutSource, accessTab, handoverSheet } from './insight.js';
 
 /**
  * Abre la ficha de un objeto. Por defecto se abre en el panel lateral, sin salir de la lista;
@@ -96,7 +97,9 @@ function summaryStrip(o, d) {
   if (a && o.inManaged) {
     if (o.kind === 'user') {
       if (a.locked) acts.push(big('unlock', 'Desbloquear', () => unlockObj(o), { pri: true, disabled: !a.canUnlock, title: a.canUnlock ? null : 'Tus permisos no permiten desbloquear esta cuenta' }));
+      if (a.locked) acts.push(big('alert', '¿Desde dónde se bloquea?', () => lockoutSource(o)));
       acts.push(big('key', 'Restablecer contraseña', () => resetModal(o), { disabled: !a.canReset, title: a.canReset ? null : 'Tus permisos no permiten restablecer la contraseña' }));
+      acts.push(big('download', 'Hoja de entrega', () => handoverSheet(o)));
     }
     if (o.kind === 'user' || o.kind === 'computer')
       acts.push(big('power', a.disabled ? 'Habilitar' : 'Deshabilitar', () => setEnabledObj(o, a.disabled), { disabled: !a.canEnable, title: a.canEnable ? null : 'Tus permisos no permiten cambiar el estado' }));
@@ -136,7 +139,7 @@ export function renderDetail() {
   const tabs = [['resumen', 'Resumen'], ['grupos', `Miembro de (${o.memberOf.length})`]];
   if (o.kind === 'group') tabs.push(['miembros', `Miembros (${o.members.length}${o.membersTruncated ? '+' : ''})`]);
   if (o.kind === 'computer') tabs.push(['laps', 'LAPS'], ['bitlocker', 'BitLocker'], ['sesiones', 'Sesiones e historial']);
-  if (o.kind === 'user') tabs.push(['equipos', 'Equipos con sesión']);
+  if (o.kind === 'user') tabs.push(['equipos', 'Equipos con sesión'], ['acceso', 'Acceso efectivo']);
   if (o.kind === 'user' || o.kind === 'computer') tabs.push(['inicio', 'Último inicio real'], ['historia', 'Historia']);
   if (!tabs.some(t => t[0] === d.tab)) d.tab = 'resumen';
   tabs.push(['atributos', `Atributos (${o.raw.length})`]);
@@ -198,6 +201,8 @@ export function renderDetail() {
     bodyEl = userComputersTab(d);
   } else if (d.tab === 'inicio') {
     bodyEl = realLogonTab(d);
+  } else if (d.tab === 'acceso') {
+    bodyEl = accessTab(o);
   } else if (d.tab === 'historia') {
     bodyEl = timelineTab(o);
   } else {

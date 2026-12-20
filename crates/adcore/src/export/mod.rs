@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 
-pub use pdf::{CisStyle, PdfStyle, SimpleStyle};
+pub use pdf::{handover, CisStyle, Handover, PdfStyle, SimpleStyle};
 
 /// Tabla lista para exportar: cabeceras y filas de texto.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -170,6 +170,14 @@ mod tests {
         export_encrypted(&sample(20), &p, "Contraseña-de-prueba-1").unwrap();
         let b = std::fs::read(&p).unwrap();
         assert_eq!(&b[..8], &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]);
+    }
+
+    #[test]
+    fn hoja_de_entrega() {
+        let b = handover(&Handover { name: "Ana García López".into(), account: "CORP\\agarcia".into(), password: "Ve7#kQ2m-Lp9x".into(), ..Default::default() });
+        assert!(b.starts_with(b"%PDF"));
+        let b = handover(&Handover { name: "Sin contraseña".into(), ..Default::default() });
+        assert!(b.len() > 500);
     }
 
     #[test]

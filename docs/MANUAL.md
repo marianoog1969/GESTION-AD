@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 20/12/2026 | 1.4.0 | Tarjetas de Inicio **Cambios en AD · últimas 24 h** y **Contraseñas que caducan en 14 días**; botón **¿Desde dónde se bloquea?** (equipo de origen del bloqueo); pestaña **Acceso efectivo** (grupos anidados); **Hoja de entrega** de la cuenta en PDF para imprimir y firmar. |
 | 20/12/2026 | 1.3.0 | **PDF institucional** (portada azul, cabecera del centro, apartados) e **informe de salud en PDF**; **copia local** (las listas se abren al momento); **informes programados** a una carpeta; **deshacer desde el Registro**; pestaña **Historia** en la ficha; **avisos de Windows**; **editar campos** de varios usuarios a la vez. |
 | 17/12/2026 | 1.2.0 | Barra flotante al seleccionar, tarjeta al pasar el ratón, **Agrupar por** en las listas, ficha con franja de color y aro de estado, **acciones en Ctrl+K**. |
 | 17/12/2026 | 1.1.0 | **Vista dividida**: se abre con tus usuarios a un lado y tus grupos al otro; suelta usuarios encima de cualquier grupo para añadirlos. Casilla **Con subOUs**. |
@@ -78,6 +79,13 @@ completando con los días.
 - **Bloqueadas ahora** tiene un botón **Desbloquear** por cuenta y otro para desbloquearlas todas.
 - **Actividad reciente** muestra lo último del registro.
 - **Favoritos** y **Abiertos recientemente** dan acceso rápido a las fichas que usas a menudo.
+- **Cambios en AD · últimas 24 h**: qué objetos de tu ámbito han cambiado en el último día y qué atributos
+  (bloqueo, contraseña, departamento, miembros de un grupo, LAPS…), en qué controlador se originó el cambio y si
+  se hizo desde esta consola (con tu cuenta) o desde fuera (otra herramienta, el propio equipo o el sistema).
+  Pulsa una línea para abrir la ficha.
+- **Contraseñas que caducan en 14 días**: usuarios habilitados cuya contraseña caduca pronto o caducó hace
+  menos de 30 días, con una barra por día. **Copiar lista para avisar** copia nombre, correo y fecha para pegarlo
+  en un correo.
 
 ## Buscar
 
@@ -166,7 +174,7 @@ Arriba, una franja de color con el avatar; el aro del avatar indica el estado (v
 bloqueada o con problema).
 
 Pestañas: **Resumen**, **Miembro de**, **Miembros** (grupos), **LAPS**, **BitLocker**, **Sesiones** (equipos),
-**Equipos con sesión** (usuarios), **Último inicio real**, **Historia** (usuarios y equipos) y **Atributos** (todos, con buscador).
+**Equipos con sesión** (usuarios), **Acceso efectivo** (usuarios), **Último inicio real**, **Historia** (usuarios y equipos) y **Atributos** (todos, con buscador).
 
 La pestaña **Historia** es una línea de tiempo, de lo más reciente a lo más antiguo: fechas de Active Directory
 (creación, última modificación, contraseña cambiada, último inicio, bloqueo, último intento fallido) junto con
@@ -179,6 +187,28 @@ está bloqueada), **Restablecer contraseña**, **Habilitar / Deshabilitar**, **A
 equipos, **Ver LAPS** y **BitLocker**. El recuadro **Administración** del resumen tiene **Editar campos** y
 **Mover a otra OU…**. La estrella ☆ junto al nombre lo añade a
 favoritos.
+
+La pestaña **Acceso efectivo** muestra todos los grupos del usuario: los directos y los heredados por
+anidamiento, en árbol, con la descripción de cada grupo (que suele decir a qué carpeta o aplicación da acceso).
+El buscador resalta un grupo o recurso («nóminas», «VPN»…). Si un grupo se contiene a sí mismo se marca como
+**anidamiento circular**.
+
+### ¿Desde dónde se bloquea?
+
+En un usuario bloqueado aparece el botón **¿Desde dónde se bloquea?**. Lee en el controlador principal (PDC) los
+eventos 4740 (cuenta bloqueada) de los últimos 7 días y dice el **equipo de origen probable**: suele ser una
+contraseña antigua guardada allí (unidad de red, Outlook o el móvil, una tarea programada, un servicio). Debajo,
+los intentos fallidos que cuenta cada controlador. Para leer los eventos tu cuenta necesita permiso de lectura
+del registro de Seguridad del PDC (grupo *Lectores del registro de eventos*); si no lo tiene, verás el motivo y
+solo los intentos por controlador.
+
+### Hoja de entrega
+
+**Hoja de entrega** (en la ficha de un usuario y en la ventana de la contraseña generada al crear un usuario o
+restablecerla) prepara una hoja con el estilo del centro: usuario, correo, departamento, cargo, contraseña
+provisional, los pasos del primer inicio de sesión y las firmas de quien entrega y quien recibe. **Guardar PDF**
+la guarda en Descargas para imprimirla. Desde la ficha sale sin contraseña, con un recuadro para escribirla a
+mano. La contraseña nunca se guarda en el registro.
 
 ## Cómo añadir un usuario a un grupo
 
