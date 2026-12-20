@@ -2,7 +2,7 @@ import { call, isDemo } from './api.js';
 import { h, icon, chip, toast, undoLast, initials, errText, spinner, debounce, fmtDate, askConfirm } from './dom.js';
 import { S, KINDS, onChange, changed, listState, resetLists, extraOus, scopeName } from './state.js';
 import { renderWizard } from './wizard.js';
-import { renderList, runPreset, addScopeOu, openView } from './list.js';
+import { renderList, runPreset, addScopeOu, openView, startCacheRefresh } from './list.js';
 import { renderDetail, openDetail, closePanel } from './detail.js';
 import { renderHome } from './home.js';
 import { renderOuTree } from './outree.js';
@@ -10,7 +10,8 @@ import { closeMenu } from './ctxmenu.js';
 import { renderTabs, newTab, closeTab, cycleTab, resetAllTabs } from './tabs.js';
 import { renderCompare } from './compare.js';
 import { renderManual } from './manual.js';
-import { bellButton, startNotify, resetNotify } from './notify.js';
+import { bellButton, startNotify, resetNotify, winNotify } from './notify.js';
+import { startSchedules } from './schedules.js';
 import { prefs, setPref, applyLook, views, deleteView, saveView, ACCENTS } from './prefs.js';
 import { splash, splashVersion, hideSplash } from './splash.js';
 import { renderLaps } from './laps.js';
@@ -22,7 +23,6 @@ import { renderCleanup } from './cleanup.js';
 import { startTour, tourPending } from './tour.js';
 import { renderSplit } from './split.js';
 import { initHoverCards } from './hovercard.js';
-import { renderOrg } from './orgchart.js';
 import { renderSchedules } from './schedules.js';
 
 const root = document.getElementById('app');
@@ -56,6 +56,8 @@ async function boot() {
   applyTheme();
   applyLook(root);
   initHoverCards();
+  startCacheRefresh();
+  startSchedules();
   splash('Cargando consultas y columnas…', 30);
   S.predefined = await call('predefined');
   for (const k of Object.keys(KINDS)) S.catalogs[k] = await call('catalog', { kind: k });
@@ -296,7 +298,6 @@ function sidebar() {
       navItem('ou', 'Unidades org.', 'ou'),
       navItem('saved', 'Mis consultas', 'query', { view: 'saved' }),
       navItem('dividida', 'Vista dividida', 'columns', { view: 'dividida' }),
-      navItem('organigrama', 'Organigrama', 'group', { view: 'organigrama' }),
       viewsNav(),
       h('div', { class: 'sep' }, 'SEGURIDAD Y EQUIPOS'),
       navItem('laps', 'LAPS', 'laps', { view: 'laps' }),
@@ -341,7 +342,7 @@ function viewsNav() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', organigrama: 'Organigrama', programados: 'Informes programados' };
+  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', programados: 'Informes programados' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -393,7 +394,6 @@ function body() {
   else if (S.view === 'historial') wrap.append(renderHistory());
   else if (S.view === 'dividida') wrap.append(renderSplit());
   else if (S.view === 'audit') wrap.append(renderAudit());
-  else if (S.view === 'organigrama') wrap.append(renderOrg());
   else if (S.view === 'programados') wrap.append(renderSchedules());
   else if (S.view === 'settings') wrap.append(renderSettings());
   return wrap;
@@ -656,9 +656,9 @@ function runSaved(q) {
 }
 
 // ---------------------------------------------------------------- Registro
-const short = t => (t || '').replace(/,(OU|DC)=.*$/i, '').replace(/^CN=/i, '');
+const short = t => (t || '').replace(/,(OU|DC)=.*$/i, '').replace(/^(CN|OU)=/i, '');
 const undoText = a => ({ group: a.undo.add ? `Volver a añadir a ${short(a.undo.member)} al grupo ${short(a.undo.group)}` : `Quitar a ${short(a.undo.member)} del grupo ${short(a.undo.group)}`,
-  field: `Devolver ${a.undo.attr} de ${short(a.undo.dn)} a «${a.undo.value}»`, enable: `${a.undo.enabled ? 'Habilitar' : 'Deshabilitar'} de nuevo a ${short(a.undo.dn)}` })[a.undo.op] || 'Deshacer';
+  field: `Devolver ${a.undo.attr} de ${short(a.undo.dn)} a «${a.undo.value}»`, move: `Devolver a ${short(a.undo.dn)} a ${short(a.undo.target)}`, enable: `${a.undo.enabled ? 'Habilitar' : 'Deshabilitar'} de nuevo a ${short(a.undo.dn)}` })[a.undo.op] || 'Deshacer';
 async function undoAudit(a) {
   if (!(await askConfirm(`¿Deshacer «${a.action}» del ${fmtDate(new Date(a.ts))}? Se hará lo contrario: ${undoText(a)}.`, 'Deshacer'))) return;
   try { await call('audit_undo', { id: a.id }); toast('Hecho: ' + undoText(a)); render(); } catch (e) { toast(errText(e), true); }
@@ -681,31 +681,43 @@ function renderAudit() {
 }
 
 // ---------------------------------------------------------------- Copia local y avisos de Windows
+const kb = n => n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1).replace('.', ',')} MB`;
 function cacheCard(line) {
-  const mode = h('select', { class: 'select' }, h('option', { value: 'on' }, 'Activada: abrir al instante y refrescar en segundo plano'), h('option', { value: 'off' }, 'Desactivada: preguntar siempre a AD'));
-  const every = h('select', { class: 'select' }, [2, 5, 10, 15].map(n => h('option', { value: n }, `cada ${n} min`))); every.value = '5';
+  const c = S.cfg;
+  const set = async s => { try { S.cfg = await call('update_settings', { s }); render(); } catch (e) { toast(errText(e), true); } };
+  const mode = h('select', { class: 'select', 'aria-label': 'Copia local', onchange: e => set({ cacheOn: e.target.value === 'on' }) },
+    h('option', { value: 'on' }, 'Activada: abrir al instante y comprobar con AD'), h('option', { value: 'off' }, 'Desactivada: preguntar siempre a AD'));
+  mode.value = c.cacheOn === false ? 'off' : 'on';
+  const every = h('select', { class: 'select', 'aria-label': 'Comprobar cambios', disabled: c.cacheOn === false, onchange: e => set({ cacheMinutes: +e.target.value }) },
+    [2, 5, 10, 15, 30].map(n => h('option', { value: n }, `cada ${n} min`)));
+  every.value = String(c.cacheMinutes || 5);
+  const size = h('span', { class: 'small muted' }, '…');
+  call('cache_info').then(i => { size.textContent = `${i.queries} consultas guardadas · ${kb(i.bytes)}`; }).catch(() => { size.textContent = ''; });
   return h('div', { class: 'card' }, h('h3', null, 'Copia local'),
-    line('Copia local (caché)', mode, 'Las listas, la búsqueda y la ficha salen al momento desde este equipo. Mientras, se piden a AD solo los cambios.'),
-    line('Comprobar cambios', every, 'También al volver a la ventana y al pulsar F5.'),
-    line('Tamaño', h('div', { class: 'row' }, h('span', { class: 'small muted' }, '1.284 objetos · 3,2 MB · cifrada con tu usuario de Windows'),
-      h('button', { class: 'btn sm', onclick: () => toast('Copia local vaciada (demostración)') }, icon('trash', 13), 'Vaciar')), 'No guarda contraseñas LAPS ni claves BitLocker.'));
+    line('Copia local (caché)', mode, 'Las listas que ya abriste salen al momento desde este equipo; a la vez se repite la consulta en AD y se cambia sola.'),
+    line('Comprobar cambios', every, 'La lista abierta se vuelve a pedir a AD con esa frecuencia y al volver a la ventana.'),
+    line('Tamaño', h('div', { class: 'row' }, size,
+      h('button', { class: 'btn sm', onclick: async () => { await call('cache_clear'); for (const k of Object.keys(S.lists)) S.lists[k].cache = null; toast('Copia local vaciada'); render(); } }, icon('trash', 13), 'Vaciar')),
+      'Se guarda en la base de datos local de la consola. No guarda contraseñas LAPS ni claves BitLocker.'));
 }
 
 function winNotifyCard(line) {
-  const opt = (label, on = true) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: on }), label);
+  const P = prefs();
+  const W = { locked: true, laps: true, failed: true, ...(P.winNotify || {}) };
+  const opt = (key, label) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!W[key], onchange: e => setPref('winNotify', { ...W, [key]: e.target.checked }) }), label);
   return h('div', { class: 'card' }, h('h3', null, 'Avisos de Windows'),
     line('Avisarme en el escritorio de', h('div', { style: { display: 'grid', gap: '6px' } },
-      opt('Cuentas bloqueadas nuevas'), opt('Contraseñas LAPS caducadas'), opt('Equipos sin clave BitLocker en AD'), opt('Contraseñas que caducan en 7 días', false), opt('Informes programados que fallan')),
-      'Salen en la esquina de Windows aunque la consola esté minimizada. Al pulsar el aviso se abre la ficha.'),
-    line('Prueba', h('button', { class: 'btn sm', onclick: () => winToast({ title: 'Cuenta bloqueada', text: 'Ana García López (agarcia) se ha bloqueado hace 1 min en Sede Norte.', actions: ['Desbloquear', 'Abrir ficha'] }) }, icon('bell', 13), 'Enviar un aviso de prueba')));
+      opt('locked', 'Cuentas bloqueadas nuevas'), opt('laps', 'Contraseñas LAPS caducadas'), opt('failed', 'Informes programados que fallan')),
+      'Salen en la esquina de Windows aunque la consola esté minimizada. Se comprueba con la frecuencia de «Avisar de cuentas bloqueadas nuevas».'),
+    line('Prueba', h('button', { class: 'btn sm', onclick: () => winNotify('Consola AD', 'Así se verán los avisos en Windows.') }, icon('bell', 13), 'Enviar un aviso de prueba')));
 }
 
-/** Simula en la demostración el aviso de Windows 11 (en la app real lo muestra Windows). */
+/** En la demostración (navegador) simula el aviso de Windows 11; en la app real lo muestra Windows. */
 export function winToast({ title, text, actions = [] }) {
   document.querySelector('.wintoast')?.remove();
   const t = h('div', { class: 'wintoast', role: 'status' },
     h('div', { class: 'wt-app' }, h('span', { class: 'wt-ic' }, icon('cube', 12)), 'Consola AD', h('span', { class: 'grow' }), h('span', null, '···'), h('button', { class: 'wt-x', 'aria-label': 'Cerrar', onclick: () => t.remove() }, icon('x', 12))),
-    h('div', { class: 'wt-body' }, h('span', { class: 'wt-big' }, icon('lock', 20)), h('div', null, h('b', null, title), h('div', null, text))),
+    h('div', { class: 'wt-body' }, h('span', { class: 'wt-big' }, icon('bell', 20)), h('div', null, h('b', null, title), h('div', null, text))),
     actions.length ? h('div', { class: 'wt-acts' }, actions.map(a => h('button', { onclick: () => t.remove() }, a))) : null);
   document.body.append(t);
   setTimeout(() => t.remove(), 12000);

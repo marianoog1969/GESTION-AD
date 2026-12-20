@@ -16,6 +16,8 @@ const DEFAULTS = {
   history: [],            // [{ dn, name, kind, at }]
   notify: true,           // avisar de cuentas bloqueadas nuevas
   notifyMinutes: 5,
+  winNotify: { locked: true, laps: true, failed: true }, // avisos en el escritorio de Windows
+  schedules: [],          // informes programados: [{ id, name, source, format, freq, day, at, folder, skipEmpty, on, last }]
   views: [],              // vistas guardadas: [{ id, name, kind, spec, presetId, columns, sort, colf, quick }]
   templates: [],          // plantillas de alta: [{ id, name, parent, parentLabel, fields: {}, groups: [{ dn, name }], enabled, mustChange }]
 };

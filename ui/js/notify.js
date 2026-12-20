@@ -20,7 +20,7 @@ export function startNotify() {
 }
 
 /** Al cambiar de OU se empieza de cero (sin avisar de lo que ya estaba bloqueado). */
-export function resetNotify() { const n = N(); n.seen = null; n.list = []; n.unread = 0; }
+export function resetNotify() { const n = N(); n.seen = null; n.lapsSeen = null; n.list = []; n.unread = 0; }
 
 export async function check() {
   const n = N();
@@ -36,6 +36,11 @@ export async function check() {
     n.seen = new Set(now.keys());
     n.current = [...now.values()];
     n.last = new Date(); n.error = null;
+    if (fresh.length && prefs().winNotify?.locked) {
+      winNotify(fresh.length === 1 ? 'Cuenta bloqueada' : `${fresh.length} cuentas bloqueadas nuevas`,
+        fresh.length === 1 ? `${fresh[0].name} (${fresh[0].account}) se ha bloqueado.` : fresh.slice(0, 5).map(f => f.name).join(', '));
+    }
+    await checkLaps(n);
     if (fresh.length) {
       for (const f of fresh) n.list.unshift({ ...f, at: new Date(), unread: true });
       n.list = n.list.slice(0, 50);
@@ -49,6 +54,26 @@ export async function check() {
   } catch (e) { n.error = errText(e); }
   n.running = false;
   changed();
+}
+
+/** Aviso en el escritorio de Windows (en la demostración, simulado dentro de la ventana). */
+export function winNotify(title, body) {
+  return call('win_notify', { title, body }).catch(() => {});
+}
+
+/** Equipos con la contraseña LAPS caducada: avisa solo de los que no lo estaban en la comprobación anterior. */
+async function checkLaps(n) {
+  if (!prefs().winNotify?.laps) return;
+  const preset = S.predefined.find(p => p.id === 'c_laps_caducado');
+  if (!preset) return;
+  try {
+    const r = await call('run_query', { spec: { ...structuredClone(preset.spec), scope: { type: 'managed' }, columns: ['nombre'], rawFilter: null } });
+    const now = new Map(r.rows.map(x => [x.dn.toLowerCase(), x.cells[0]?.t || x.dn]));
+    const fresh = n.lapsSeen ? [...now.entries()].filter(([k]) => !n.lapsSeen.has(k)).map(([, v]) => v) : [];
+    n.lapsSeen = new Set(now.keys());
+    if (fresh.length) winNotify(fresh.length === 1 ? 'Contraseña LAPS caducada' : `${fresh.length} equipos con LAPS caducado`,
+      fresh.length === 1 ? `${fresh[0]}: Windows no ha renovado la contraseña del administrador local.` : fresh.slice(0, 5).join(', '));
+  } catch { /* se reintenta en la próxima comprobación */ }
 }
 
 /** Botón de campana de la cabecera. */

@@ -15,7 +15,7 @@ const ago = d => {
 };
 const VERB = { 'añadir a grupo': ['group', 'Añadido al grupo', 'ok'], 'quitar de grupo': ['group', 'Quitado del grupo', 'warn'], mover: ['move', 'Movido de OU', 'acc'],
   deshabilitar: ['power', 'Deshabilitado', 'bad'], habilitar: ['power', 'Habilitado', 'ok'], editar: ['edit', 'Campo cambiado', 'acc'], desbloquear: ['unlock', 'Desbloqueado', 'ok'],
-  'restablecer contraseña': ['key', 'Contraseña restablecida', 'acc'], 'restablecer cuenta de equipo': ['key', 'Cuenta de equipo restablecida', 'acc'], 'crear usuario': ['plus', 'Creado desde la consola', 'ok'] };
+  'restablecer contraseña': ['key', 'Contraseña restablecida', 'acc'], 'deshacer: editar': ['undo', 'Cambio deshecho', 'acc'], 'deshacer: mover': ['undo', 'Movimiento deshecho', 'acc'], 'restablecer cuenta de equipo': ['key', 'Cuenta de equipo restablecida', 'acc'], 'crear usuario': ['plus', 'Creado desde la consola', 'ok'] };
 
 export function timelineTab(o) {
   const box = h('div', { class: 'card tl-card' }, h('div', { class: 'empty' }, spinner(), ' Reuniendo la historia…'));
@@ -25,7 +25,10 @@ export function timelineTab(o) {
   add(parseEs(val(o, 'Contraseña cambiada')), 'key', 'Contraseña cambiada', 'pwdLastSet', 'acc');
   add(parseEs(val(o, 'Contraseña de equipo cambiada')), 'key', 'Contraseña de equipo renovada', 'La renueva el propio equipo cada 30 días', 'acc');
   add(parseEs(val(o, 'Último inicio (replicado)')), 'clock', 'Último inicio de sesión', 'Dato replicado (puede tener hasta 14 días de retraso)', 'neu');
-  if (o.admin?.locked) add(new Date(Date.now() - 20 * 60000), 'lock', 'Cuenta bloqueada', 'Demasiados intentos con contraseña incorrecta', 'bad');
+  add(parseEs(val(o, 'Último inicio en este DC')), 'clock', 'Inicio de sesión (este DC)', 'Dato del controlador al que está conectada la consola', 'neu');
+  add(parseEs(val(o, 'Bloqueada desde')), 'lock', 'Cuenta bloqueada', 'Demasiados intentos con contraseña incorrecta', 'bad');
+  add(parseEs(val(o, 'Último fallo')), 'alert', 'Contraseña incorrecta', 'Último intento fallido registrado en este DC', 'warn');
+  add(parseEs(val(o, 'Modificado')), 'edit', 'Última modificación en AD', 'whenChanged: cualquier cambio en el objeto', 'neu');
   call('audit_list', { limit: 1000 }).then(list => {
     const dn = o.dn.toLowerCase();
     for (const a of list) {
