@@ -740,7 +740,9 @@ function appearanceCard(line) {
     line('Modo claro u oscuro', mode, 'Como Windows sigue el modo de Windows y cambia a la vez que él.'),
     line('Color de acento', acc, P.look === 'cis' ? 'El tema institucional usa sus propios colores.' : 'Botones, selección y enlaces.'),
     line('Tema', look, 'Institucional usa los colores de los informes del centro y muestra su nombre arriba.'),
-    P.look === 'cis' ? line('Nombre del centro', centre, 'Sale en la banda superior de todas las pantallas.') : null,
+    P.look === 'cis' || S.cfg?.pdfStyle === 'cis' ? line('Nombre del centro', centre, 'Sale en la banda superior de las pantallas (tema institucional) y en la portada y cabecera de los PDF institucionales.') : null,
+    S.cfg?.pdfStyle === 'cis' ? line('Organismo', h('input', { class: 'input', style: { width: '320px' }, value: P.centreOrg || '', placeholder: 'Secretaría General de Instituciones Penitenciarias', 'aria-label': 'Organismo',
+      onchange: e => setPref('centreOrg', e.target.value.trim()) }), 'Banda inferior de la portada del PDF. Vacío: Gobierno de España · Ministerio del Interior · SGIP.') : null,
     line('Densidad', dens, 'Compacta reduce el espacio entre filas y controles.'),
     line('Tamaño de letra', size),
     line('Avisar de cuentas bloqueadas nuevas', h('div', { class: 'row' }, h('label', { class: 'check' }, on, 'Activado'), mins), 'Aparecen en la campana de la barra superior.'),
@@ -760,7 +762,7 @@ function renderSettings() {
     page: h('input', { class: 'input', type: 'number', min: 50, max: 1000, value: c.pageSize, style: { width: '100px' } }),
     save: h('select', { class: 'select' }, h('option', { value: 'descargas' }, 'Directamente en Descargas'), h('option', { value: 'preguntar' }, 'Preguntar dónde guardar cada vez')),
     open: h('input', { type: 'checkbox', checked: !!c.exportOpen }),
-    pdf: h('select', { class: 'select' }, h('option', { value: 'sencillo' }, 'Sencillo'), h('option', { value: 'cis', disabled: true }, 'Institucional CIS (pendiente)')),
+    pdf: h('select', { class: 'select' }, h('option', { value: 'sencillo' }, 'Sencillo'), h('option', { value: 'cis' }, 'Institucional (portada azul y cabecera del centro)')),
   };
   f.pdf.value = c.pdfStyle;
   f.save.value = c.exportSave || 'descargas';

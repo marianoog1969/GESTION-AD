@@ -3,6 +3,7 @@
 import { call } from './api.js';
 import { h, icon, chip, toast, errText, fmtDate, askPassword } from './dom.js';
 import { S } from './state.js';
+import { prefs } from './prefs.js';
 import { rowSelection, keepFocus } from './rowsel.js';
 
 const PAGE = 200;
@@ -118,12 +119,19 @@ export async function exportRows(title, meta, columns, rows, format, secret = fa
     headers: columns.map(c => c.label),
     rows: rows.map(r => columns.map(c => cellOf(c, r).t)),
     secret,
+    ...pdfExtras(),
   };
   try {
     const stamp = new Date().toISOString().slice(0, 10);
     const path = await call('export_table', { table, format, fileName: `${title.replace(/ · /g, ' - ')} ${stamp}`, password });
     afterExport(path, secret);
   } catch (e) { toast(errText(e), true); }
+}
+
+/** Nombre del centro y organismo para la portada y cabecera del PDF institucional. */
+export function pdfExtras() {
+  const P = prefs();
+  return { centre: P.centre || null, centreOrg: P.centreOrg || null };
 }
 
 /** Aviso tras exportar, con «Abrir» y «Abrir carpeta». Si así se eligió en Ajustes, lo abre directamente. */

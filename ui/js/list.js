@@ -1,6 +1,6 @@
 // Listados: consultas rápidas, constructor de filtros, tabla y exportación.
 import { call, listen } from './api.js';
-import { afterExport } from './table.js';
+import { afterExport, pdfExtras } from './table.js';
 import { h, icon, chip, toast, errText, spinner, fmtDate, askText, progressDialog, initials } from './dom.js';
 import { S, KINDS, listState, visibleColumns, changed, extraOus, scopeName } from './state.js';
 import { pickOu } from './oupicker.js';
@@ -754,6 +754,7 @@ async function doExport(kind, format, only = null) {
     ],
     headers: cols.map(c => c.label),
     rows: rows.map(r => cols.map(c => r.cells[c.i]?.t || '')),
+    ...pdfExtras(),
   };
   try {
     const stamp = new Date().toISOString().slice(0, 10);
