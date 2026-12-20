@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 20/12/2026 | 1.3.0 | **PDF institucional** (portada azul, cabecera del centro, apartados) e **informe de salud en PDF**; **copia local** (las listas se abren al momento); **informes programados** a una carpeta; **deshacer desde el Registro**; pestaña **Historia** en la ficha; **avisos de Windows**; **editar campos** de varios usuarios a la vez. |
 | 17/12/2026 | 1.2.0 | Barra flotante al seleccionar, tarjeta al pasar el ratón, **Agrupar por** en las listas, ficha con franja de color y aro de estado, **acciones en Ctrl+K**. |
 | 17/12/2026 | 1.1.0 | **Vista dividida**: se abre con tus usuarios a un lado y tus grupos al otro; suelta usuarios encima de cualquier grupo para añadirlos. Casilla **Con subOUs**. |
 | 17/12/2026 | 1.0.0 | Primera versión mayor: reúne todo lo anterior. Desde aquí, cada 10 versiones menores sube la mayor. |
@@ -132,6 +133,13 @@ completando con los días.
 - **Tarjeta al pasar el ratón**: deja el ratón un momento sobre una fila y verás un resumen (cuenta, último
   inicio, grupos y OU) sin abrir la ficha.
 
+### Editar campos de varios usuarios a la vez
+
+Selecciona varios usuarios y pulsa **Editar campos** en la barra flotante (o en el clic derecho). Marca los campos
+que quieres cambiar (departamento, cargo, oficina, empresa, descripción), escribe el valor nuevo y revisa la vista
+previa **Antes / Después**. Al aplicar se ve el progreso; el aviso final trae **Deshacer** y cada cambio queda en el
+Registro, desde donde también se puede deshacer uno a uno.
+
 ### Editar en la tabla
 
 Haz **doble clic** (o pulsa **F2**) en una celda de correo, departamento, cargo, empresa, oficina, teléfono,
@@ -158,7 +166,11 @@ Arriba, una franja de color con el avatar; el aro del avatar indica el estado (v
 bloqueada o con problema).
 
 Pestañas: **Resumen**, **Miembro de**, **Miembros** (grupos), **LAPS**, **BitLocker**, **Sesiones** (equipos),
-**Equipos con sesión** (usuarios), **Último inicio real** y **Atributos** (todos, con buscador).
+**Equipos con sesión** (usuarios), **Último inicio real**, **Historia** (usuarios y equipos) y **Atributos** (todos, con buscador).
+
+La pestaña **Historia** es una línea de tiempo, de lo más reciente a lo más antiguo: fechas de Active Directory
+(creación, última modificación, contraseña cambiada, último inicio, bloqueo, último intento fallido) junto con
+los cambios hechos desde esta consola (grupos, campos, movimientos, habilitar o deshabilitar, deshacer).
 
 Arriba, bajo el nombre, está el **resumen**: estado, último inicio de sesión, contraseña (cuándo caduca o si no
 caduca), caducidad de la cuenta y número de grupos (en equipos: sistema y contraseña de equipo; en grupos:
@@ -282,11 +294,36 @@ resaltados y los grupos que tiene cada uno. El botón **Añadir a … a estos N*
   botones para borrar lo antiguo o todo. No registra todos los inicios de sesión, solo lo que la consola ha visto.
 - **Sesiones abiertas**: quién tiene sesión en cada equipo. Necesita ser administrador en los equipos. Se puede **Cancelar** mientras recorre los equipos.
 - **Salud del ámbito**: indicadores de cuentas y equipos que conviene revisar, con su lista y exportación.
+  **Informe PDF** genera el informe completo: resumen con cifras, tabla de indicadores y un apartado por cada
+  indicador con objetos afectados (y los sistemas operativos).
 - **Acciones masivas**: desde un CSV o pegando columnas: desbloquear, habilitar o deshabilitar, restablecer
   contraseñas, cambiar campos, añadir o quitar de un grupo, crear usuarios o equipos y forzar el cambio de
   LAPS. Primero se comprueba cada línea sin tocar nada y después se aplica. **Cancelar** termina la línea en curso y no aplica las demás.
 
 Las exportaciones con contraseñas o claves solo salen como Excel cifrado con una contraseña que eliges tú.
+
+## Informes programados
+
+**Informes programados** (barra lateral, en Herramienta) ejecuta solo una consulta rápida, una consulta guardada,
+una vista guardada o el **informe de salud**, cada día, cada semana o cada mes a la hora que elijas, y guarda el
+archivo (PDF institucional, PDF sencillo, Excel o CSV) en una carpeta, también de red (**Elegir…**). El archivo se
+llama como el informe más la fecha y la hora. Puedes pedir que no se genere archivo si la consulta sale vacía.
+
+- Se ejecutan **mientras Consola AD está abierta**, aunque esté minimizada. Si a la hora prevista estaba cerrada,
+  el informe se genera al abrirla.
+- Cada tarjeta muestra la última ejecución (con su error, si lo hubo) y la próxima. **Ejecutar ya** lo genera al
+  momento; el interruptor lo pone en pausa.
+- Las consultas usan tu ámbito y tus permisos. Las contraseñas LAPS y claves BitLocker no se pueden programar.
+
+## Copia local
+
+Las listas que ya has abierto salen **al momento** desde la copia local de este equipo. Bajo el recuento se ve
+*Desde la copia local (hace N min) · comprobando cambios…* mientras se repite la consulta en AD; al terminar la
+lista se actualiza sola y pone *Al día · N cambios aplicados*. Si AD no responde, sigues viendo la copia y se
+avisa en rojo. La lista abierta se vuelve a comprobar cada pocos minutos y al volver a la ventana.
+
+En **Ajustes › Copia local** se activa o desactiva, se elige cada cuánto comprobar y se puede **Vaciar**. No guarda
+contraseñas LAPS ni claves BitLocker.
 
 ## Avisos y deshacer
 
@@ -296,6 +333,12 @@ Las exportaciones con contraseñas o claves solo salen como Excel cifrado con un
 - No se pueden deshacer el desbloqueo ni el restablecimiento de contraseña.
 - La **campana** 🔔 comprueba cada pocos minutos si hay cuentas bloqueadas nuevas en tu ámbito. Desde
   **Ajustes** puedes cambiar el intervalo o desactivarla.
+- **Avisos de Windows**: además, salen en la esquina de Windows (aunque la consola esté minimizada) las cuentas
+  bloqueadas nuevas, los equipos con la contraseña LAPS caducada y los informes programados que fallan. Se eligen
+  en **Ajustes › Avisos de Windows**, con un botón para enviar un aviso de prueba.
+- **Deshacer desde el Registro**: los cambios de campos, habilitar o deshabilitar, mover y añadir o quitar de un
+  grupo tienen un botón **Deshacer** en el Registro, aunque haya pasado tiempo. Pide confirmación, hace lo
+  contrario y deja la línea tachada como *Deshecho*.
 
 ## Ajustes
 
@@ -306,12 +349,16 @@ Las exportaciones con contraseñas o claves solo salen como Excel cifrado con un
 - **Conexión**: controlador concreto y LDAPS (actívalo si el DC rechaza LDAP sin TLS o para cambiar
   contraseñas).
 - **Consultas**: días para considerar inactiva una cuenta, máximo de resultados y tamaño de página.
-- **Exportación**: dónde se guardan los archivos (Descargas o preguntar), abrirlos al terminar y estilo del PDF.
+- **Copia local** y **Avisos de Windows**: ver sus apartados.
+- **Exportación**: dónde se guardan los archivos (Descargas o preguntar), abrirlos al terminar y estilo del PDF:
+  **Sencillo** o **Institucional** (portada azul con el nombre del centro, cabecera «centro — informe» en cada
+  página, apartados numerados y cifras destacadas, como la memoria anual). Con el institucional aparecen
+  **Nombre del centro** y **Organismo** en Apariencia.
 
 ## Registro
 
 Guarda en este equipo cada conexión, cambio de OU, exportación, consulta de contraseñas LAPS o claves
-BitLocker y cada modificación, con su resultado.
+BitLocker y cada modificación, con su resultado. Los cambios que se pueden revertir tienen **Deshacer**.
 
 ## Atajos de teclado
 

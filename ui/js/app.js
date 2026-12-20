@@ -2,7 +2,7 @@ import { call, isDemo } from './api.js';
 import { h, icon, chip, toast, undoLast, initials, errText, spinner, debounce, fmtDate, askConfirm } from './dom.js';
 import { S, KINDS, onChange, changed, listState, resetLists, extraOus, scopeName } from './state.js';
 import { renderWizard } from './wizard.js';
-import { renderList, runPreset, addScopeOu, openView } from './list.js';
+import { renderList, runPreset, addScopeOu, openView, startCacheRefresh } from './list.js';
 import { renderDetail, openDetail, closePanel } from './detail.js';
 import { renderHome } from './home.js';
 import { renderOuTree } from './outree.js';
@@ -10,7 +10,8 @@ import { closeMenu } from './ctxmenu.js';
 import { renderTabs, newTab, closeTab, cycleTab, resetAllTabs } from './tabs.js';
 import { renderCompare } from './compare.js';
 import { renderManual } from './manual.js';
-import { bellButton, startNotify, resetNotify } from './notify.js';
+import { bellButton, startNotify, resetNotify, winNotify } from './notify.js';
+import { startSchedules } from './schedules.js';
 import { prefs, setPref, applyLook, views, deleteView, saveView, ACCENTS } from './prefs.js';
 import { splash, splashVersion, hideSplash } from './splash.js';
 import { renderLaps } from './laps.js';
@@ -22,6 +23,7 @@ import { renderCleanup } from './cleanup.js';
 import { startTour, tourPending } from './tour.js';
 import { renderSplit } from './split.js';
 import { initHoverCards } from './hovercard.js';
+import { renderSchedules } from './schedules.js';
 
 const root = document.getElementById('app');
 // En Windows 11 la ventana usa Mica: el fondo del escritorio se ve difuminado detrás de la barra de título y la lateral.
@@ -54,6 +56,8 @@ async function boot() {
   applyTheme();
   applyLook(root);
   initHoverCards();
+  startCacheRefresh();
+  startSchedules();
   splash('Cargando consultas y columnas…', 30);
   S.predefined = await call('predefined');
   for (const k of Object.keys(KINDS)) S.catalogs[k] = await call('catalog', { kind: k });
@@ -304,6 +308,7 @@ function sidebar() {
       navItem('limpieza', 'Limpieza de equipos', 'trash', { view: 'limpieza' }),
       navItem('masivas', 'Acciones masivas', 'bulk', { view: 'masivas' }),
       h('div', { class: 'sep' }, 'HERRAMIENTA'),
+      navItem('programados', 'Informes programados', 'clock', { view: 'programados' }),
       navItem('audit', 'Registro', 'log', { view: 'audit' }),
       navItem('settings', 'Ajustes', 'settings', { view: 'settings' }),
       navItem('manual', 'Manual', 'book', { view: 'manual' }),
@@ -337,7 +342,7 @@ function viewsNav() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida' };
+  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', programados: 'Informes programados' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -389,6 +394,7 @@ function body() {
   else if (S.view === 'historial') wrap.append(renderHistory());
   else if (S.view === 'dividida') wrap.append(renderSplit());
   else if (S.view === 'audit') wrap.append(renderAudit());
+  else if (S.view === 'programados') wrap.append(renderSchedules());
   else if (S.view === 'settings') wrap.append(renderSettings());
   return wrap;
 }
@@ -650,19 +656,71 @@ function runSaved(q) {
 }
 
 // ---------------------------------------------------------------- Registro
+const short = t => (t || '').replace(/,(OU|DC)=.*$/i, '').replace(/^(CN|OU)=/i, '');
+const undoText = a => ({ group: a.undo.add ? `Volver a añadir a ${short(a.undo.member)} al grupo ${short(a.undo.group)}` : `Quitar a ${short(a.undo.member)} del grupo ${short(a.undo.group)}`,
+  field: `Devolver ${a.undo.attr} de ${short(a.undo.dn)} a «${a.undo.value}»`, move: `Devolver a ${short(a.undo.dn)} a ${short(a.undo.target)}`, enable: `${a.undo.enabled ? 'Habilitar' : 'Deshabilitar'} de nuevo a ${short(a.undo.dn)}` })[a.undo.op] || 'Deshacer';
+async function undoAudit(a) {
+  if (!(await askConfirm(`¿Deshacer «${a.action}» del ${fmtDate(new Date(a.ts))}? Se hará lo contrario: ${undoText(a)}.`, 'Deshacer'))) return;
+  try { await call('audit_undo', { id: a.id }); toast('Hecho: ' + undoText(a)); render(); } catch (e) { toast(errText(e), true); }
+}
 function renderAudit() {
   const box = h('div', { class: 'card' }, h('div', { class: 'empty' }, spinner()));
   call('audit_list', { limit: 1000 }).then(list => {
     if (!list.length) { box.replaceChildren(h('div', { class: 'empty' }, 'Sin actividad registrada todavía.')); return; }
     const t = h('table', { class: 't' },
-      h('thead', null, h('tr', null, ['Fecha', 'Usuario', 'Acción', 'Objeto', 'Detalle'].map(x => h('th', { scope: 'col', style: { cursor: 'default' } }, x)))),
-      h('tbody', null, list.map(a => h('tr', { style: { cursor: 'default' } },
+      h('thead', null, h('tr', null, ['Fecha', 'Usuario', 'Acción', 'Objeto', 'Detalle', ''].map(x => h('th', { scope: 'col', style: { cursor: 'default' } }, x)))),
+      h('tbody', null, list.map(a => h('tr', { style: { cursor: 'default' }, class: a.undone ? 'undone' : null },
         h('td', null, fmtDate(new Date(a.ts))), h('td', { class: 'mono' }, a.user), h('td', null, a.action),
-        h('td', { title: a.target }, a.target), h('td', { class: 'muted', title: a.detail }, a.detail)))));
+        h('td', { title: a.target }, short(a.target)), h('td', { class: 'muted', title: a.detail }, short(a.detail)),
+        h('td', { class: 'ra', style: { textAlign: 'right' } }, a.undone ? h('span', { class: 'chip neu' }, 'Deshecho')
+          : a.undo ? h('button', { class: 'btn sm', title: undoText(a), onclick: () => undoAudit(a) }, icon('undo', 13), 'Deshacer') : null)))));
     box.replaceChildren(h('div', { class: 'small muted', style: { padding: '12px 16px' } }, 'Registro local de este equipo: conexiones, cambios de OU, exportaciones, consultas de contraseñas LAPS y claves BitLocker, y cambios.'),
       h('div', { class: 'tbl-wrap' }, t));
   }).catch(e => box.replaceChildren(h('div', { class: 'err' }, errText(e))));
   return box;
+}
+
+// ---------------------------------------------------------------- Copia local y avisos de Windows
+const kb = n => n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / 1048576).toFixed(1).replace('.', ',')} MB`;
+function cacheCard(line) {
+  const c = S.cfg;
+  const set = async s => { try { S.cfg = await call('update_settings', { s }); render(); } catch (e) { toast(errText(e), true); } };
+  const mode = h('select', { class: 'select', 'aria-label': 'Copia local', onchange: e => set({ cacheOn: e.target.value === 'on' }) },
+    h('option', { value: 'on' }, 'Activada: abrir al instante y comprobar con AD'), h('option', { value: 'off' }, 'Desactivada: preguntar siempre a AD'));
+  mode.value = c.cacheOn === false ? 'off' : 'on';
+  const every = h('select', { class: 'select', 'aria-label': 'Comprobar cambios', disabled: c.cacheOn === false, onchange: e => set({ cacheMinutes: +e.target.value }) },
+    [2, 5, 10, 15, 30].map(n => h('option', { value: n }, `cada ${n} min`)));
+  every.value = String(c.cacheMinutes || 5);
+  const size = h('span', { class: 'small muted' }, '…');
+  call('cache_info').then(i => { size.textContent = `${i.queries} consultas guardadas · ${kb(i.bytes)}`; }).catch(() => { size.textContent = ''; });
+  return h('div', { class: 'card' }, h('h3', null, 'Copia local'),
+    line('Copia local (caché)', mode, 'Las listas que ya abriste salen al momento desde este equipo; a la vez se repite la consulta en AD y se cambia sola.'),
+    line('Comprobar cambios', every, 'La lista abierta se vuelve a pedir a AD con esa frecuencia y al volver a la ventana.'),
+    line('Tamaño', h('div', { class: 'row' }, size,
+      h('button', { class: 'btn sm', onclick: async () => { await call('cache_clear'); for (const k of Object.keys(S.lists)) S.lists[k].cache = null; toast('Copia local vaciada'); render(); } }, icon('trash', 13), 'Vaciar')),
+      'Se guarda en la base de datos local de la consola. No guarda contraseñas LAPS ni claves BitLocker.'));
+}
+
+function winNotifyCard(line) {
+  const P = prefs();
+  const W = { locked: true, laps: true, failed: true, ...(P.winNotify || {}) };
+  const opt = (key, label) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!W[key], onchange: e => setPref('winNotify', { ...W, [key]: e.target.checked }) }), label);
+  return h('div', { class: 'card' }, h('h3', null, 'Avisos de Windows'),
+    line('Avisarme en el escritorio de', h('div', { style: { display: 'grid', gap: '6px' } },
+      opt('locked', 'Cuentas bloqueadas nuevas'), opt('laps', 'Contraseñas LAPS caducadas'), opt('failed', 'Informes programados que fallan')),
+      'Salen en la esquina de Windows aunque la consola esté minimizada. Se comprueba con la frecuencia de «Avisar de cuentas bloqueadas nuevas».'),
+    line('Prueba', h('button', { class: 'btn sm', onclick: () => winNotify('Consola AD', 'Así se verán los avisos en Windows.') }, icon('bell', 13), 'Enviar un aviso de prueba')));
+}
+
+/** En la demostración (navegador) simula el aviso de Windows 11; en la app real lo muestra Windows. */
+export function winToast({ title, text, actions = [] }) {
+  document.querySelector('.wintoast')?.remove();
+  const t = h('div', { class: 'wintoast', role: 'status' },
+    h('div', { class: 'wt-app' }, h('span', { class: 'wt-ic' }, icon('cube', 12)), 'Consola AD', h('span', { class: 'grow' }), h('span', null, '···'), h('button', { class: 'wt-x', 'aria-label': 'Cerrar', onclick: () => t.remove() }, icon('x', 12))),
+    h('div', { class: 'wt-body' }, h('span', { class: 'wt-big' }, icon('bell', 20)), h('div', null, h('b', null, title), h('div', null, text))),
+    actions.length ? h('div', { class: 'wt-acts' }, actions.map(a => h('button', { onclick: () => t.remove() }, a))) : null);
+  document.body.append(t);
+  setTimeout(() => t.remove(), 12000);
 }
 
 // ---------------------------------------------------------------- Ajustes
@@ -694,7 +752,9 @@ function appearanceCard(line) {
     line('Modo claro u oscuro', mode, 'Como Windows sigue el modo de Windows y cambia a la vez que él.'),
     line('Color de acento', acc, P.look === 'cis' ? 'El tema institucional usa sus propios colores.' : 'Botones, selección y enlaces.'),
     line('Tema', look, 'Institucional usa los colores de los informes del centro y muestra su nombre arriba.'),
-    P.look === 'cis' ? line('Nombre del centro', centre, 'Sale en la banda superior de todas las pantallas.') : null,
+    P.look === 'cis' || S.cfg?.pdfStyle === 'cis' ? line('Nombre del centro', centre, 'Sale en la banda superior de las pantallas (tema institucional) y en la portada y cabecera de los PDF institucionales.') : null,
+    S.cfg?.pdfStyle === 'cis' ? line('Organismo', h('input', { class: 'input', style: { width: '320px' }, value: P.centreOrg || '', placeholder: 'Secretaría General de Instituciones Penitenciarias', 'aria-label': 'Organismo',
+      onchange: e => setPref('centreOrg', e.target.value.trim()) }), 'Banda inferior de la portada del PDF. Vacío: Gobierno de España · Ministerio del Interior · SGIP.') : null,
     line('Densidad', dens, 'Compacta reduce el espacio entre filas y controles.'),
     line('Tamaño de letra', size),
     line('Avisar de cuentas bloqueadas nuevas', h('div', { class: 'row' }, h('label', { class: 'check' }, on, 'Activado'), mins), 'Aparecen en la campana de la barra superior.'),
@@ -714,7 +774,7 @@ function renderSettings() {
     page: h('input', { class: 'input', type: 'number', min: 50, max: 1000, value: c.pageSize, style: { width: '100px' } }),
     save: h('select', { class: 'select' }, h('option', { value: 'descargas' }, 'Directamente en Descargas'), h('option', { value: 'preguntar' }, 'Preguntar dónde guardar cada vez')),
     open: h('input', { type: 'checkbox', checked: !!c.exportOpen }),
-    pdf: h('select', { class: 'select' }, h('option', { value: 'sencillo' }, 'Sencillo'), h('option', { value: 'cis', disabled: true }, 'Institucional CIS (pendiente)')),
+    pdf: h('select', { class: 'select' }, h('option', { value: 'sencillo' }, 'Sencillo'), h('option', { value: 'cis' }, 'Institucional (portada azul y cabecera del centro)')),
   };
   f.pdf.value = c.pdfStyle;
   f.save.value = c.exportSave || 'descargas';
@@ -749,6 +809,8 @@ function renderSettings() {
         h('div', null, h('button', { class: 'btn sm', onclick: () => addScopeOu(null) }, 'Añadir OU…'))),
         'Úsalo si tus usuarios y tus equipos están en OUs distintas: «Mi ámbito» buscará en todas.')),
     appearanceCard(line),
+    cacheCard(line),
+    winNotifyCard(line),
     h('div', { class: 'card' }, h('h3', null, 'Conexión'),
       line('Controlador de dominio', f.server, 'Déjalo vacío para usar el que asigna Windows.'),
       line('Usar LDAPS (636)', h('label', { class: 'check' }, f.ldaps, 'Cifrado TLS en lugar de LDAP sellado con Kerberos'), 'Actívalo si el DC rechaza LDAP sin TLS.'),

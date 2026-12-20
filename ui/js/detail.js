@@ -10,6 +10,7 @@ import { pushHistory, isFavorite, toggleFavorite } from './prefs.js';
 import { dropTarget } from './dnd.js';
 import { groupMembers, unlockObj, resetModal, setEnabledObj, resetComputerModal } from './admin.js';
 import { askConfirm } from './dom.js';
+import { timelineTab } from './timeline.js';
 
 /**
  * Abre la ficha de un objeto. Por defecto se abre en el panel lateral, sin salir de la lista;
@@ -136,7 +137,7 @@ export function renderDetail() {
   if (o.kind === 'group') tabs.push(['miembros', `Miembros (${o.members.length}${o.membersTruncated ? '+' : ''})`]);
   if (o.kind === 'computer') tabs.push(['laps', 'LAPS'], ['bitlocker', 'BitLocker'], ['sesiones', 'Sesiones e historial']);
   if (o.kind === 'user') tabs.push(['equipos', 'Equipos con sesión']);
-  if (o.kind === 'user' || o.kind === 'computer') tabs.push(['inicio', 'Último inicio real']);
+  if (o.kind === 'user' || o.kind === 'computer') tabs.push(['inicio', 'Último inicio real'], ['historia', 'Historia']);
   if (!tabs.some(t => t[0] === d.tab)) d.tab = 'resumen';
   tabs.push(['atributos', `Atributos (${o.raw.length})`]);
 
@@ -197,6 +198,8 @@ export function renderDetail() {
     bodyEl = userComputersTab(d);
   } else if (d.tab === 'inicio') {
     bodyEl = realLogonTab(d);
+  } else if (d.tab === 'historia') {
+    bodyEl = timelineTab(o);
   } else {
     bodyEl = rawTab(o);
   }

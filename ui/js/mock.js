@@ -53,6 +53,8 @@ users.forEach((u, i) => {
   g.members.push(u.dn); u.groups.push(g.dn);
   if (i % 3 === 0) { groups[3].members.push(u.dn); u.groups.push(groups[3].dn); }
 });
+// Oficinas de ejemplo (para editar campos en bloque).
+users.filter(u => u.dn.includes('OU=Usuarios,OU=Sede Norte')).forEach((u, i) => { u.office = ['Planta baja', 'Planta 1', 'Planta 2'][i % 3]; });
 const ous = OUS.map(([name, depth, w]) => ({ kind: 'ou', dn: ouDn[name], name, depth, writable: w }));
 const ALL = [...users, ...computers, ...groups, ...ous];
 
@@ -159,7 +161,7 @@ const FIELDS = [
 ];
 const K = { user: 'u', computer: 'c', group: 'g', ou: 'o' };
 
-let cfg = { managedOu: null, managedOuLabel: null, serverOverride: null, useLdaps: false, pageSize: 500, maxResults: 20000, inactiveDays: 90, theme: 'system', pdfStyle: 'sencillo', exportSave: 'descargas', exportOpen: false, columns: {}, recentOus: [], extraOus: {} };
+let cfg = { managedOu: null, managedOuLabel: null, serverOverride: null, useLdaps: false, pageSize: 500, maxResults: 20000, inactiveDays: 90, theme: 'system', pdfStyle: 'sencillo', cacheOn: true, cacheMinutes: 5, exportSave: 'descargas', exportOpen: false, columns: {}, recentOus: [], extraOus: {} };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('consola-ad-demo-cfg') || '{}')); } catch { /* sin almacenamiento */ }
 const persist = () => { try { localStorage.setItem('consola-ad-demo-cfg', JSON.stringify(cfg)); } catch { /* nada */ } };
 let saved = [];
@@ -282,10 +284,24 @@ async function bulkProcess(table, plan, execute, progress) {
   return out;
 }
 
-const logAudit = (action, target, detail = '') => audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail });
+// Actividad de ejemplo en el Registro (con lo necesario para deshacer).
+{
+  const t = m => new Date(now - m * 60000).toISOString();
+  const u = n => users.find(x => x.name === n)?.dn || '';
+  const gV = groups[3].dn, gC = groups[0].dn;
+  audit.push(
+    { id: 6, ts: t(12), user: 'CORP\\admin.lperez', action: 'añadir a grupo', target: gV, detail: u('Laura Méndez Soler'), undo: { op: 'group', group: gV, member: u('Laura Méndez Soler'), add: false } },
+    { id: 5, ts: t(25), user: 'CORP\\admin.lperez', action: 'editar', target: u('Bruno Martín Ruiz'), detail: 'department: «Contabilidad» → «Compras»', undo: { op: 'field', dn: u('Bruno Martín Ruiz'), attr: 'department', value: 'Contabilidad' } },
+    { id: 4, ts: t(41), user: 'CORP\\admin.lperez', action: 'deshabilitar', target: u('Elena Romero Sanz'), detail: '', undo: { op: 'enable', dn: u('Elena Romero Sanz'), enabled: true } },
+    { id: 3, ts: t(63), user: 'CORP\\admin.lperez', action: 'mover', target: u('Paula Serrano Calvo'), detail: `de OU=Equipos,OU=Sede Norte,OU=Sedes,DC=corp,DC=local a OU=Usuarios,OU=Sede Norte,OU=Sedes,DC=corp,DC=local`, undo: { op: 'move', dn: u('Paula Serrano Calvo'), target: 'OU=Equipos,OU=Sede Norte,OU=Sedes,DC=corp,DC=local' } },
+    { id: 2, ts: t(95), user: 'CORP\\admin.lperez', action: 'quitar de grupo', target: gC, detail: u('Tomás León Garrido'), undo: { op: 'group', group: gC, member: u('Tomás León Garrido'), add: true } },
+    { id: 1, ts: t(120), user: 'CORP\\admin.lperez', action: 'restablecer contraseña', target: u('Ana García López'), detail: 'contraseña generada, debe cambiarla', undo: null },
+  );
+}
+const logAudit = (action, target, detail = '', undo = null) => audit.unshift({ id: Math.max(0, ...audit.map(a => a.id)) + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail, undo });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '1.2.0' }),
+  get_state: () => ({ config: cfg, domain: null, version: '1.3.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -385,7 +401,7 @@ const handlers = {
       writableAttrs: inManaged ? Array(38).fill('x') : [],
       admin: ['user', 'computer', 'group'].includes(o.kind) ? {
         locked: !!o.locked, disabled: !!o.disabled, mustChange: false, canUnlock: inManaged && o.kind === 'user', canEnable: inManaged && o.kind !== 'group', canReset: inManaged && (o.kind === 'user' || o.kind === 'computer'), canDelete: inManaged && (o.kind === 'user' || o.kind === 'computer'),
-        fields: (o.kind === 'user' ? [['displayName', 'Nombre para mostrar', o.name], ['description', 'Descripción', o.desc || ''], ['title', 'Cargo', o.title], ['department', 'Departamento', o.dept], ['telephoneNumber', 'Teléfono', o.phone || ''], ['mail', 'Correo', o.mail]]
+        fields: (o.kind === 'user' ? [['displayName', 'Nombre para mostrar', o.name], ['description', 'Descripción', o.desc || ''], ['title', 'Cargo', o.title], ['department', 'Departamento', o.dept], ['physicalDeliveryOfficeName', 'Oficina', o.office || ''], ['company', 'Empresa', o.company || 'Organismo de ejemplo'], ['telephoneNumber', 'Teléfono', o.phone || ''], ['mail', 'Correo', o.mail]]
           : [['description', 'Descripción', o.desc || ''], ['info', 'Notas', '']]).map(([attr, label, value]) => ({ attr, label, value: value || '', writable: inManaged })),
       } : null,
       raw: [['cn', o.name], ['distinguishedname', o.dn], ['samaccountname', o.sam || ''], ['objectclass', o.kind === 'computer' ? 'top\nperson\norganizationalPerson\nuser\ncomputer' : 'top\nperson\norganizationalPerson\nuser'], ['whencreated', new Date(o.created).toISOString()]].map(([label, value]) => ({ label, value, mono: true })),
@@ -461,7 +477,7 @@ const handlers = {
     logAudit('borrar', dn);
   },
   admin_unlock: async ({ dn }) => { await wait(250); const o = mustManage(dn); o.locked = false; logAudit('desbloquear', dn); },
-  admin_set_enabled: async ({ dn, enabled }) => { await wait(250); const o = mustManage(dn); const ch = o.disabled === enabled; o.disabled = !enabled; logAudit(enabled ? 'habilitar' : 'deshabilitar', dn, ch ? '' : 'ya estaba así'); return ch; },
+  admin_set_enabled: async ({ dn, enabled }) => { await wait(250); const o = mustManage(dn); const ch = o.disabled === enabled; o.disabled = !enabled; logAudit(enabled ? 'habilitar' : 'deshabilitar', dn, ch ? '' : 'ya estaba así', ch ? { op: 'enable', dn, enabled: !enabled } : null); return ch; },
   admin_reset_password: async ({ dn, password, mustChange, unlock }) => {
     await wait(400); const o = mustManage(dn);
     if (password && password.length < 8) throw 'Permiso denegado: la contraseña no cumple la directiva del dominio (longitud, complejidad o historial)';
@@ -471,9 +487,9 @@ const handlers = {
   },
   admin_set_field: async ({ dn, attr, value }) => {
     await wait(200); const o = mustManage(dn);
-    const map = { displayName: 'name', description: 'desc', title: 'title', department: 'dept', telephoneNumber: 'phone', mail: 'mail' };
+    const map = { displayName: 'name', description: 'desc', title: 'title', department: 'dept', telephoneNumber: 'phone', mail: 'mail', physicalDeliveryOfficeName: 'office', company: 'company' };
     const before = o[map[attr]] || ''; if (map[attr]) o[map[attr]] = value.trim();
-    logAudit('editar', dn, `${attr}: «${before}» → «${value.trim()}»`);
+    logAudit('editar', dn, `${attr}: «${before}» → «${value.trim()}»`, { op: 'field', dn, attr, value: before });
   },
   admin_move: async ({ dn, target }) => {
     await wait(250); const o = mustManage(dn);
@@ -483,7 +499,7 @@ const handlers = {
     o.dn = `${dn.split(/(?<!\\),/)[0]},${target}`;
     for (const g of groups) g.members = g.members.map(m => m === dn ? o.dn : m);
     for (const x of ALL) if (x.groups) x.groups = x.groups.map(m => m === dn ? o.dn : m);
-    logAudit('mover', dn, `de ${from} a ${target}`); return { dn: o.dn, from };
+    logAudit('mover', dn, `de ${from} a ${target}`, { op: 'move', dn: o.dn, target: from }); return { dn: o.dn, from };
   },
   admin_group_member: async ({ group, member, add }) => {
     await wait(200); const g = mustManage(group);
@@ -493,7 +509,7 @@ const handlers = {
     if (has === add) { logAudit(add ? 'añadir a grupo' : 'quitar de grupo', group, `${member} · ${add ? 'ya era miembro' : 'no era miembro'}`); return false; }
     g.members = add ? [...g.members, member] : g.members.filter(x => x !== member);
     if (m) m.groups = add ? [...(m.groups || []), group] : (m.groups || []).filter(x => x !== group);
-    logAudit(add ? 'añadir a grupo' : 'quitar de grupo', group, member); return true;
+    logAudit(add ? 'añadir a grupo' : 'quitar de grupo', group, member, { op: 'group', group, member, add: !add }); return true;
   },
   sessions_of_computer: async ({ dn }) => { await wait(500); const c = computers.find(x => x.dn === dn); if (!c) throw 'solo se pueden consultar sesiones de equipos'; const r = hostResult(c); recordSessions([r]); return r; },
   session_history: async ({ computer, user }) => { await wait(80); return hist.filter(x => (!computer || x.computerDn === computer.toLowerCase()) && (!user || (x.userDn || '').toLowerCase() === user.toLowerCase())).sort((a, b) => b.lastSeen.localeCompare(a.lastSeen)); },
@@ -577,6 +593,16 @@ const handlers = {
   saved_save: ({ name, spec }) => { saved = saved.filter(s => s.name !== name); saved.push({ id: saved.length + 1, name, spec, created: new Date().toISOString() }); return saved.length; },
   saved_delete: ({ id }) => { saved = saved.filter(s => s.id !== id); },
   audit_list: () => audit,
+  audit_undo: async ({ id }) => {
+    await wait(300); const a = audit.find(x => x.id === id);
+    if (!a?.undo) throw 'Esta acción no se puede deshacer automáticamente';
+    const u = a.undo;
+    if (u.op === 'group') await handlers.admin_group_member({ group: u.group, member: u.member, add: u.add });
+    else if (u.op === 'field') await handlers.admin_set_field({ dn: u.dn, attr: u.attr, value: u.value });
+    else if (u.op === 'enable') await handlers.admin_set_enabled({ dn: u.dn, enabled: u.enabled });
+    else if (u.op === 'move') await handlers.admin_move({ dn: u.dn, target: u.target });
+    a.undone = true; audit[0].undo = null; audit[0].action = 'deshacer: ' + audit[0].action; audit[0].detail = `deshace #${id} · ${audit[0].detail}`;
+  },
   export_table: ({ table, format, password, fileName }) => {
     if (table.secret && (format !== 'xlsx' || !password)) throw 'esta tabla contiene contraseñas o claves: solo se puede exportar a Excel cifrado';
     audit.unshift({ id: audit.length + 1, ts: new Date().toISOString(), user: domain.identity, action: 'exportar', target: table.title, detail: `${format}${password ? ' cifrado' : ''}, ${table.rows.length} filas (demostración: no se guarda archivo)` });
@@ -586,6 +612,25 @@ const handlers = {
   open_export: async () => { await wait(100); },
   reveal_export: async () => { await wait(100); },
 };
+
+// Copia local de la demostración: en memoria, igual que la base de datos local de la app.
+const qcache = new Map();
+{
+  const raw = handlers.run_query;
+  handlers.run_query = async a => { const r = await raw(a); if (cfg.cacheOn !== false) qcache.set(JSON.stringify(a.spec), { ts: new Date().toISOString(), result: structuredClone(r) }); return r; };
+}
+handlers.cached_query = ({ spec }) => (cfg.cacheOn === false ? null : qcache.get(JSON.stringify(spec)) || null);
+handlers.cache_info = () => ({ queries: qcache.size, bytes: [...qcache.values()].reduce((n, x) => n + JSON.stringify(x).length, 0) });
+handlers.cache_clear = () => { qcache.clear(); };
+handlers.pick_folder = async () => '\\\\srv-norte\\informes\\AD';
+handlers.export_to_folder = async ({ table, format, folder, fileName }) => {
+  await wait(300);
+  if (/no-existe/i.test(folder)) throw `la carpeta ${folder} no existe o no está accesible`;
+  const path = `${folder.replace(/[\\/]$/, '')}\\${fileName}.${format}`;
+  logAudit('informe programado', table.title, `${format}, ${table.rows.length} filas → ${path} (demostración: no se guarda archivo)`);
+  return path;
+};
+handlers.win_notify = async ({ title, body }) => { (await import('./app.js')).winToast({ title, text: body }); };
 
 export async function invoke(cmd, args) {
   const fn = handlers[cmd];

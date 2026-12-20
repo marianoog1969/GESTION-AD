@@ -12,10 +12,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 
-pub use pdf::{PdfStyle, SimpleStyle};
+pub use pdf::{CisStyle, PdfStyle, SimpleStyle};
 
 /// Tabla lista para exportar: cabeceras y filas de texto.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportTable {
     /// Título del informe ("Usuarios bloqueados").
@@ -28,6 +28,45 @@ pub struct ExportTable {
     /// Contiene secretos (contraseñas, claves de recuperación): solo se exporta a Excel cifrado.
     #[serde(default)]
     pub secret: bool,
+    /// Cifras destacadas que el PDF muestra encima de la tabla.
+    #[serde(default)]
+    pub kpis: Vec<Kpi>,
+    /// Apartados adicionales (solo PDF), cada uno en su página: el informe de salud completo los usa.
+    #[serde(default)]
+    pub sections: Vec<Section>,
+    /// Nombre del centro y organismo para el PDF institucional («CIS «Guillermo Miranda» — Murcia»).
+    #[serde(default)]
+    pub centre: Option<String>,
+    #[serde(default)]
+    pub centre_org: Option<String>,
+    /// Estilo de PDF para esta exportación; si falta, el de Ajustes.
+    #[serde(default)]
+    pub pdf_style: Option<String>,
+}
+
+/// Cifra destacada: etiqueta, valor, nota y tono (ok | warn | bad | vacío).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Kpi {
+    pub label: String,
+    pub value: String,
+    #[serde(default)]
+    pub note: String,
+    #[serde(default)]
+    pub tone: String,
+}
+
+/// Apartado de un informe PDF: título, cifras y su propia tabla.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Section {
+    pub title: String,
+    #[serde(default)]
+    pub subtitle: String,
+    #[serde(default)]
+    pub kpis: Vec<Kpi>,
+    pub headers: Vec<String>,
+    pub rows: Vec<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -44,7 +83,7 @@ pub fn export(table: &ExportTable, format: Format, path: &Path, pdf_style: &str)
         Format::Csv => csv_out::write(table, path),
         Format::Xlsx => xlsx::write(table, path),
         Format::Pdf => {
-            let style = pdf::style_by_name(pdf_style);
+            let style = pdf::style_by_name(table.pdf_style.as_deref().unwrap_or(pdf_style));
             let bytes = pdf::render(table, style.as_ref());
             std::fs::write(path, bytes)?;
             Ok(())
@@ -73,6 +112,7 @@ mod tests {
                 .map(|i| vec![format!("Ana García López {i}"), format!("agarcia{i}"), "Contabilidad".into(), "Bloqueada".into()])
                 .collect(),
             secret: false,
+            ..Default::default()
         }
     }
 
@@ -91,6 +131,35 @@ mod tests {
         let pdf = std::fs::read(dir.join("prueba.pdf")).unwrap();
         assert!(pdf.starts_with(b"%PDF"));
         export(&sample(0), Format::Pdf, &dir.join("vacio.pdf"), "sencillo").unwrap();
+    }
+
+    #[test]
+    fn pdf_institucional_con_apartados() {
+        let dir = std::env::temp_dir().join("adcore-export-test");
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut t = sample(60);
+        t.centre = Some("CIS «Guillermo Miranda» — Murcia".into());
+        t.kpis = vec![
+            Kpi { label: "Usuarios".into(), value: "60".into(), note: "en el ámbito".into(), tone: String::new() },
+            Kpi { label: "Bloqueadas".into(), value: "1".into(), note: "revisar hoy".into(), tone: "bad".into() },
+        ];
+        t.sections = vec![Section {
+            title: "Equipos sin uso".into(),
+            subtitle: "Más de 90 días".into(),
+            kpis: vec![],
+            headers: vec!["Equipo".into(), "Último inicio".into()],
+            rows: (0..70).map(|i| vec![format!("PC-{i:03}"), "01/01/2026".into()]).collect(),
+        }];
+        for style in ["cis", "sencillo"] {
+            let p = dir.join(format!("informe-{style}.pdf"));
+            export(&t, Format::Pdf, &p, style).unwrap();
+            let b = std::fs::read(&p).unwrap();
+            assert!(b.starts_with(b"%PDF"));
+            let txt = String::from_utf8_lossy(&b);
+            let pages: usize = txt.split("/Count ").nth(1).and_then(|r| r.split(|c: char| !c.is_ascii_digit()).next()).and_then(|n| n.parse().ok()).unwrap();
+            // Portada (solo CIS) + 2 páginas de usuarios + 2 de equipos.
+            assert!(pages >= if style == "cis" { 4 } else { 3 }, "{style}: {pages}");
+        }
     }
 
     #[test]

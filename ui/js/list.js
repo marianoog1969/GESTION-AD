@@ -1,6 +1,6 @@
 // Listados: consultas rápidas, constructor de filtros, tabla y exportación.
 import { call, listen } from './api.js';
-import { afterExport } from './table.js';
+import { afterExport, pdfExtras } from './table.js';
 import { h, icon, chip, toast, errText, spinner, fmtDate, askText, progressDialog, initials } from './dom.js';
 import { S, KINDS, listState, visibleColumns, changed, extraOus, scopeName } from './state.js';
 import { pickOu } from './oupicker.js';
@@ -101,19 +101,63 @@ function columnsFor(kind) {
   return visibleColumns(kind);
 }
 
-export async function runQuery(kind) {
+export async function runQuery(kind, { silent = false } = {}) {
   const ls = listState(kind);
-  ls.loading = true; ls.error = null; ls.page = 0; ls.realLL = null;
-  changed();
+  const spec = { ...ls.spec, columns: columnsFor(kind), rawFilter: ls.spec.rawFilter || null };
+  const useCache = S.cfg?.cacheOn !== false;
+  if (!silent) { ls.loading = true; ls.error = null; ls.page = 0; ls.realLL = null; ls.cache = null; changed(); }
+  // Copia local: si esta consulta ya se hizo, se enseña al momento y se comprueba con AD en segundo plano.
+  if (useCache && !silent) {
+    try {
+      const c = await call('cached_query', { spec });
+      if (c) { ls.result = c.result; ls.lastSpec = spec; ls.loading = false; ls.cache = { state: 'checking', at: new Date(c.ts) }; changed(); }
+    } catch { /* sin copia: se sigue con AD */ }
+  }
+  if (silent) { ls.cache = { ...(ls.cache || {}), state: 'checking' }; changed(); }
+  const before = ls.result;
   try {
-    const spec = { ...ls.spec, columns: columnsFor(kind), rawFilter: ls.spec.rawFilter || null };
-    ls.result = await call('run_query', { spec });
-    ls.lastSpec = spec;
+    const r = await call('run_query', { spec });
+    const fromCache = ls.cache && ls.cache.state === 'checking';
+    ls.result = r; ls.lastSpec = spec; ls.error = null;
+    ls.cache = fromCache && useCache ? { state: 'fresh', at: new Date(), changes: diffCount(before, r) } : (useCache ? { state: 'fresh', at: new Date(), changes: null } : null);
   } catch (e) {
-    ls.error = errText(e); ls.result = null;
+    if (ls.cache && before) ls.cache = { ...ls.cache, state: 'offline', error: errText(e) };
+    else { ls.error = errText(e); ls.result = null; }
   }
   ls.loading = false;
   changed();
+}
+
+/** Cuántas filas han cambiado entre la copia local y lo que devuelve AD. */
+function diffCount(a, b) {
+  if (!a || !b) return null;
+  const key = r => JSON.stringify(r.cells.map(c => c?.t ?? ''));
+  const old = new Map(a.rows.map(r => [r.dn.toLowerCase(), key(r)]));
+  let n = 0;
+  const seen = new Set();
+  for (const r of b.rows) { const k = r.dn.toLowerCase(); seen.add(k); if (old.get(k) !== key(r)) n++; }
+  for (const k of old.keys()) if (!seen.has(k)) n++;
+  return n;
+}
+
+const agoText = d => {
+  const m = Math.round((Date.now() - d) / 60000);
+  return m < 1 ? 'hace un momento' : m < 60 ? `hace ${m} min` : m < 1440 ? `hace ${Math.round(m / 60)} h` : `hace ${Math.round(m / 1440)} días`;
+};
+
+/** Refresco en segundo plano de la lista abierta, según Ajustes › Copia local. */
+let refreshTimer = null;
+export function startCacheRefresh() {
+  clearInterval(refreshTimer);
+  const tick = () => {
+    if (S.cfg?.cacheOn === false || S.view !== 'list' || document.hidden || !S.domain) return;
+    const ls = S.lists?.[S.kind];
+    if (!ls?.result || ls.loading || ls.cache?.state === 'checking') return;
+    const at = ls.cache?.at ? +ls.cache.at : 0;
+    if (Date.now() - at >= (S.cfg?.cacheMinutes || 5) * 60000) runQuery(S.kind, { silent: true });
+  };
+  refreshTimer = setInterval(tick, 30000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 }
 
 function scopeLabel(spec) {
@@ -392,8 +436,16 @@ function resultsBlock(kind) {
     h('option', { value: '' }, 'Sin agrupar'), r.columns.map(c => h('option', { value: c.id }, `Agrupar por ${c.label.toLowerCase()}`)));
   groupSel.value = ls.groupBy || '';
 
+  // Copia local: de dónde sale la lista y si ya se ha comprobado con AD.
+  const cs = ls.cache;
+  const cacheChip = !cs ? null
+    : cs.state === 'checking' ? h('span', { class: 'cachechip', title: 'Abierta desde la copia local de este equipo. Mientras, se repite la consulta en AD y se cambia sola.' }, spinner(), `Desde la copia local (${agoText(cs.at)}) · comprobando cambios…`)
+    : cs.state === 'offline' ? h('span', { class: 'cachechip bad', title: cs.error }, icon('alert', 13), `Sin respuesta de AD: copia local de ${agoText(cs.at)}`)
+    : h('span', { class: 'cachechip fresh', title: 'Datos de AD. Se vuelven a comprobar solos según Ajustes › Copia local.' }, icon('check', 13),
+      cs.changes == null ? `Al día · ${agoText(cs.at)}` : cs.changes ? `Al día · ${cs.changes} ${cs.changes === 1 ? 'cambio aplicado' : 'cambios aplicados'}` : 'Al día · sin cambios');
+
   add(wrap,
-    h('div', { class: 'row', style: { gap: '10px' } }, countLine, quick, groupSel, colfBtn, realBtn, colsBtn,
+    h('div', { class: 'row', style: { gap: '10px' } }, h('div', { class: 'grow', style: { display: 'flex', flexDirection: 'column', gap: '3px' } }, countLine, cacheChip), quick, groupSel, colfBtn, realBtn, colsBtn,
       h('span', { style: { width: '1px', height: '24px', background: 'var(--line)' } }), exp('csv'), exp('xlsx'), exp('pdf')),
     r.truncated ? h('div', { class: 'note' }, `Se han traído los primeros ${r.rows.length} resultados (límite de Ajustes). Afina el filtro para ver el resto.`) : null,
     selBox, tableBox, pager);
@@ -744,6 +796,7 @@ async function doExport(kind, format, only = null) {
     ],
     headers: cols.map(c => c.label),
     rows: rows.map(r => cols.map(c => r.cells[c.i]?.t || '')),
+    ...pdfExtras(),
   };
   try {
     const stamp = new Date().toISOString().slice(0, 10);

@@ -46,6 +46,18 @@ pub struct AuditEntry {
     pub action: String,
     pub target: String,
     pub detail: String,
+    /// Cómo deshacerlo (si se puede): `{"op":"field"|"enable"|"group"|"move", ...}`.
+    pub undo: Option<serde_json::Value>,
+    pub undone: bool,
+}
+
+/// Columnas añadidas después de la primera versión: se crean si faltan.
+fn migrate(db: &Connection) {
+    let _ = db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS query_cache(key TEXT PRIMARY KEY, ts TEXT NOT NULL, data TEXT NOT NULL);",
+    );
+    let _ = db.execute("ALTER TABLE audit ADD COLUMN undo TEXT", []);
+    let _ = db.execute("ALTER TABLE audit ADD COLUMN undone INTEGER NOT NULL DEFAULT 0", []);
 }
 
 impl Store {
@@ -65,6 +77,7 @@ impl Store {
                 PRIMARY KEY(computer_dn, account));
              CREATE INDEX IF NOT EXISTS sh_last ON session_history(last_seen);",
         )?;
+        migrate(&db);
         Ok(Self { db: Mutex::new(db) })
     }
 
@@ -79,6 +92,7 @@ impl Store {
                 PRIMARY KEY(computer_dn, account));
              CREATE INDEX IF NOT EXISTS sh_last ON session_history(last_seen);",
         )?;
+        migrate(&s.db.lock().unwrap());
         Ok(s)
     }
 
@@ -116,10 +130,29 @@ impl Store {
 
     /// Añade una línea al registro de auditoría.
     pub fn audit(&self, user: &str, action: &str, target: &str, detail: &str) -> Result<()> {
-        self.db.lock().unwrap().execute(
-            "INSERT INTO audit(ts, user, action, target, detail) VALUES(?1, ?2, ?3, ?4, ?5)",
-            params![Utc::now().to_rfc3339(), user, action, target, detail],
+        self.audit_undoable(user, action, target, detail, None).map(|_| ())
+    }
+
+    /// Añade una línea con lo necesario para deshacerla desde el Registro. Devuelve su número.
+    pub fn audit_undoable(&self, user: &str, action: &str, target: &str, detail: &str, undo: Option<&serde_json::Value>) -> Result<i64> {
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO audit(ts, user, action, target, detail, undo) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+            params![Utc::now().to_rfc3339(), user, action, target, detail, undo.map(|u| u.to_string())],
         )?;
+        Ok(db.last_insert_rowid())
+    }
+
+    pub fn audit_get(&self, id: i64) -> Result<Option<AuditEntry>> {
+        let db = self.db.lock().unwrap();
+        let mut st = db.prepare("SELECT id, ts, user, action, target, detail, undo, undone FROM audit WHERE id = ?1")?;
+        let mut rows = st.query_map([id], audit_row)?;
+        Ok(rows.next().transpose()?)
+    }
+
+    /// Marca una línea como deshecha (ya no se ofrece deshacerla).
+    pub fn audit_mark_undone(&self, id: i64) -> Result<()> {
+        self.db.lock().unwrap().execute("UPDATE audit SET undone = 1 WHERE id = ?1", [id])?;
         Ok(())
     }
 
@@ -170,14 +203,51 @@ impl Store {
         Ok(db.execute("DELETE FROM session_history WHERE ?1 IS NULL OR last_seen < ?1", params![before])?)
     }
 
+    /// Guarda el resultado de una consulta en la copia local. Se conservan las 200 más recientes.
+    pub fn cache_put(&self, key: &str, data: &str) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO query_cache(key, ts, data) VALUES(?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET ts = excluded.ts, data = excluded.data",
+            params![key, Utc::now().to_rfc3339(), data],
+        )?;
+        db.execute("DELETE FROM query_cache WHERE key NOT IN (SELECT key FROM query_cache ORDER BY ts DESC LIMIT 200)", [])?;
+        Ok(())
+    }
+
+    /// Resultado guardado y cuándo se guardó.
+    pub fn cache_get(&self, key: &str) -> Result<Option<(String, String)>> {
+        let db = self.db.lock().unwrap();
+        let mut st = db.prepare("SELECT ts, data FROM query_cache WHERE key = ?1")?;
+        let mut rows = st.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.next().transpose()?)
+    }
+
+    /// Número de consultas guardadas y bytes que ocupan.
+    pub fn cache_info(&self) -> Result<(i64, i64)> {
+        let db = self.db.lock().unwrap();
+        Ok(db.query_row("SELECT COUNT(*), COALESCE(SUM(LENGTH(data)), 0) FROM query_cache", [], |r| Ok((r.get(0)?, r.get(1)?)))?)
+    }
+
+    pub fn cache_clear(&self) -> Result<()> {
+        self.db.lock().unwrap().execute("DELETE FROM query_cache", [])?;
+        Ok(())
+    }
+
     pub fn audit_list(&self, limit: i64) -> Result<Vec<AuditEntry>> {
         let db = self.db.lock().unwrap();
-        let mut st = db.prepare("SELECT id, ts, user, action, target, detail FROM audit ORDER BY id DESC LIMIT ?1")?;
-        let rows = st.query_map([limit], |r| {
-            Ok(AuditEntry { id: r.get(0)?, ts: r.get(1)?, user: r.get(2)?, action: r.get(3)?, target: r.get(4)?, detail: r.get(5)? })
-        })?;
+        let mut st = db.prepare("SELECT id, ts, user, action, target, detail, undo, undone FROM audit ORDER BY id DESC LIMIT ?1")?;
+        let rows = st.query_map([limit], audit_row)?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
+}
+
+fn audit_row(r: &rusqlite::Row) -> rusqlite::Result<AuditEntry> {
+    let undo: Option<String> = r.get(6)?;
+    Ok(AuditEntry {
+        id: r.get(0)?, ts: r.get(1)?, user: r.get(2)?, action: r.get(3)?, target: r.get(4)?, detail: r.get(5)?,
+        undo: undo.and_then(|u| serde_json::from_str(&u).ok()),
+        undone: r.get::<_, i64>(7)? != 0,
+    })
 }
 
 #[cfg(test)]
@@ -198,6 +268,25 @@ mod tests {
         assert!(s.list_queries().unwrap().is_empty());
         s.audit("CORP\\yo", "exportar", "Usuarios", "csv, 10 filas").unwrap();
         assert_eq!(s.audit_list(10).unwrap()[0].action, "exportar");
+        let u = serde_json::json!({"op": "enable", "dn": "CN=x", "enabled": true});
+        let id = s.audit_undoable("CORP\\yo", "deshabilitar", "CN=x", "", Some(&u)).unwrap();
+        let e = s.audit_get(id).unwrap().unwrap();
+        assert_eq!(e.undo.unwrap()["op"], "enable");
+        assert!(!e.undone);
+        s.audit_mark_undone(id).unwrap();
+        assert!(s.audit_get(id).unwrap().unwrap().undone);
+    }
+
+    #[test]
+    fn query_cache() {
+        let s = Store::open_memory().unwrap();
+        assert!(s.cache_get("k").unwrap().is_none());
+        s.cache_put("k", "{\"rows\":[]}").unwrap();
+        s.cache_put("k", "{\"rows\":[1]}").unwrap();
+        assert_eq!(s.cache_get("k").unwrap().unwrap().1, "{\"rows\":[1]}");
+        assert_eq!(s.cache_info().unwrap().0, 1);
+        s.cache_clear().unwrap();
+        assert_eq!(s.cache_info().unwrap(), (0, 0));
     }
 
     #[test]

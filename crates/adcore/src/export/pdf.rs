@@ -1,17 +1,24 @@
 //! PDF tabular sin dependencias de fuentes externas (Helvetica estándar, WinAnsi).
 //!
-//! El aspecto lo decide un [`PdfStyle`]. Hoy hay uno sencillo; el estilo
-//! institucional se añade implementando el mismo trait, sin tocar la maquetación.
+//! El aspecto lo decide un [`PdfStyle`]: el sencillo y el institucional (CIS) comparten la
+//! maquetación (apartados, cifras destacadas, tabla paginada) y cambian cabecera, pie y portada.
 
 use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 
 use super::metrics::{HELV, HELV_BOLD};
-use super::ExportTable;
+use super::{ExportTable, Kpi};
 
 pub type Rgb = (f32, f32, f32);
 
 pub fn hex(c: u32) -> Rgb {
     (((c >> 16) & 0xff) as f32 / 255.0, ((c >> 8) & 0xff) as f32 / 255.0, (c & 0xff) as f32 / 255.0)
+}
+
+#[derive(Clone, Copy)]
+pub enum Font {
+    Regular,
+    Bold,
+    Italic,
 }
 
 /// Lienzo con origen arriba a la izquierda y utilidades de texto.
@@ -22,6 +29,10 @@ pub struct Canvas {
 }
 
 impl Canvas {
+    fn new(width: f32, height: f32) -> Self {
+        Self { c: Content::new(), width, height }
+    }
+
     pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Rgb) {
         self.c.set_fill_rgb(color.0, color.1, color.2);
         self.c.rect(x, self.height - y - h, w, h);
@@ -38,10 +49,19 @@ impl Canvas {
 
     /// Texto con la línea base en `y` (medido desde arriba).
     pub fn text(&mut self, x: f32, y: f32, size: f32, bold: bool, color: Rgb, s: &str) {
+        self.text_f(x, y, size, if bold { Font::Bold } else { Font::Regular }, color, s);
+    }
+
+    pub fn text_f(&mut self, x: f32, y: f32, size: f32, font: Font, color: Rgb, s: &str) {
         let bytes = encode(s);
+        let name: &[u8] = match font {
+            Font::Regular => b"F1",
+            Font::Bold => b"F2",
+            Font::Italic => b"F3",
+        };
         self.c.set_fill_rgb(color.0, color.1, color.2);
         self.c.begin_text();
-        self.c.set_font(Name(if bold { b"F2" } else { b"F1" }), size);
+        self.c.set_font(Name(name), size);
         self.c.next_line(x, self.height - y);
         self.c.show(Str(&bytes));
         self.c.end_text();
@@ -50,6 +70,11 @@ impl Canvas {
     pub fn text_right(&mut self, right: f32, y: f32, size: f32, bold: bool, color: Rgb, s: &str) {
         let w = text_width(s, size, bold);
         self.text(right - w, y, size, bold, color, s);
+    }
+
+    pub fn text_center(&mut self, cx: f32, y: f32, size: f32, bold: bool, color: Rgb, s: &str) {
+        let w = text_width(s, size, bold);
+        self.text(cx - w / 2.0, y, size, bold, color, s);
     }
 }
 
@@ -63,17 +88,62 @@ pub struct Palette {
     pub line: Rgb,
     pub body_size: f32,
     pub header_size: f32,
+    /// Cabeceras de tabla en mayúsculas.
+    pub upper_headers: bool,
+}
+
+/// Un apartado ya preparado para maquetar (el principal o uno de `sections`).
+pub struct Block<'a> {
+    pub index: usize,
+    pub title: &'a str,
+    pub subtitle: String,
+    pub kpis: &'a [Kpi],
+    pub headers: &'a [String],
+    pub rows: &'a [Vec<String>],
+    /// El apartado principal de un informe de una sola tabla: el título ya va arriba.
+    pub only: bool,
 }
 
 pub trait PdfStyle {
     fn palette(&self) -> Palette;
-    /// Alto reservado arriba en cada página (pt) y en la primera.
+    /// Página de portada antes del contenido (sin numerar).
+    fn has_cover(&self) -> bool {
+        false
+    }
+    fn draw_cover(&self, _cv: &mut Canvas, _t: &ExportTable) {}
+    /// Alto reservado arriba (pt): en la primera página de contenido y en las demás.
     fn header_height(&self, first_page: bool, table: &ExportTable) -> f32;
     fn footer_height(&self) -> f32 {
         28.0
     }
-    fn draw_header(&self, cv: &mut Canvas, table: &ExportTable, page: usize, pages: usize, margin: f32);
+    fn draw_header(&self, cv: &mut Canvas, table: &ExportTable, page: usize, first_page: bool, margin: f32);
     fn draw_footer(&self, cv: &mut Canvas, table: &ExportTable, page: usize, pages: usize, margin: f32);
+    /// Cabecera de apartado: alto y dibujo.
+    fn section_height(&self, b: &Block) -> f32;
+    fn draw_section(&self, cv: &mut Canvas, b: &Block, x: f32, y: f32);
+    /// Fila de cifras destacadas.
+    fn kpi_height(&self) -> f32 {
+        58.0
+    }
+    fn draw_kpis(&self, cv: &mut Canvas, kpis: &[Kpi], x: f32, y: f32, w: f32);
+}
+
+/// Tarjetas de cifras: fondo, borde superior de color, etiqueta, valor y nota.
+fn kpi_cards(cv: &mut Canvas, kpis: &[Kpi], x: f32, y: f32, w: f32, h: f32, bg: Rgb, muted: Rgb, tone: &dyn Fn(&str) -> Rgb, value_size: f32) {
+    let n = kpis.len().clamp(1, 6);
+    let gap = 10.0;
+    let cw = ((w - gap * (n as f32 - 1.0)) / n as f32).min(190.0);
+    for (i, k) in kpis.iter().take(6).enumerate() {
+        let cx = x + i as f32 * (cw + gap);
+        let col = tone(&k.tone);
+        cv.fill_rect(cx, y, cw, h, bg);
+        cv.fill_rect(cx, y, cw, 3.0, col);
+        cv.text(cx + 8.0, y + 15.0, 6.5, false, muted, &fit(&k.label.to_uppercase(), cw - 16.0, 6.5, false));
+        cv.text(cx + 8.0, y + 15.0 + value_size + 2.0, value_size, true, col, &fit(&k.value, cw - 16.0, value_size, true));
+        if !k.note.is_empty() {
+            cv.text(cx + 8.0, y + h - 7.0, 7.0, false, muted, &fit(&k.note, cw - 16.0, 7.0, false));
+        }
+    }
 }
 
 /// Estilo sencillo: título, metadatos, tabla con cabecera azul y numeración.
@@ -90,6 +160,7 @@ impl PdfStyle for SimpleStyle {
             line: hex(0xe1e5eb),
             body_size: 8.0,
             header_size: 8.0,
+            upper_headers: false,
         }
     }
 
@@ -101,9 +172,9 @@ impl PdfStyle for SimpleStyle {
         }
     }
 
-    fn draw_header(&self, cv: &mut Canvas, t: &ExportTable, page: usize, _pages: usize, m: f32) {
+    fn draw_header(&self, cv: &mut Canvas, t: &ExportTable, _page: usize, first: bool, m: f32) {
         let p = self.palette();
-        if page == 1 {
+        if first {
             cv.fill_rect(m, m - 6.0, 28.0, 3.0, p.header_bg);
             cv.text(m, m + 18.0, 16.0, true, p.text, &t.title);
             let mut y = m + 36.0;
@@ -124,11 +195,209 @@ impl PdfStyle for SimpleStyle {
         cv.text(m, y, 7.5, false, p.muted, "Consola AD · documento con datos internos");
         cv.text_right(cv.width - m, y, 7.5, false, p.muted, &format!("Página {page} de {pages}"));
     }
+
+    fn section_height(&self, b: &Block) -> f32 {
+        if b.only {
+            0.0
+        } else {
+            34.0
+        }
+    }
+
+    fn draw_section(&self, cv: &mut Canvas, b: &Block, x: f32, y: f32) {
+        if b.only {
+            return;
+        }
+        let p = self.palette();
+        cv.text(x, y + 14.0, 12.0, true, p.text, b.title);
+        cv.text(x, y + 27.0, 8.0, false, p.muted, &fit(&b.subtitle, cv.width - 2.0 * x, 8.0, false));
+    }
+
+    fn kpi_height(&self) -> f32 {
+        62.0
+    }
+
+    fn draw_kpis(&self, cv: &mut Canvas, kpis: &[Kpi], x: f32, y: f32, w: f32) {
+        let p = self.palette();
+        let tone = |t: &str| match t {
+            "bad" => hex(0xc0392b),
+            "warn" => hex(0xb45309),
+            "ok" => hex(0x15803d),
+            _ => hex(0x2350c8),
+        };
+        kpi_cards(cv, kpis, x, y, w, self.kpi_height() - 10.0, p.zebra, p.muted, &tone, 18.0);
+    }
 }
 
-pub fn style_by_name(_name: &str) -> Box<dyn PdfStyle> {
-    // Punto de extensión: "cis" tendrá su propio estilo institucional.
-    Box::new(SimpleStyle)
+// Colores del estilo institucional (Memoria anual del CIS «Guillermo Miranda»).
+const AZUL_FONDO: u32 = 0x1b3a6b;
+const AZUL_PRIMARIO: u32 = 0x2563a8;
+const AZUL_CLARO: u32 = 0x4a90d9;
+const NARANJA: u32 = 0xe8601c;
+const ROJO: u32 = 0xc0392b;
+const VERDE: u32 = 0x2e8b57;
+const GRIS_TEXTO: u32 = 0x4a4a4a;
+const GRIS_CLARO: u32 = 0x9b9b9b;
+const GRIS_FONDO: u32 = 0xf5f7fa;
+const BORDE: u32 = 0xe0e6ef;
+
+/// Estilo institucional: portada azul, cabecera con el centro, apartados numerados y cifras destacadas.
+pub struct CisStyle;
+
+/// «C O N S O L A   A D»: letras separadas como en la portada de la memoria.
+fn spaced(s: &str) -> String {
+    s.split_whitespace().map(|w| w.chars().map(String::from).collect::<Vec<_>>().join(" ")).collect::<Vec<_>>().join("   ")
+}
+
+fn months(m: u32) -> &'static str {
+    ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"][(m.clamp(1, 12) - 1) as usize]
+}
+
+fn meta<'a>(t: &'a ExportTable, k: &str) -> Option<&'a str> {
+    t.meta.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
+}
+
+/// Partes del nombre del centro: «CIS «Guillermo Miranda» — Murcia» → (tipo, nombre, ciudad).
+fn centre_parts(c: &str) -> (Option<String>, String, Option<String>) {
+    let (main, city) = match c.split_once('—').or_else(|| c.split_once(" - ")) {
+        Some((a, b)) => (a.trim(), Some(b.trim().to_uppercase())),
+        None => (c.trim(), None),
+    };
+    let kind = main.split_whitespace().next().filter(|w| w.eq_ignore_ascii_case("CIS")).map(|_| "CENTRO DE INSERCIÓN SOCIAL".to_string());
+    let name = match (main.find('«'), main.rfind('»')) {
+        (Some(a), Some(b)) if b > a => main[a + '«'.len_utf8()..b].to_string(),
+        _ if kind.is_some() => main[3..].trim().to_string(),
+        _ => main.to_string(),
+    };
+    (kind, name.to_uppercase(), city)
+}
+
+impl CisStyle {
+    fn centre(t: &ExportTable) -> String {
+        t.centre.clone().filter(|c| !c.trim().is_empty()).unwrap_or_else(|| "Consola AD".into())
+    }
+}
+
+impl PdfStyle for CisStyle {
+    fn palette(&self) -> Palette {
+        Palette {
+            text: hex(0x1a1a1a),
+            muted: hex(GRIS_CLARO),
+            header_bg: hex(AZUL_FONDO),
+            header_fg: hex(0xffffff),
+            zebra: hex(GRIS_FONDO),
+            line: hex(BORDE),
+            body_size: 8.0,
+            header_size: 7.0,
+            upper_headers: true,
+        }
+    }
+
+    fn has_cover(&self) -> bool {
+        true
+    }
+
+    fn draw_cover(&self, cv: &mut Canvas, t: &ExportTable) {
+        let (w, h) = (cv.width, cv.height);
+        let white = hex(0xffffff);
+        cv.fill_rect(0.0, 0.0, w, h, hex(AZUL_FONDO));
+        let x = 60.0;
+        cv.text(x, 150.0, 11.0, true, white, &spaced("INFORME DE ACTIVE DIRECTORY"));
+        // Título del informe en grande y naranja; la línea blanca sigue a su derecha.
+        let mut size = 44.0;
+        while size > 22.0 && text_width(&t.title, size, true) > w - 2.0 * x - 60.0 {
+            size -= 2.0;
+        }
+        let title = fit(&t.title, w - 2.0 * x, size, true);
+        cv.text(x, 210.0, size, true, hex(NARANJA), &title);
+        let end = x + text_width(&title, size, true) + 20.0;
+        if end < w - x - 40.0 {
+            cv.hline(end, w - x, 210.0 - size * 0.35, 2.0, white);
+        }
+        let (kind, name, city) = centre_parts(&Self::centre(t));
+        let mut y = 255.0;
+        if let Some(k) = kind {
+            cv.text(x, y, 13.0, false, hex(GRIS_CLARO), &k);
+            y += 20.0;
+        }
+        cv.text(x, y, 15.0, true, white, &fit(&name, w - 2.0 * x, 15.0, true));
+        y += 22.0;
+        if let Some(c) = city {
+            cv.text(x, y, 15.0, true, hex(NARANJA), &c);
+            y += 22.0;
+        }
+        let now = chrono::Local::now();
+        use chrono::Datelike;
+        let date = format!("Datos de Active Directory a {} de {} de {}", now.day(), months(now.month()), now.year());
+        let scope = meta(t, "Ámbito").map(|a| format!(" · {a}")).unwrap_or_default();
+        cv.text_f(x, y + 8.0, 9.0, Font::Italic, hex(GRIS_CLARO), &fit(&format!("{date}{scope}"), w - 2.0 * x, 9.0, false));
+        // Banda institucional inferior.
+        let (bx, by, bw, bh) = (x, h - 120.0, w - 2.0 * x, 64.0);
+        cv.fill_rect(bx, by, bw, bh, hex(0x2a4d85));
+        cv.fill_rect(bx, by, 4.0, bh, hex(NARANJA));
+        let org = t.centre_org.clone().filter(|o| !o.trim().is_empty());
+        match org {
+            Some(o) => {
+                cv.text(bx + 18.0, by + 27.0, 9.0, true, white, &fit(&o.to_uppercase(), bw - 36.0, 9.0, true));
+                cv.text(bx + 18.0, by + 43.0, 8.5, false, hex(0xdbe4f3), &fit(&Self::centre(t), bw - 36.0, 8.5, false));
+            }
+            None => {
+                cv.text(bx + 18.0, by + 27.0, 9.0, true, white, "GOBIERNO DE ESPAÑA · MINISTERIO DEL INTERIOR");
+                cv.text(bx + 18.0, by + 43.0, 8.5, false, hex(0xdbe4f3), "Secretaría General de Instituciones Penitenciarias");
+            }
+        }
+    }
+
+    fn header_height(&self, _first: bool, _t: &ExportTable) -> f32 {
+        22.0
+    }
+
+    fn draw_header(&self, cv: &mut Canvas, t: &ExportTable, _page: usize, _first: bool, m: f32) {
+        let y = m - 8.0;
+        cv.text(m, y, 8.0, false, hex(GRIS_TEXTO), &fit(&Self::centre(t), cv.width / 2.0 - m, 8.0, false));
+        cv.text_right(cv.width - m, y, 8.0, true, hex(AZUL_PRIMARIO), &fit(&t.title.to_uppercase(), cv.width / 2.0 - m, 8.0, true));
+        cv.hline(m, cv.width - m, y + 6.0, 0.8, hex(AZUL_PRIMARIO));
+    }
+
+    fn draw_footer(&self, cv: &mut Canvas, t: &ExportTable, page: usize, _pages: usize, m: f32) {
+        let y = cv.height - m + 14.0;
+        cv.hline(m, cv.width - m, y - 10.0, 0.5, hex(AZUL_CLARO));
+        let who = [meta(t, "Dominio"), meta(t, "Fecha")].into_iter().flatten().collect::<Vec<_>>().join(" · ");
+        cv.text(m, y, 7.5, false, hex(GRIS_CLARO), &format!("Generado con Consola AD{}{who} · datos internos", if who.is_empty() { "" } else { " · " }));
+        cv.text_right(cv.width - m, y, 8.0, false, hex(GRIS_CLARO), &format!("Pág. {page}"));
+    }
+
+    fn section_height(&self, _b: &Block) -> f32 {
+        66.0
+    }
+
+    fn draw_section(&self, cv: &mut Canvas, b: &Block, x: f32, y: f32) {
+        cv.text(x + 10.0, y + 10.0, 8.0, false, hex(AZUL_CLARO), &spaced(&format!("APARTADO {:02}", b.index + 1)));
+        cv.fill_rect(x, y + 17.0, 4.0, 28.0, hex(NARANJA));
+        cv.text(x + 10.0, y + 40.0, 22.0, true, hex(0x1a1a1a), &fit(b.title, cv.width - 2.0 * x - 10.0, 22.0, true));
+        cv.text(x + 10.0, y + 56.0, 9.5, false, hex(GRIS_CLARO), &fit(&b.subtitle, cv.width - 2.0 * x - 10.0, 9.5, false));
+    }
+
+    fn kpi_height(&self) -> f32 {
+        74.0
+    }
+
+    fn draw_kpis(&self, cv: &mut Canvas, kpis: &[Kpi], x: f32, y: f32, w: f32) {
+        let tone = |t: &str| match t {
+            "bad" => hex(ROJO),
+            "warn" => hex(NARANJA),
+            "ok" => hex(VERDE),
+            _ => hex(AZUL_PRIMARIO),
+        };
+        kpi_cards(cv, kpis, x, y, w, 62.0, hex(GRIS_FONDO), hex(GRIS_CLARO), &tone, 24.0);
+    }
+}
+
+pub fn style_by_name(name: &str) -> Box<dyn PdfStyle> {
+    match name {
+        "cis" => Box::new(CisStyle),
+        _ => Box::new(SimpleStyle),
+    }
 }
 
 /// Codifica en WinAnsi (cp1252); lo que no cabe se sustituye por '?'.
@@ -183,16 +452,12 @@ pub fn fit(s: &str, max: f32, size: f32, bold: bool) -> String {
 }
 
 /// Calcula anchos de columna proporcionales al contenido.
-fn column_widths(t: &ExportTable, avail: f32, p: &Palette) -> Vec<f32> {
-    let n = t.headers.len().max(1);
+fn column_widths(headers: &[String], rows: &[Vec<String>], avail: f32, p: &Palette) -> Vec<f32> {
+    let n = headers.len().max(1);
     let pad = 8.0;
-    let mut want: Vec<f32> = t
-        .headers
-        .iter()
-        .map(|h| text_width(h, p.header_size, true) + pad)
-        .collect();
+    let mut want: Vec<f32> = headers.iter().map(|h| text_width(&if p.upper_headers { h.to_uppercase() } else { h.clone() }, p.header_size, true) + pad).collect();
     for (i, w) in want.iter_mut().enumerate() {
-        let mut ws: Vec<f32> = t.rows.iter().take(500).map(|r| r.get(i).map(|v| text_width(v, p.body_size, false)).unwrap_or(0.0) + pad).collect();
+        let mut ws: Vec<f32> = rows.iter().take(500).map(|r| r.get(i).map(|v| text_width(v, p.body_size, false)).unwrap_or(0.0) + pad).collect();
         ws.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let p90 = ws.get(ws.len() * 9 / 10).copied().unwrap_or(0.0);
         *w = w.max(p90).min(avail * 0.4).max(30.0);
@@ -204,63 +469,95 @@ fn column_widths(t: &ExportTable, avail: f32, p: &Palette) -> Vec<f32> {
     want.iter().map(|w| w * avail / total).collect()
 }
 
-/// Genera el PDF completo.
+/// Subtítulo del apartado principal: el contexto que no es dominio, autor ni fecha.
+fn main_subtitle(t: &ExportTable) -> String {
+    t.meta
+        .iter()
+        .filter(|(k, v)| !v.is_empty() && !matches!(k.as_str(), "Dominio" | "Generado por" | "Fecha" | "Filtro LDAP"))
+        .map(|(k, v)| match k.as_str() {
+            "Filas" => format!("{v} filas"),
+            "Resultados" => format!("{v} resultados"),
+            _ => v.clone(),
+        })
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// Genera el PDF completo: portada (según el estilo) y un apartado por tabla, cada uno en su página.
 pub fn render(t: &ExportTable, style: &dyn PdfStyle) -> Vec<u8> {
     let (pw, ph) = (841.89_f32, 595.28_f32); // A4 apaisado
     let m = 36.0_f32;
     let p = style.palette();
     let row_h = p.body_size + 7.0;
     let head_h = p.header_size + 9.0;
-    let widths = column_widths(t, pw - 2.0 * m, &p);
-
-    // Paginación
-    let body_space = |first: bool| ph - 2.0 * m - style.header_height(first, t) - style.footer_height() - head_h;
-    let per_first = (body_space(true) / row_h).floor().max(1.0) as usize;
-    let per_next = (body_space(false) / row_h).floor().max(1.0) as usize;
-    let mut chunks: Vec<std::ops::Range<usize>> = Vec::new();
-    let mut i = 0;
-    let total = t.rows.len();
-    loop {
-        let n = if chunks.is_empty() { per_first } else { per_next };
-        let end = (i + n).min(total);
-        chunks.push(i..end);
-        i = end;
-        if i >= total {
-            break;
+    let only = t.sections.is_empty();
+    let mut blocks: Vec<Block> = Vec::new();
+    if !t.headers.is_empty() || only {
+        blocks.push(Block { index: 0, title: &t.title, subtitle: main_subtitle(t), kpis: &t.kpis, headers: &t.headers, rows: &t.rows, only });
+    }
+    for s in &t.sections {
+        blocks.push(Block { index: blocks.len(), title: &s.title, subtitle: s.subtitle.clone(), kpis: &s.kpis, headers: &s.headers, rows: &s.rows, only: false });
+    }
+    // Sin tabla principal, las cifras generales van en el primer apartado.
+    if t.headers.is_empty() && !only && !t.kpis.is_empty() {
+        if let Some(b) = blocks.first_mut() {
+            if b.kpis.is_empty() {
+                b.kpis = &t.kpis;
+            }
         }
     }
-    let pages = chunks.len();
 
-    let mut pdf = Pdf::new();
-    let catalog = Ref::new(1);
-    let tree = Ref::new(2);
-    let f1 = Ref::new(3);
-    let f2 = Ref::new(4);
-    let info = Ref::new(5);
-    let mut next = 6;
-    let mut page_ids = Vec::new();
-    let mut contents = Vec::new();
+    let mut pages: Vec<Canvas> = Vec::new();
+    let bottom = ph - m - style.footer_height();
+    let new_page = |pages: &mut Vec<Canvas>| -> f32 {
+        let first = pages.is_empty();
+        let mut cv = Canvas::new(pw, ph);
+        style.draw_header(&mut cv, t, pages.len() + 1, first, m);
+        pages.push(cv);
+        m + style.header_height(first, t)
+    };
 
-    for (pi, range) in chunks.iter().enumerate() {
-        let page_no = pi + 1;
-        let mut cv = Canvas { c: Content::new(), width: pw, height: ph };
-        style.draw_header(&mut cv, t, page_no, pages, m);
-        let mut y = m + style.header_height(page_no == 1, t);
-        // Cabecera de tabla
-        cv.fill_rect(m, y, pw - 2.0 * m, head_h, p.header_bg);
-        let mut x = m;
-        for (h, w) in t.headers.iter().zip(&widths) {
-            cv.text(x + 4.0, y + head_h - 5.5, p.header_size, true, p.header_fg, &fit(h, w - 8.0, p.header_size, true));
-            x += w;
+    for b in &blocks {
+        let mut y = new_page(&mut pages);
+        let cv = pages.last_mut().unwrap();
+        style.draw_section(cv, b, m, y);
+        y += style.section_height(b);
+        if !b.kpis.is_empty() {
+            style.draw_kpis(cv, b.kpis, m, y, pw - 2.0 * m);
+            y += style.kpi_height();
         }
+        if b.headers.is_empty() {
+            continue;
+        }
+        let widths = column_widths(b.headers, b.rows, pw - 2.0 * m, &p);
+        let table_head = |cv: &mut Canvas, y: f32| {
+            cv.fill_rect(m, y, pw - 2.0 * m, head_h, p.header_bg);
+            let mut x = m;
+            for (h, w) in b.headers.iter().zip(&widths) {
+                let h = if p.upper_headers { h.to_uppercase() } else { h.clone() };
+                cv.text(x + 4.0, y + head_h - 5.5, p.header_size, true, p.header_fg, &fit(&h, w - 8.0, p.header_size, true));
+                x += w;
+            }
+        };
+        table_head(pages.last_mut().unwrap(), y);
         y += head_h;
-        if total == 0 {
-            cv.text(m + 4.0, y + row_h, p.body_size, false, p.muted, "Sin resultados");
+        if b.rows.is_empty() {
+            pages.last_mut().unwrap().text(m + 4.0, y + row_h, p.body_size, false, p.muted, "Sin resultados");
         }
-        for (ri, r) in t.rows[range.clone()].iter().enumerate() {
-            if ri % 2 == 1 {
+        let mut stripe = 0;
+        for r in b.rows {
+            if y + row_h > bottom {
+                pages.last_mut().unwrap().hline(m, pw - m, y, 0.5, p.line);
+                y = new_page(&mut pages);
+                table_head(pages.last_mut().unwrap(), y);
+                y += head_h;
+                stripe = 0;
+            }
+            let cv = pages.last_mut().unwrap();
+            if stripe % 2 == 1 {
                 cv.fill_rect(m, y, pw - 2.0 * m, row_h, p.zebra);
             }
+            stripe += 1;
             let mut x = m;
             for (ci, w) in widths.iter().enumerate() {
                 let v = r.get(ci).map(String::as_str).unwrap_or("");
@@ -269,9 +566,32 @@ pub fn render(t: &ExportTable, style: &dyn PdfStyle) -> Vec<u8> {
             }
             y += row_h;
         }
-        cv.hline(m, pw - m, y, 0.5, p.line);
-        style.draw_footer(&mut cv, t, page_no, pages, m);
+        pages.last_mut().unwrap().hline(m, pw - m, y, 0.5, p.line);
+    }
+    if pages.is_empty() {
+        new_page(&mut pages);
+    }
+    let total = pages.len();
+    for (i, cv) in pages.iter_mut().enumerate() {
+        style.draw_footer(cv, t, i + 1, total, m);
+    }
+    if style.has_cover() {
+        let mut cover = Canvas::new(pw, ph);
+        style.draw_cover(&mut cover, t);
+        pages.insert(0, cover);
+    }
 
+    let mut pdf = Pdf::new();
+    let catalog = Ref::new(1);
+    let tree = Ref::new(2);
+    let f1 = Ref::new(3);
+    let f2 = Ref::new(4);
+    let f3 = Ref::new(5);
+    let info = Ref::new(6);
+    let mut next = 7;
+    let mut page_ids = Vec::new();
+    let mut contents = Vec::new();
+    for cv in pages {
         let pid = Ref::new(next);
         let cid = Ref::new(next + 1);
         next += 2;
@@ -290,6 +610,7 @@ pub fn render(t: &ExportTable, style: &dyn PdfStyle) -> Vec<u8> {
         let mut fonts = res.fonts();
         fonts.pair(Name(b"F1"), f1);
         fonts.pair(Name(b"F2"), f2);
+        fonts.pair(Name(b"F3"), f3);
         fonts.finish();
         res.finish();
         page.finish();
@@ -297,6 +618,7 @@ pub fn render(t: &ExportTable, style: &dyn PdfStyle) -> Vec<u8> {
     }
     pdf.type1_font(f1).base_font(Name(b"Helvetica")).encoding_predefined(Name(b"WinAnsiEncoding"));
     pdf.type1_font(f2).base_font(Name(b"Helvetica-Bold")).encoding_predefined(Name(b"WinAnsiEncoding"));
+    pdf.type1_font(f3).base_font(Name(b"Helvetica-Oblique")).encoding_predefined(Name(b"WinAnsiEncoding"));
     pdf.document_info(info).title(TextStr(&t.title)).creator(TextStr("Consola AD"));
     pdf.finish()
 }

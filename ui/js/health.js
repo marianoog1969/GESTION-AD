@@ -1,8 +1,8 @@
 // Panel de salud del ámbito: indicadores que se pueden pulsar para ver (y exportar) los objetos afectados.
 import { call } from './api.js';
-import { h, icon, errText, spinner } from './dom.js';
+import { h, icon, errText, spinner, toast, fmtDate } from './dom.js';
 import { S, changed, scopeName } from './state.js';
-import { dataTable, tableState, viewHead, kpi } from './table.js';
+import { dataTable, tableState, viewHead, kpi, afterExport, pdfExtras } from './table.js';
 import { openDetail } from './detail.js';
 
 const V = () => (S.health ||= { scope: { type: 'managed' }, data: null, loading: false, error: null, sel: null, tbl: tableState(), at: null });
@@ -25,7 +25,8 @@ export function renderHealth() {
   scopeSel.value = v.scope.type;
   const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px' } },
     viewHead('Salud del ámbito', 'Cuentas y equipos que conviene revisar. Pulsa un indicador para ver la lista, abrir cada ficha o exportarla.',
-      [h('span', { class: 'small muted' }, 'Ámbito'), scopeSel, h('button', { class: 'btn', onclick: load, disabled: v.loading }, icon('refresh', 14), 'Actualizar')]));
+      [h('span', { class: 'small muted' }, 'Ámbito'), scopeSel, h('button', { class: 'btn', onclick: load, disabled: v.loading }, icon('refresh', 14), 'Actualizar'),
+        h('button', { class: 'btn', disabled: !v.data, title: 'Un PDF con el resumen y un apartado por cada indicador con algo que revisar', onclick: () => exportHealthPdf(v.data) }, icon('download', 14), 'Informe PDF')]));
   if (v.loading) { wrap.append(h('div', { class: 'card empty' }, spinner(), ' Analizando usuarios, equipos y grupos…')); return wrap; }
   if (v.error) { wrap.append(h('div', { class: 'err' }, v.error)); return wrap; }
   if (!v.data) { wrap.append(h('div', { class: 'card empty' }, 'Esperando la conexión con el dominio…')); return wrap; }
@@ -70,4 +71,38 @@ function metricTable(v, m, d) {
     h('div', { class: 'row' }, h('b', { class: 'grow' }, `${m.label} (${m.count})`), h('button', { class: 'btn sm ghost', onclick: () => { v.sel = null; changed(); } }, 'Cerrar')),
     m.count ? dataTable(v.tbl, cols, m.items, { onOpen: x => openDetail(x.dn), objects: { kind: () => ({ u: 'user', c: 'computer', g: 'group' })[m.id[0]] || null, name: x => x.name }, exportTitle: `Salud · ${m.label}`, exportMeta: [['Ámbito', d.base], ['Criterio', m.hint]] })
       : h('div', { class: 'empty' }, 'Nada que revisar aquí.'));
+}
+
+const cellText = c => (c && typeof c === 'object') ? (c.t ?? '') : String(c ?? '');
+
+/** Informe de salud completo para el PDF: resumen y un apartado por indicador con objetos afectados. */
+export function healthReportTable(d) {
+  const all = d.sections.flatMap(s => s.metrics.map(m => ({ ...m, block: s.title })));
+  const flagged = all.filter(m => m.count && m.tone !== 'neu' && m.tone !== 'ok');
+  return {
+    title: 'Informe de salud del ámbito',
+    meta: [['Dominio', S.domain?.locator?.dnsDomain || ''], ['Ámbito', d.base], ['Generado por', S.domain?.identity || ''], ['Fecha', fmtDate()]],
+    kpis: [
+      { label: 'Indicadores a revisar', value: String(d.attention), note: `de ${all.filter(m => m.tone !== 'neu').length}`, tone: d.attention ? 'warn' : 'ok' },
+      ...d.sections.map(s => ({ label: s.title, value: String(s.total), note: 'en total', tone: '' })),
+    ],
+    headers: ['Bloque', 'Indicador', 'Afectados', '%', 'Criterio'],
+    rows: all.map(m => [m.block, m.label, String(m.count), m.of ? `${Math.round(m.count * 100 / m.of)} %` : '', m.hint]),
+    sections: flagged.map(m => ({
+      title: m.label,
+      subtitle: `${m.block} · ${m.hint} · ${m.count} afectados`,
+      kpis: [],
+      headers: ['Nombre', 'Cuenta', m.detailLabel, 'OU'],
+      rows: m.items.map(x => [x.name, x.account, cellText(x.detail), ouPath(x.dn)]),
+    })).concat(d.os.length ? [{ title: 'Sistemas operativos', subtitle: 'Equipos habilitados', kpis: [], headers: ['Sistema', 'Equipos'], rows: d.os.map(([n, c]) => [n, String(c)]) }] : []),
+    secret: false,
+    ...pdfExtras(),
+  };
+}
+
+async function exportHealthPdf(d) {
+  try {
+    const path = await call('export_table', { table: healthReportTable(d), format: 'pdf', fileName: `Informe de salud ${new Date().toISOString().slice(0, 10)}` });
+    afterExport(path);
+  } catch (e) { toast(errText(e), true); }
 }
