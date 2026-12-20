@@ -581,6 +581,11 @@ pub fn render(t: &ExportTable, style: &dyn PdfStyle) -> Vec<u8> {
         pages.insert(0, cover);
     }
 
+    finish(pages, pw, ph, &t.title)
+}
+
+/// Junta las páginas en un PDF con las tres Helvetica estándar.
+fn finish(pages: Vec<Canvas>, pw: f32, ph: f32, title: &str) -> Vec<u8> {
     let mut pdf = Pdf::new();
     let catalog = Ref::new(1);
     let tree = Ref::new(2);
@@ -619,6 +624,87 @@ pub fn render(t: &ExportTable, style: &dyn PdfStyle) -> Vec<u8> {
     pdf.type1_font(f1).base_font(Name(b"Helvetica")).encoding_predefined(Name(b"WinAnsiEncoding"));
     pdf.type1_font(f2).base_font(Name(b"Helvetica-Bold")).encoding_predefined(Name(b"WinAnsiEncoding"));
     pdf.type1_font(f3).base_font(Name(b"Helvetica-Oblique")).encoding_predefined(Name(b"WinAnsiEncoding"));
-    pdf.document_info(info).title(TextStr(&t.title)).creator(TextStr("Consola AD"));
+    pdf.document_info(info).title(TextStr(title)).creator(TextStr("Consola AD"));
     pdf.finish()
 }
+
+/// Datos de la hoja de entrega de una cuenta.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Handover {
+    pub name: String,
+    pub account: String,
+    pub mail: String,
+    pub department: String,
+    pub title: String,
+    /// Contraseña provisional; vacía si se escribe a mano.
+    pub password: String,
+    pub centre: Option<String>,
+    pub given_by: String,
+    pub date: String,
+}
+
+/// Hoja de entrega de credenciales (A4 vertical, estilo institucional): datos, contraseña
+/// provisional, instrucciones y firmas.
+pub fn handover(hv: &Handover) -> Vec<u8> {
+    let (pw, ph) = (595.28_f32, 841.89_f32);
+    let m = 50.0;
+    let mut cv = Canvas::new(pw, ph);
+    let centre = hv.centre.clone().filter(|c| !c.trim().is_empty()).unwrap_or_else(|| "Consola AD".into());
+    let dark = hex(0x1a1a1a);
+    // Cabecera.
+    cv.text(m, m, 8.5, false, hex(GRIS_TEXTO), &fit(&centre, pw / 2.0, 8.5, false));
+    cv.text_right(pw - m, m, 8.5, true, hex(AZUL_PRIMARIO), "ENTREGA DE CREDENCIALES");
+    cv.hline(m, pw - m, m + 7.0, 0.8, hex(AZUL_PRIMARIO));
+    // Título.
+    cv.text(m + 12.0, m + 40.0, 8.0, false, hex(AZUL_CLARO), &spaced("CUENTA DE USUARIO"));
+    cv.fill_rect(m, m + 46.0, 4.0, 32.0, hex(NARANJA));
+    cv.text(m + 12.0, m + 72.0, 24.0, true, dark, &fit(&hv.name, pw - 2.0 * m - 12.0, 24.0, true));
+    // Datos.
+    let mut y = m + 112.0;
+    for (k, v) in [("Usuario", hv.account.as_str()), ("Correo", hv.mail.as_str()), ("Departamento", hv.department.as_str()), ("Cargo", hv.title.as_str())] {
+        cv.text(m, y, 10.0, false, hex(GRIS_CLARO), k);
+        cv.text(m + 120.0, y, 10.5, true, dark, &fit(if v.is_empty() { "—" } else { v }, pw - 2.0 * m - 120.0, 10.5, true));
+        y += 20.0;
+    }
+    // Contraseña provisional.
+    y += 12.0;
+    cv.fill_rect(m, y, pw - 2.0 * m, 96.0, hex(AZUL_FONDO));
+    cv.text(m + 18.0, y + 22.0, 9.0, false, hex(0xc6d3ea), "Contraseña provisional");
+    if hv.password.is_empty() {
+        cv.hline(m + 18.0, pw - m - 18.0, y + 56.0, 1.0, hex(0xc6d3ea));
+    } else {
+        cv.text(m + 18.0, y + 54.0, 24.0, true, hex(0xffb38a), &fit(&hv.password, pw - 2.0 * m - 36.0, 24.0, true));
+    }
+    cv.text(m + 18.0, y + 80.0, 8.5, false, hex(0xc6d3ea), "Windows te pedirá cambiarla la primera vez que inicies sesión.");
+    y += 126.0;
+    // Instrucciones.
+    cv.text(m, y, 11.0, true, dark, "Primer inicio de sesión");
+    y += 20.0;
+    for (i, l) in [
+        "Pulsa Ctrl+Alt+Supr e inicia sesión con tu usuario y la contraseña provisional.",
+        "Escribe una contraseña nueva que solo conozcas tú y confírmala.",
+        "No la compartas ni la apuntes. Si la olvidas o se bloquea la cuenta, avisa a Informática.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        cv.text(m, y, 10.0, true, hex(NARANJA), &format!("{}.", i + 1));
+        cv.text(m + 16.0, y, 10.0, false, hex(GRIS_TEXTO), &fit(l, pw - 2.0 * m - 16.0, 10.0, false));
+        y += 18.0;
+    }
+    // Firmas.
+    y += 60.0;
+    let w = (pw - 2.0 * m - 40.0) / 3.0;
+    for (i, (k, v)) in [("Entrega", hv.given_by.as_str()), ("Recibí", hv.name.as_str()), ("Fecha", hv.date.as_str())].iter().enumerate() {
+        let x = m + i as f32 * (w + 20.0);
+        cv.text(x, y - 46.0, 8.5, false, hex(GRIS_CLARO), k);
+        cv.hline(x, x + w, y, 0.6, hex(GRIS_CLARO));
+        cv.text(x, y + 13.0, 8.5, false, hex(GRIS_TEXTO), &fit(v, w, 8.5, false));
+    }
+    // Pie.
+    cv.hline(m, pw - m, ph - m - 10.0, 0.5, hex(AZUL_CLARO));
+    cv.text_f(m, ph - m + 2.0, 8.0, Font::Italic, hex(GRIS_CLARO), "Documento con datos personales. Destrúyelo después del primer inicio de sesión.");
+    finish(vec![cv], pw, ph, &format!("Entrega de credenciales · {}", hv.name))
+}
+

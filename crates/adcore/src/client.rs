@@ -1261,7 +1261,7 @@ impl AdClient {
     }
 
     /// Conexión adicional con otro DC usando las mismas credenciales.
-    async fn connect_to(&self, server: &str) -> Result<AdClient> {
+    pub(crate) async fn connect_to(&self, server: &str) -> Result<AdClient> {
         let (ldap, channel) = open(server, self.use_ldaps).await?;
         let mut c = self.clone();
         c.ldap = ldap;

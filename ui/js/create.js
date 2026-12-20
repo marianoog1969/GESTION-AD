@@ -202,7 +202,7 @@ export async function newUser(preset = null) {
     if (issues.length) toast(`Creado, pero con avisos: ${issues.join(' · ')}`, true);
     refresh('user');
     await openDetail(r.dn);
-    if (r.generated) showGenerated({ name: user.displayName || `${user.givenName} ${user.surname}`.trim() }, r.generated);
+    if (r.generated) showGenerated({ dn: r.dn, name: user.displayName || `${user.givenName} ${user.surname}`.trim() }, r.generated);
   }
 
   back.addEventListener('click', () => { st.step = Math.max(0, st.step - 1); st.error = ''; draw(); });

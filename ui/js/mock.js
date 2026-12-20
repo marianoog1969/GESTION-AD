@@ -301,7 +301,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '', undo = null) => audit.unshift({ id: Math.max(0, ...audit.map(a => a.id)) + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail, undo });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '1.3.0' }),
+  get_state: () => ({ config: cfg, domain: null, version: '1.4.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -611,6 +611,74 @@ const handlers = {
   },
   open_export: async () => { await wait(100); },
   reveal_export: async () => { await wait(100); },
+};
+
+// ---- Cambios recientes, origen de bloqueos, acceso efectivo, caducidades y hoja de entrega
+handlers.recent_changes = async () => {
+  await wait(300);
+  const m = min => new Date(now - min * 60000).toISOString();
+  const u = n => users.find(x => x.name === n);
+  const c = n => computers.find(x => x.name === n);
+  const L = (o, min, attrs, by, dc = 'DC01') => o && ({ dn: o.dn, name: o.name, kind: o.kind, at: m(min), attrs, by, dc });
+  return [
+    L(u('Ana García López'), 4, ['lockoutTime', 'badPwdCount'], null, 'DC02'),
+    L(u('Bruno Martín Ruiz'), 26, ['department'], domain.identity),
+    L(groups[3], 38, ['member (+1)'], domain.identity),
+    L(c('PC-NOR-010'), 52, ['msLAPS-PasswordExpirationTime', 'msLAPS-EncryptedPassword'], null),
+    L(u('Elena Romero Sanz'), 95, ['userAccountControl'], domain.identity),
+    L(u('Laura Méndez Soler'), 140, ['pwdLastSet'], null),
+    L(c('PC-NOR-003'), 260, ['operatingSystemVersion'], null),
+    L(u('Sara Ibáñez Crespo'), 410, ['telephoneNumber', 'mobile'], null, 'DC02'),
+  ].filter(Boolean);
+};
+handlers.lockout_source = async ({ dn }) => {
+  await wait(700);
+  const o = users.find(x => x.dn === dn);
+  const t = min => new Date(now - min * 60000).toISOString();
+  logAudit('buscar origen del bloqueo', dn);
+  return {
+    account: o?.sam || 'usuario',
+    pdc: 'DC01.corp.local',
+    events: [
+      { at: t(4), caller: 'PC-NOR-007', dc: 'DC01' },
+      { at: t(3 * 24 * 60 + 12), caller: 'PC-NOR-007', dc: 'DC01' },
+    ],
+    eventsError: null,
+    failures: [
+      { dc: 'DC01.corp.local', badPwdCount: 5, lastBad: t(4), lockedAt: t(4), error: null },
+      { dc: 'DC02.corp.local', badPwdCount: 2, lastBad: t(9), lockedAt: t(4), error: null },
+      { dc: 'DC03.corp.local', badPwdCount: 0, lastBad: null, lockedAt: null, error: 'No responde (sede remota)' },
+    ],
+    probable: 'PC-NOR-007',
+  };
+};
+handlers.effective_access = async ({ dn }) => {
+  await wait(400);
+  const o = ALL.find(x => x.dn === dn);
+  const direct = (o?.groups || []).map(g => ALL.find(x => x.dn === g)).filter(Boolean);
+  const G = (name, note, children = []) => ({ name, dn: `CN=${name},OU=Grupos,DC=corp,DC=local`, note, direct: false, cycle: false, children });
+  const nest = {
+    'GG-Contabilidad-Norte': [G('GL-Carpeta-Contabilidad-RW', 'Modificar en \\\\srv-norte\\Contabilidad', [G('GL-Carpetas-Sede-Norte-R', 'Leer en \\\\srv-norte\\Comun')]), G('GG-App-Nominas', 'Acceso a la aplicación de nóminas')],
+    'GG-Compras-Norte': [G('GL-Carpeta-Compras-RW', 'Modificar en \\\\srv-norte\\Compras', [G('GL-Carpetas-Sede-Norte-R', 'Leer en \\\\srv-norte\\Comun')])],
+    'GG-Impresoras-Norte': [G('GL-Impresion-Planta1', 'Imprimir en IMP-P1-COLOR y IMP-P1-BN')],
+    'GG-VPN': [G('GL-NPS-VPN', 'Conectar por VPN (directiva de red)')],
+  };
+  const count = l => l.reduce((n, g) => n + 1 + count(g.children), 0);
+  const tree = direct.map(g => ({ name: g.name, dn: g.dn, note: g.description || null, direct: true, cycle: false, children: nest[g.name] || [] }));
+  return { primary: 'Domain Users', groups: tree, total: count(tree) + 1, truncated: false };
+};
+handlers.pwd_expiring = async () => {
+  await wait(250);
+  const MAX = 90;
+  return users.filter(u => inScope(u.dn) && !u.disabled && !u.neverExp && MAX - u.pwdDays <= 14 && MAX - u.pwdDays > -30)
+    .map(u => ({ dn: u.dn, name: u.name, sam: u.sam, mail: u.mail, days: MAX - u.pwdDays, expires: new Date(now + (MAX - u.pwdDays) * day).toISOString() }))
+    .sort((a, b) => a.days - b.days);
+};
+handlers.handover_pdf = async ({ dn, sheet }) => {
+  await wait(300);
+  logAudit('hoja de entrega', dn, 'PDF guardado (sin la contraseña)');
+  const file = `Hoja de entrega - ${sheet.name}.pdf`;
+  return cfg.exportSave === 'preguntar' ? `C:\\Users\\admin.lperez\\Documents\\Informes\\${file}` : `C:\\Users\\admin.lperez\\Downloads\\${file}`;
 };
 
 // Copia local de la demostración: en memoria, igual que la base de datos local de la app.

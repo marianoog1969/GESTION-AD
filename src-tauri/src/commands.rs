@@ -403,6 +403,64 @@ pub async fn export_table(
     Ok(Some(path.display().to_string()))
 }
 
+// ---------------------------------------------------------------------- 1.4.0
+
+/// Cambios de las últimas 24 h en el ámbito. Si se hicieron desde esta consola, dice quién.
+#[tauri::command]
+pub async fn recent_changes(state: State<'_, AppState>, hours: Option<i64>) -> R<Vec<adcore::insight::Change>> {
+    let c = client(&state).await?;
+    let mut v = c.recent_changes(&cfg(&state).managed_dns(), hours.unwrap_or(24).clamp(1, 168)).await?;
+    let audit = state.store.audit_list(2000).unwrap_or_default();
+    for ch in v.iter_mut() {
+        let Ok(at) = chrono::DateTime::parse_from_rfc3339(&ch.at) else { continue };
+        ch.by = audit
+            .iter()
+            .filter(|a| a.target.eq_ignore_ascii_case(&ch.dn) && !a.detail.starts_with("error"))
+            .find(|a| chrono::DateTime::parse_from_rfc3339(&a.ts).map(|t| (t - at).num_seconds().abs() <= 180).unwrap_or(false))
+            .map(|a| a.user.clone());
+    }
+    Ok(v)
+}
+
+#[tauri::command]
+pub async fn lockout_source(state: State<'_, AppState>, dn: String) -> R<adcore::insight::LockoutSource> {
+    let c = client(&state).await?;
+    let r = c.lockout_source(&dn).await?;
+    let _ = state.store.audit(&who(&c), "buscar origen del bloqueo", &dn, &format!("{} eventos{}", r.events.len(), r.probable.as_ref().map(|p| format!(", origen probable {p}")).unwrap_or_default()));
+    Ok(r)
+}
+
+#[tauri::command]
+pub async fn effective_access(state: State<'_, AppState>, dn: String) -> R<adcore::insight::EffectiveAccess> {
+    client(&state).await?.effective_access(&dn).await
+}
+
+#[tauri::command]
+pub async fn pwd_expiring(state: State<'_, AppState>, days: Option<i64>) -> R<Vec<adcore::insight::Expiring>> {
+    client(&state).await?.pwd_expiring(&cfg(&state).managed_dns(), days.unwrap_or(14).clamp(1, 90)).await
+}
+
+/// Hoja de entrega en PDF: se guarda en Descargas (o donde se elija) y queda en el registro, sin la contraseña.
+#[tauri::command]
+pub async fn handover_pdf(app: tauri::AppHandle, state: State<'_, AppState>, dn: String, sheet: export::Handover) -> R<Option<String>> {
+    let name: String = format!("Entrega de credenciales - {}", sheet.name).chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect();
+    let downloads = if cfg(&state).export_save == "preguntar" { None } else { app.path().download_dir().ok().filter(|d| d.is_dir()) };
+    let path = match downloads {
+        Some(dir) => free_name(&dir, &name, "pdf"),
+        None => {
+            let picked = app.dialog().file().add_filter("Documento PDF", &["pdf"]).set_file_name(format!("{name}.pdf")).blocking_save_file();
+            let Some(p) = picked.and_then(|p| p.into_path().ok()) else { return Ok(None) };
+            p
+        }
+    };
+    let bytes = export::handover(&sheet);
+    std::fs::write(&path, bytes)?;
+    let user = state.client.read().await.as_ref().map(who).unwrap_or_default();
+    let _ = state.store.audit(&user, "hoja de entrega", &dn, &format!("{} → {}", if sheet.password.is_empty() { "sin contraseña" } else { "con contraseña provisional" }, path.display()));
+    state.exported.lock().unwrap().push(path.clone());
+    Ok(Some(path.display().to_string()))
+}
+
 /// Elige una carpeta (para los informes programados). `None` si se cancela.
 #[tauri::command]
 pub async fn pick_folder(app: tauri::AppHandle) -> R<Option<String>> {
