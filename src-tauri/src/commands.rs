@@ -83,6 +83,8 @@ pub struct SettingsIn {
     page_size: Option<i32>,
     theme: Option<String>,
     pdf_style: Option<String>,
+    cache_on: Option<bool>,
+    cache_minutes: Option<u32>,
     export_save: Option<String>,
     export_open: Option<bool>,
     columns: Option<(String, Vec<String>)>,
@@ -113,6 +115,12 @@ pub async fn update_settings(state: State<'_, AppState>, s: SettingsIn) -> R<App
         }
         if let Some(v) = s.pdf_style {
             c.pdf_style = v;
+        }
+        if let Some(v) = s.cache_on {
+            c.cache_on = v;
+        }
+        if let Some(v) = s.cache_minutes {
+            c.cache_minutes = v.clamp(1, 120);
         }
         if let Some(v) = s.export_save {
             c.export_save = if v == "preguntar" { v } else { "descargas".into() };
@@ -213,7 +221,54 @@ pub fn predefined(state: State<'_, AppState>) -> Vec<Predefined> {
 pub async fn run_query(state: State<'_, AppState>, spec: QuerySpec) -> R<QueryResult> {
     let c = client(&state).await?;
     let conf = cfg(&state);
-    c.run_query(&spec, &conf.managed_dns(), &ctx(&state)).await
+    let r = c.run_query(&spec, &conf.managed_dns(), &ctx(&state)).await?;
+    if conf.cache_on {
+        if let Ok(data) = serde_json::to_string(&r) {
+            let _ = state.store.cache_put(&cache_key(&conf, &spec), &data);
+        }
+    }
+    Ok(r)
+}
+
+/// La misma consulta con otro ámbito es otra entrada de la copia local.
+fn cache_key(conf: &AppConfig, spec: &QuerySpec) -> String {
+    format!("{}|{}", conf.managed_dns().join(";").to_lowercase(), serde_json::to_string(spec).unwrap_or_default())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CachedOut {
+    result: serde_json::Value,
+    /// Cuándo se guardó (RFC 3339).
+    ts: String,
+}
+
+/// Resultado guardado de esta consulta, para enseñarlo al momento mientras se pide a AD.
+#[tauri::command]
+pub async fn cached_query(state: State<'_, AppState>, spec: QuerySpec) -> R<Option<CachedOut>> {
+    let conf = cfg(&state);
+    if !conf.cache_on {
+        return Ok(None);
+    }
+    Ok(state.store.cache_get(&cache_key(&conf, &spec))?.and_then(|(ts, data)| serde_json::from_str(&data).ok().map(|result| CachedOut { result, ts })))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CacheInfo {
+    queries: i64,
+    bytes: i64,
+}
+
+#[tauri::command]
+pub async fn cache_info(state: State<'_, AppState>) -> R<CacheInfo> {
+    let (queries, bytes) = state.store.cache_info()?;
+    Ok(CacheInfo { queries, bytes })
+}
+
+#[tauri::command]
+pub async fn cache_clear(state: State<'_, AppState>) -> R<()> {
+    state.store.cache_clear()
 }
 
 #[tauri::command]
@@ -348,6 +403,50 @@ pub async fn export_table(
     Ok(Some(path.display().to_string()))
 }
 
+/// Elige una carpeta (para los informes programados). `None` si se cancela.
+#[tauri::command]
+pub async fn pick_folder(app: tauri::AppHandle) -> R<Option<String>> {
+    let picked = tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folder())
+        .await
+        .map_err(|e| AdError::Export(e.to_string()))?;
+    Ok(picked.and_then(|p| p.into_path().ok()).map(|p| p.display().to_string()))
+}
+
+/// Informe programado: guarda la tabla en la carpeta indicada, sin preguntar. Devuelve la ruta.
+#[tauri::command]
+pub async fn export_to_folder(state: State<'_, AppState>, table: ExportTable, format: Format, folder: String, file_name: String) -> R<String> {
+    if table.secret {
+        return Err(AdError::Export("los informes programados no pueden llevar contraseñas ni claves".into()));
+    }
+    let dir = PathBuf::from(folder.trim());
+    if !dir.is_dir() {
+        return Err(AdError::Export(format!("la carpeta {} no existe o no está accesible", dir.display())));
+    }
+    let ext = match format {
+        Format::Csv => "csv",
+        Format::Xlsx => "xlsx",
+        Format::Pdf => "pdf",
+    };
+    let safe: String = file_name.chars().map(|c| if r#"\/:*?"<>|"#.contains(c) { '_' } else { c }).collect();
+    let path = free_name(&dir, &safe, ext);
+    let style = cfg(&state).pdf_style;
+    let (t2, p2) = (table.clone(), path.clone());
+    tauri::async_runtime::spawn_blocking(move || export::export(&t2, format, &p2, &style))
+        .await
+        .map_err(|e| AdError::Export(e.to_string()))??;
+    let user = state.client.read().await.as_ref().map(who).unwrap_or_default();
+    let _ = state.store.audit(&user, "informe programado", &table.title, &format!("{ext}, {} filas → {}", table.rows.len(), path.display()));
+    state.exported.lock().unwrap().push(path.clone());
+    Ok(path.display().to_string())
+}
+
+/// Aviso en el escritorio de Windows (centro de notificaciones).
+#[tauri::command]
+pub async fn win_notify(app: tauri::AppHandle, title: String, body: String) -> R<()> {
+    use tauri_plugin_notification::NotificationExt;
+    app.notification().builder().title(title).body(body).show().map_err(|e| AdError::Export(format!("no se pudo mostrar el aviso: {e}")))
+}
+
 /// `nombre.ext` en `dir`; si ya existe, `nombre (2).ext`, `nombre (3).ext`…
 fn free_name(dir: &std::path::Path, stem: &str, ext: &str) -> PathBuf {
     let first = dir.join(format!("{stem}.{ext}"));
@@ -476,11 +575,16 @@ fn ensure_in_scope(state: &AppState, dn: &str) -> R<()> {
 }
 
 fn audited<T>(state: &AppState, c: &AdClient, action: &str, dn: &str, ok: &str, r: R<T>) -> R<T> {
-    let detail = match &r {
-        Ok(_) => ok.to_string(),
-        Err(e) => format!("error: {}", e.friendly()),
+    audited_undo(state, c, action, dn, ok, r, |_| None)
+}
+
+/// Como `audited`, guardando además cómo deshacerlo si salió bien.
+fn audited_undo<T>(state: &AppState, c: &AdClient, action: &str, dn: &str, ok: &str, r: R<T>, undo: impl FnOnce(&T) -> Option<serde_json::Value>) -> R<T> {
+    let (detail, u) = match &r {
+        Ok(v) => (ok.to_string(), undo(v)),
+        Err(e) => (format!("error: {}", e.friendly()), None),
     };
-    let _ = state.store.audit(&who(c), action, dn, &detail);
+    let _ = state.store.audit_undoable(&who(c), action, dn, &detail, u.as_ref());
     r
 }
 
@@ -498,7 +602,8 @@ pub async fn admin_set_enabled(state: State<'_, AppState>, dn: String, enabled: 
     let c = client(&state).await?;
     let r = c.set_enabled(&dn, enabled).await;
     let ok = match &r { Ok(false) => "ya estaba así", _ => "" };
-    audited(&state, &c, if enabled { "habilitar" } else { "deshabilitar" }, &dn, ok, r)
+    let undo = serde_json::json!({ "op": "enable", "dn": dn, "enabled": !enabled });
+    audited_undo(&state, &c, if enabled { "habilitar" } else { "deshabilitar" }, &dn, ok, r, |changed| changed.then_some(undo))
 }
 
 /// Borra un usuario o equipo de tu ámbito. Queda en el registro con su nombre y su OU.
@@ -597,7 +702,8 @@ pub async fn admin_set_field(state: State<'_, AppState>, dn: String, attr: Strin
         Ok(before) => format!("{attr}: «{}» → «{}»", before.replace('\n', " / "), value.trim().replace('\n', " / ")),
         Err(_) => attr.clone(),
     };
-    audited(&state, &c, "editar", &dn, &ok, r).map(|_| ())
+    let undo = |before: &String| Some(serde_json::json!({ "op": "field", "dn": dn, "attr": attr, "value": before }));
+    audited_undo(&state, &c, "editar", &dn, &ok, r, undo).map(|_| ())
 }
 
 #[derive(Serialize)]
@@ -618,7 +724,7 @@ pub async fn admin_move(state: State<'_, AppState>, dn: String, target: String) 
     let from = adcore::decode::parent_dn(&dn);
     let r = c.move_object(&dn, &target).await;
     let ok = format!("de {from} a {target}");
-    let new_dn = audited(&state, &c, "mover", &dn, &ok, r)?;
+    let new_dn = audited_undo(&state, &c, "mover", &dn, &ok, r, |nd: &String| Some(serde_json::json!({ "op": "move", "dn": nd, "target": from })))?;
     Ok(MovedOut { dn: new_dn, from })
 }
 
@@ -632,7 +738,50 @@ pub async fn admin_group_member(state: State<'_, AppState>, group: String, membe
         Ok(false) => format!("{member} · {}", if add { "ya era miembro" } else { "no era miembro" }),
         _ => member.clone(),
     };
-    audited(&state, &c, if add { "añadir a grupo" } else { "quitar de grupo" }, &group, &ok, r)
+    let undo = serde_json::json!({ "op": "group", "group": group, "member": member, "add": !add });
+    audited_undo(&state, &c, if add { "añadir a grupo" } else { "quitar de grupo" }, &group, &ok, r, |changed| changed.then_some(undo))
+}
+
+/// Deshace un cambio del registro haciendo lo contrario. Solo cambios de esta consola y dentro del ámbito.
+#[tauri::command]
+pub async fn audit_undo(state: State<'_, AppState>, id: i64) -> R<()> {
+    let e = state.store.audit_get(id)?.ok_or_else(|| AdError::Query("esa línea del registro ya no existe".into()))?;
+    if e.undone {
+        return Err(AdError::Query("ese cambio ya se deshizo".into()));
+    }
+    let u = e.undo.ok_or_else(|| AdError::Query("esta acción no se puede deshacer automáticamente".into()))?;
+    let s = |k: &str| u.get(k).and_then(|v| v.as_str()).unwrap_or_default().to_string();
+    let b = |k: &str| u.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+    let c = client(&state).await?;
+    let note = format!("deshace #{id}");
+    match s("op").as_str() {
+        "field" => {
+            ensure_in_scope(&state, &s("dn"))?;
+            let r = c.set_field(&s("dn"), &s("attr"), &s("value")).await;
+            audited(&state, &c, "deshacer: editar", &s("dn"), &format!("{note} · {} vuelve a «{}»", s("attr"), s("value")), r)?;
+        }
+        "enable" => {
+            ensure_in_scope(&state, &s("dn"))?;
+            let r = c.set_enabled(&s("dn"), b("enabled")).await;
+            audited(&state, &c, if b("enabled") { "deshacer: habilitar" } else { "deshacer: deshabilitar" }, &s("dn"), &note, r)?;
+        }
+        "group" => {
+            ensure_in_scope(&state, &s("group"))?;
+            let r = c.set_membership(&s("group"), &s("member"), b("add")).await;
+            audited(&state, &c, if b("add") { "deshacer: añadir a grupo" } else { "deshacer: quitar de grupo" }, &s("group"), &format!("{note} · {}", s("member")), r)?;
+        }
+        "move" => {
+            ensure_in_scope(&state, &s("dn"))?;
+            if !adcore::decode::dn_is_under_any(&s("target"), &cfg(&state).managed_dns()) {
+                return Err(AdError::Denied("la OU de origen está fuera de tu ámbito".into()));
+            }
+            let r = c.move_object(&s("dn"), &s("target")).await;
+            audited(&state, &c, "deshacer: mover", &s("dn"), &format!("{note} · vuelve a {}", s("target")), r)?;
+        }
+        op => return Err(AdError::Query(format!("no sé deshacer «{op}»"))),
+    }
+    state.store.audit_mark_undone(id)?;
+    Ok(())
 }
 
 // ---------------------------------------------------------------------- sesiones

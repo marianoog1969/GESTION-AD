@@ -25,7 +25,11 @@ pub struct AppConfig {
     pub inactive_days: i64,
     /// "light" | "dark" | "system"
     pub theme: String,
-    /// Estilo de PDF: "sencillo" (y más adelante "cis").
+    /// Copia local de las listas: se abren al instante y se refrescan en segundo plano.
+    pub cache_on: bool,
+    /// Cada cuántos minutos se refresca en segundo plano la lista abierta.
+    pub cache_minutes: u32,
+    /// Estilo de PDF: "sencillo" o "cis" (institucional).
     pub pdf_style: String,
     /// Dónde se guardan las exportaciones: "descargas" (directo, sin preguntar) o "preguntar".
     pub export_save: String,
@@ -62,6 +66,8 @@ impl Default for AppConfig {
             max_results: 20_000,
             inactive_days: 90,
             theme: "system".into(),
+            cache_on: true,
+            cache_minutes: 5,
             pdf_style: "sencillo".into(),
             export_save: "descargas".into(),
             export_open: false,

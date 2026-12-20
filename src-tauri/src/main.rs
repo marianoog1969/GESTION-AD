@@ -26,6 +26,7 @@ fn main() {
 
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_notification::init())
         .manage(AppState { cfg: Mutex::new(cfg), client: RwLock::new(None), store, cancel: Default::default(), exported: Default::default() })
         .invoke_handler(tauri::generate_handler![
             commands::get_state,
@@ -40,6 +41,9 @@ fn main() {
             commands::catalog,
             commands::predefined,
             commands::run_query,
+            commands::cached_query,
+            commands::cache_info,
+            commands::cache_clear,
             commands::real_last_logon_bulk,
             commands::cancel_running,
             commands::admin_reset_computer,
@@ -52,7 +56,11 @@ fn main() {
             commands::saved_save,
             commands::saved_delete,
             commands::audit_list,
+            commands::audit_undo,
             commands::export_table,
+            commands::export_to_folder,
+            commands::pick_folder,
+            commands::win_notify,
             commands::open_export,
             commands::reveal_export,
             commands::laps_list,

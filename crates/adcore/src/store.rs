@@ -53,6 +53,9 @@ pub struct AuditEntry {
 
 /// Columnas añadidas después de la primera versión: se crean si faltan.
 fn migrate(db: &Connection) {
+    let _ = db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS query_cache(key TEXT PRIMARY KEY, ts TEXT NOT NULL, data TEXT NOT NULL);",
+    );
     let _ = db.execute("ALTER TABLE audit ADD COLUMN undo TEXT", []);
     let _ = db.execute("ALTER TABLE audit ADD COLUMN undone INTEGER NOT NULL DEFAULT 0", []);
 }
@@ -200,6 +203,36 @@ impl Store {
         Ok(db.execute("DELETE FROM session_history WHERE ?1 IS NULL OR last_seen < ?1", params![before])?)
     }
 
+    /// Guarda el resultado de una consulta en la copia local. Se conservan las 200 más recientes.
+    pub fn cache_put(&self, key: &str, data: &str) -> Result<()> {
+        let db = self.db.lock().unwrap();
+        db.execute(
+            "INSERT INTO query_cache(key, ts, data) VALUES(?1, ?2, ?3) ON CONFLICT(key) DO UPDATE SET ts = excluded.ts, data = excluded.data",
+            params![key, Utc::now().to_rfc3339(), data],
+        )?;
+        db.execute("DELETE FROM query_cache WHERE key NOT IN (SELECT key FROM query_cache ORDER BY ts DESC LIMIT 200)", [])?;
+        Ok(())
+    }
+
+    /// Resultado guardado y cuándo se guardó.
+    pub fn cache_get(&self, key: &str) -> Result<Option<(String, String)>> {
+        let db = self.db.lock().unwrap();
+        let mut st = db.prepare("SELECT ts, data FROM query_cache WHERE key = ?1")?;
+        let mut rows = st.query_map([key], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.next().transpose()?)
+    }
+
+    /// Número de consultas guardadas y bytes que ocupan.
+    pub fn cache_info(&self) -> Result<(i64, i64)> {
+        let db = self.db.lock().unwrap();
+        Ok(db.query_row("SELECT COUNT(*), COALESCE(SUM(LENGTH(data)), 0) FROM query_cache", [], |r| Ok((r.get(0)?, r.get(1)?)))?)
+    }
+
+    pub fn cache_clear(&self) -> Result<()> {
+        self.db.lock().unwrap().execute("DELETE FROM query_cache", [])?;
+        Ok(())
+    }
+
     pub fn audit_list(&self, limit: i64) -> Result<Vec<AuditEntry>> {
         let db = self.db.lock().unwrap();
         let mut st = db.prepare("SELECT id, ts, user, action, target, detail, undo, undone FROM audit ORDER BY id DESC LIMIT ?1")?;
@@ -242,6 +275,18 @@ mod tests {
         assert!(!e.undone);
         s.audit_mark_undone(id).unwrap();
         assert!(s.audit_get(id).unwrap().unwrap().undone);
+    }
+
+    #[test]
+    fn query_cache() {
+        let s = Store::open_memory().unwrap();
+        assert!(s.cache_get("k").unwrap().is_none());
+        s.cache_put("k", "{\"rows\":[]}").unwrap();
+        s.cache_put("k", "{\"rows\":[1]}").unwrap();
+        assert_eq!(s.cache_get("k").unwrap().unwrap().1, "{\"rows\":[1]}");
+        assert_eq!(s.cache_info().unwrap().0, 1);
+        s.cache_clear().unwrap();
+        assert_eq!(s.cache_info().unwrap(), (0, 0));
     }
 
     #[test]
