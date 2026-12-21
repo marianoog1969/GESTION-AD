@@ -440,24 +440,6 @@ pub async fn pwd_expiring(state: State<'_, AppState>, days: Option<i64>) -> R<Ve
     client(&state).await?.pwd_expiring(&cfg(&state).managed_dns(), days.unwrap_or(14).clamp(1, 90)).await
 }
 
-// ---------------------------------------------------------------------- 1.5.0 papelera
-
-/// Usuarios y equipos borrados de tu ámbito que siguen en la papelera de reciclaje de AD.
-#[tauri::command]
-pub async fn recycle_list(state: State<'_, AppState>, all: Option<bool>) -> R<adcore::recycle::RecycleList> {
-    client(&state).await?.recycle_list(&cfg(&state).managed_dns(), all.unwrap_or(false)).await
-}
-
-/// Restaura un objeto borrado en `target` (su OU de origen u otra), que tiene que estar en tu ámbito.
-#[tauri::command]
-pub async fn recycle_restore(state: State<'_, AppState>, dn: String, target: String) -> R<String> {
-    ensure_in_scope(&state, &target)?;
-    let c = client(&state).await?;
-    let r = c.recycle_restore(&dn, Some(&target)).await;
-    let shown = match &r { Ok(n) => n.clone(), Err(_) => dn.clone() };
-    audited(&state, &c, "restaurar de la papelera", &shown, "restaurado desde la papelera de AD", r)
-}
-
 /// Hoja de entrega en PDF: se guarda en Descargas (o donde se elija) y queda en el registro, sin la contraseña.
 #[tauri::command]
 pub async fn handover_pdf(app: tauri::AppHandle, state: State<'_, AppState>, dn: String, sheet: export::Handover) -> R<Option<String>> {

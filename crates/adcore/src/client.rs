@@ -272,36 +272,7 @@ impl AdClient {
         limit: usize,
     ) -> Result<(Vec<Entry>, bool)> {
         let attrs: Vec<String> = attrs.iter().map(|s| s.to_string()).collect();
-        search_on(&self.ldap, base, scope, filter, attrs, self.page_size, limit, Vec::new()).await
-    }
-
-    /// Como `search_entries`, con controles LDAP añadidos (p. ej. ver objetos borrados).
-    pub(crate) async fn search_with_controls(
-        &self,
-        base: &str,
-        scope: LdapScope,
-        filter: &str,
-        attrs: &[&str],
-        limit: usize,
-        ctrls: Vec<ldap3::controls::RawControl>,
-    ) -> Result<(Vec<Entry>, bool)> {
-        let attrs: Vec<String> = attrs.iter().map(|s| s.to_string()).collect();
-        search_on(&self.ldap, base, scope, filter, attrs, self.page_size, limit, ctrls).await
-    }
-
-    /// Modificación con controles LDAP. Devuelve el resultado sin interpretar el código.
-    pub(crate) async fn modify_with_controls(
-        &self,
-        dn: &str,
-        mods: Vec<Mod<Vec<u8>>>,
-        ctrls: Vec<ldap3::controls::RawControl>,
-    ) -> Result<ldap3::LdapResult> {
-        let mut ldap = self.ldap.clone();
-        Ok(ldap.with_controls(ctrls).with_timeout(OP_TIMEOUT).modify(dn, mods).await?)
-    }
-
-    pub(crate) fn max_results(&self) -> usize {
-        self.max_results
+        search_on(&self.ldap, base, scope, filter, attrs, self.page_size, limit).await
     }
 
     /// Lee un objeto por DN.
@@ -350,7 +321,7 @@ impl AdClient {
                 truncated = true;
                 break;
             }
-            let (v, t) = search_on(&self.ldap, base, *scope, filter, attrs.clone(), self.page_size, left, Vec::new()).await?;
+            let (v, t) = search_on(&self.ldap, base, *scope, filter, attrs.clone(), self.page_size, left).await?;
             truncated |= t;
             out.extend(v.into_iter().filter(|e| seen.insert(e.dn.to_ascii_lowercase())));
         }
@@ -1410,7 +1381,7 @@ impl AdClient {
 }
 
 /// Texto de error de AD («0000052D: … »), con su código para poder reconocerlo.
-pub(crate) fn ad_reason(text: &str) -> String {
+fn ad_reason(text: &str) -> String {
     let t = text.trim().trim_end_matches('\0').trim();
     if t.is_empty() { String::new() } else { format!(": {t}") }
 }
@@ -1434,12 +1405,8 @@ async fn search_on(
     attrs: Vec<String>,
     page_size: i32,
     limit: usize,
-    ctrls: Vec<ldap3::controls::RawControl>,
 ) -> Result<(Vec<Entry>, bool)> {
     let mut ldap = ldap.clone();
-    if !ctrls.is_empty() {
-        ldap.with_controls(ctrls);
-    }
     let adapters: Vec<Box<dyn Adapter<'_, String, Vec<String>>>> =
         vec![Box::new(EntriesOnly::new()), Box::new(PagedResults::new(page_size))];
     let sizelimit = i32::try_from(limit.saturating_add(1)).unwrap_or(i32::MAX);

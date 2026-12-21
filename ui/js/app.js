@@ -20,7 +20,6 @@ import { renderSessions, renderHistory } from './sessions.js';
 import { renderHealth } from './health.js';
 import { renderBulk } from './bulk.js';
 import { renderCleanup } from './cleanup.js';
-import { renderRecycle } from './recycle.js';
 import { startTour, tourPending } from './tour.js';
 import { renderSplit } from './split.js';
 import { initHoverCards } from './hovercard.js';
@@ -307,7 +306,6 @@ function sidebar() {
       navItem('historial', 'Historial de sesiones', 'clock', { view: 'historial' }),
       navItem('salud', 'Salud del ámbito', 'health', { view: 'salud' }),
       navItem('limpieza', 'Limpieza de equipos', 'trash', { view: 'limpieza' }),
-      navItem('papelera', 'Papelera', 'undo', { view: 'papelera' }),
       navItem('masivas', 'Acciones masivas', 'bulk', { view: 'masivas' }),
       h('div', { class: 'sep' }, 'HERRAMIENTA'),
       navItem('programados', 'Informes programados', 'clock', { view: 'programados' }),
@@ -344,7 +342,7 @@ function viewsNav() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', papelera: 'Papelera', historial: 'Historial de sesiones', dividida: 'Vista dividida', programados: 'Informes programados' };
+  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', programados: 'Informes programados' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -393,7 +391,6 @@ function body() {
   else if (S.view === 'salud') wrap.append(renderHealth());
   else if (S.view === 'masivas') wrap.append(renderBulk());
   else if (S.view === 'limpieza') wrap.append(renderCleanup());
-  else if (S.view === 'papelera') wrap.append(renderRecycle());
   else if (S.view === 'historial') wrap.append(renderHistory());
   else if (S.view === 'dividida') wrap.append(renderSplit());
   else if (S.view === 'audit') wrap.append(renderAudit());
@@ -420,7 +417,6 @@ const COMMANDS = [
   ['BitLocker', 'lock', 'bitlocker claves recuperacion', nav('bitlocker')],
   ['Acciones masivas desde CSV', 'bulk', 'masivas csv', nav('masivas')],
   ['Limpieza de equipos', 'trash', 'limpieza obsoletos', nav('limpieza')],
-  ['Papelera: restaurar borrados', 'undo', 'papelera restaurar recuperar borrado eliminado recycle', nav('papelera')],
   ['Registro de actividad', 'clock', 'registro auditoria log', nav('audit')],
   ['Ajustes', 'settings', 'ajustes configuracion preferencias', nav('settings')],
   ['Manual', 'book', 'manual ayuda novedades f1', nav('manual')],
