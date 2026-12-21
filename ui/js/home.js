@@ -7,31 +7,68 @@ import { openDetail } from './detail.js';
 import { reload } from './admin.js';
 import { objectMenu } from './ctxmenu.js';
 import { prefs, setPref, recordTrend } from './prefs.js';
-import { changesCard, expiringCard } from './insight.js';
+import { changesCard, expiringCard, forgetInsight } from './insight.js';
 
-const V = () => (S.home ||= { data: null, loading: false, error: null, at: null, audit: null, stale: false });
+// El resumen se pide en partes pequeñas, todas a la vez, y cada indicador se pinta en cuanto llega su parte.
+// Mientras tanto se ven los valores de la última vez (guardados en este equipo), marcados como «actualizando».
+const PARTS = ['locked', 'pwd', 'u_inactive', 'c_inactive', 'c_no_laps'];
+const PART_OF = { u_locked: 'locked', u_pwd_soon: 'pwd', u_pwd_expired: 'pwd', u_inactive: 'u_inactive', c_inactive: 'c_inactive', c_no_laps: 'c_no_laps' };
+
+const V = () => (S.home ||= { parts: {}, loading: false, at: null, audit: null, stale: false, snap: readSnap() });
+
+const snapKey = () => `${S.domain?.locator?.dnsDomain || ''}|${scopeName()}`;
+function readSnap() {
+  const s = prefs().homeSnap;
+  return s && s.key === snapKey() ? s : null;
+}
+function saveSnap(patch) {
+  const cur = readSnap() || { key: snapKey(), counts: {}, metrics: {} };
+  const next = { ...cur, ...patch, key: snapKey(), at: new Date().toISOString() };
+  setPref('homeSnap', next);
+  if (S.home) S.home.snap = next;
+}
 
 async function load() {
   const v = V();
-  v.loading = true; v.error = null; v.stale = false; changed();
-  try {
-    v.data = await call('ou_health', { scope: { type: 'managed' } });
-    v.at = new Date();
-    const counts = Object.fromEntries(v.data.sections.flatMap(x => x.metrics).map(m => [m.id, m.count]));
+  if (v.loading) return;
+  v.loading = true; v.stale = false; v.snap = readSnap() || v.snap;
+  forgetInsight();
+  for (const p of PARTS) v.parts[p] = { ...(v.parts[p] || {}), loading: true, error: null };
+  changed();
+  call('audit_list', { limit: 8 }).then(a => { v.audit = a.slice(0, 8); }, () => { v.audit = []; }).finally(changed);
+  await Promise.all(PARTS.map(async p => {
+    try {
+      const r = await call('home_part', { part: p });
+      v.parts[p] = { data: r, loading: false, error: null };
+      const metrics = Object.fromEntries(r.metrics.map(m => [m.id, { id: m.id, count: m.count, hint: m.hint, items: m.id === 'u_locked' ? m.items.slice(0, 50) : [] }]));
+      saveSnap({ metrics: { ...(readSnap()?.metrics || {}), ...metrics }, ...(r.expiring ? { expiring: r.expiring.slice(0, 300) } : {}) });
+    } catch (e) { v.parts[p] = { ...v.parts[p], loading: false, error: errText(e) }; }
+    changed();
+  }));
+  const counts = {};
+  for (const p of PARTS) for (const m of v.parts[p]?.data?.metrics || []) counts[m.id] = m.count;
+  if (Object.keys(counts).length) {
     if (isDemo()) seedDemoTrend(counts);
     v.trend = recordTrend(counts);
-    // Salud del ámbito reutiliza este cálculo si aún no tiene el suyo.
-    if (!S.health?.data) S.health = { scope: { type: 'managed' }, data: v.data, loading: false, error: null, sel: null, tbl: tableState(), at: v.at };
-  } catch (e) { v.error = errText(e); }
-  try { v.audit = (await call('audit_list', { limit: 8 })).slice(0, 8); } catch { v.audit = []; }
+  }
+  v.at = new Date();
   v.loading = false; changed();
+}
+
+/** Indicador por id: el recién calculado o, mientras llega, el de la última vez. */
+function metricOf(v, id) {
+  const part = v.parts[PART_OF[id]];
+  const fresh = part?.data?.metrics.find(m => m.id === id);
+  if (fresh) return { m: fresh, old: false, part };
+  if (part?.data) return { m: null, old: false, part }; // la parte llegó sin este indicador (p. ej. sin esquema LAPS)
+  const s = v.snap?.metrics?.[id];
+  return { m: s || null, old: true, part };
 }
 
 /** Va a «Salud del ámbito» con la lista del indicador abierta. */
 function goMetric(id) {
-  const v = V();
   const cur = S.health;
-  if (!cur || cur.scope.type !== 'managed' || !cur.data) S.health = { scope: { type: 'managed' }, data: v.data, loading: false, error: null, sel: null, tbl: tableState(), at: v.at };
+  if (!cur || cur.scope.type !== 'managed') S.health = { scope: { type: 'managed' }, data: null, loading: false, error: null, sel: null, tbl: tableState(), at: null };
   S.health.sel = id;
   S.health.tbl = tableState();
   S.view = 'salud';
@@ -92,7 +129,8 @@ const TILES = [
 
 export function renderHome() {
   const v = V();
-  if (S.domain && ((!v.data && !v.loading && !v.error) || (v.stale && !v.loading))) load();
+  const started = PARTS.some(p => v.parts[p]);
+  if (S.domain && ((!started && !v.loading) || (v.stale && !v.loading))) load();
   const d = S.domain;
   const who = (d?.identity || '').split('\\').pop();
   const hour = new Date().getHours();
@@ -103,28 +141,37 @@ export function renderHome() {
         h('h2', null, who ? `${hello}, ${who}` : hello),
         h('div', { class: 'muted' }, `Resumen de ${scopeName()}. Pulsa un indicador para ver la lista.`)),
       h('div', { class: 'row' },
-        v.at ? h('span', { class: 'small muted' }, `Actualizado a las ${v.at.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`) : null,
+        v.loading ? h('span', { class: 'small muted' }, v.snap?.at ? `Actualizando… (datos de las ${new Date(v.snap.at).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })})` : 'Calculando…')
+          : v.at ? h('span', { class: 'small muted' }, `Actualizado a las ${v.at.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`) : null,
         h('button', { class: 'btn', onclick: load, disabled: v.loading || !S.domain, title: 'F5' }, v.loading ? spinner() : icon('refresh', 14), 'Actualizar'))));
 
   if (!S.domain) { wrap.append(h('div', { class: 'card empty' }, S.connError ? 'Sin conexión con el dominio.' : [spinner(), ' Conectando con el dominio…'])); return wrap; }
-  if (v.error) { wrap.append(h('div', { class: 'err' }, v.error)); return wrap; }
-  if (!v.data) { wrap.append(h('div', { class: 'card empty' }, spinner(), ' Revisando cuentas y equipos de tu ámbito…')); return wrap; }
+  const errs = PARTS.map(p => v.parts[p]?.error).filter(Boolean);
+  if (errs.length === PARTS.length && !v.snap) { wrap.append(h('div', { class: 'err' }, errs[0])); return wrap; }
 
-  const metrics = Object.fromEntries(v.data.sections.flatMap(s => s.metrics).map(m => [m.id, m]));
-  wrap.append(h('div', { class: 'kpis six' }, TILES.filter(([id]) => metrics[id]).map(([id, label, tone]) => {
-    const m = metrics[id];
+  wrap.append(h('div', { class: 'kpis six' }, TILES.map(([id, label, tone]) => {
+    const { m, old, part } = metricOf(v, id);
+    if (!m && part?.data) return null;
+    if (!m) {
+      const b = kpi(part?.error ? '—' : '·', label, null, null, () => goMetric(id));
+      b.classList.add('wait');
+      b.append(h('span', { class: 'go' }, part?.error ? h('span', { title: part.error }, 'No se pudo calcular') : [spinner(), ' Calculando…']));
+      return b;
+    }
     const b = kpi(m.count, label, null, m.count ? tone : 'ok', () => goMetric(id));
     b.title = m.hint || '';
+    if (old) b.classList.add('old');
     const tr = v.trend?.[id];
     if (tr) b.append(sparkline(tr, m.count ? tone : 'ok'), trendNote(tr) || '');
-    b.append(h('span', { class: 'go' }, m.count ? 'Ver la lista →' : 'Nada pendiente'));
-    b.setAttribute('aria-label', `${label}: ${m.count}. Ver la lista`);
+    b.append(h('span', { class: 'go' }, old ? (part?.error ? h('span', { title: part.error }, 'Dato anterior: no se pudo actualizar') : [spinner(), ' Actualizando…']) : m.count ? 'Ver la lista →' : 'Nada pendiente'));
+    b.setAttribute('aria-label', `${label}: ${m.count}${old ? ' (dato anterior)' : ''}. Ver la lista`);
     return b;
-  })));
+  }).filter(Boolean)));
 
-  const locked = metrics.u_locked?.items || [];
+  const lk = metricOf(v, 'u_locked');
+  const locked = lk.m?.items || [];
   const lockedCard = h('div', { class: 'card' },
-    h('h3', { class: 'row', style: { justifyContent: 'space-between' } }, `Bloqueadas ahora (${locked.length})`,
+    h('h3', { class: 'row', style: { justifyContent: 'space-between' } }, lk.m ? `Bloqueadas ahora (${lk.m.count})` : 'Bloqueadas ahora',
       locked.length > 1 ? h('button', { class: 'btn sm', onclick: () => unlockAll(locked) }, icon('unlock', 14), 'Desbloquear todas') : null),
     locked.length
       ? h('div', { class: 'mini' }, locked.slice(0, 8).map(x => h('div', { oncontextmenu: e => { e.preventDefault(); objectMenu(e.clientX, e.clientY, x.dn); } },
@@ -132,7 +179,7 @@ export function renderHome() {
         h('span', { class: 'small muted mono' }, x.account),
         h('button', { class: 'btn sm', onclick: () => unlockOne(x) }, icon('unlock', 13), 'Desbloquear'))),
         locked.length > 8 ? h('div', null, h('a', { onclick: () => goMetric('u_locked') }, `Ver las ${locked.length}…`)) : null)
-      : h('div', { class: 'empty small', style: { padding: '22px' } }, 'Ninguna cuenta bloqueada. ✓'));
+      : h('div', { class: 'empty small', style: { padding: '22px' } }, lk.m ? 'Ninguna cuenta bloqueada. ✓' : lk.part?.error ? lk.part.error : [spinner(), ' Buscando cuentas bloqueadas…']));
 
   const actCard = h('div', { class: 'card' },
     h('h3', { class: 'row', style: { justifyContent: 'space-between' } }, 'Actividad reciente',
@@ -165,8 +212,8 @@ export function renderHome() {
   const recCard = h('div', { class: 'card' }, h('h3', null, 'Abiertos recientemente'),
     P.history.length ? h('div', { class: 'mini' }, P.history.slice(0, 10).map(x => { const r = objRow(x); r.append(h('span', { class: 'small muted' }, fmtDate(new Date(x.at)))); return r; }))
       : h('div', { class: 'empty small', style: { padding: '22px' } }, 'Aún no has abierto ninguna ficha.'));
-  wrap.append(h('div', { class: 'home2' }, lockedCard, actCard), h('div', { class: 'home2' }, changesCard(), expiringCard()), h('div', { class: 'home2' }, favCard, recCard), quick);
-  if (v.data.truncated) wrap.append(h('div', { class: 'note' }, 'Algún recuento se ha recortado por el límite de resultados de Ajustes.'));
+  wrap.append(h('div', { class: 'home2' }, lockedCard, actCard), h('div', { class: 'home2' }, changesCard(v.snap?.changes, list => saveSnap({ changes: list.slice(0, 12) })), expiringCard(v.parts.pwd?.data?.expiring ?? v.snap?.expiring ?? null, !v.parts.pwd?.data, v.parts.pwd?.error)), h('div', { class: 'home2' }, favCard, recCard), quick);
+  if (PARTS.some(p => v.parts[p]?.data?.truncated)) wrap.append(h('div', { class: 'note' }, 'Algún recuento se ha recortado por el límite de resultados de Ajustes.'));
   return wrap;
 }
 

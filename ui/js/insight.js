@@ -28,11 +28,14 @@ function cached(cmd, args = {}) {
   memo[k] = { at: Date.now(), p };
   return p;
 }
+/** Olvida lo recibido para que la próxima vez se pida de nuevo (botón Actualizar de Inicio). */
+export function forgetInsight() { for (const k of Object.keys(memo)) delete memo[k]; }
 /** Valor ya recibido (para dibujarlo sin esperar). */
 const ready = (cmd, args = {}) => { const m = memo[cmd + JSON.stringify(args)]; return m && 'val' in m ? m.val : undefined; };
 
 // ---------------------------------------------------------------- Qué ha cambiado hoy
-export function changesCard() {
+/** `initial`: la lista de la última vez, para enseñarla mientras llega la nueva; `onData` recibe la nueva. */
+export function changesCard(initial, onData) {
   const box = h('div', { class: 'card' },
     h('h3', { class: 'row', style: { justifyContent: 'space-between' } }, h('span', null, 'Cambios en AD · últimas 24 h'),
       h('span', { class: 'small muted', style: { fontWeight: 400 } }, 'en tu ámbito, desde esta consola o desde fuera')),
@@ -47,13 +50,22 @@ export function changesCard() {
       h('span', { class: 'small muted', style: { whiteSpace: 'nowrap' } }, ago(c.at))))));
   };
   const v = ready('recent_changes');
-  if (v) fill(v); else cached('recent_changes').catch(e => box.lastChild.replaceWith(h('div', { class: 'err' }, errText(e))));
+  if (v) fill(v);
+  else {
+    if (initial?.length) { fill(initial); box.firstChild.lastChild.prepend(spinner(), ' actualizando · '); }
+    const k = 'recent_changes{}', fresh = !memo[k] || Date.now() - memo[k].at >= 60000;
+    const p = cached('recent_changes');
+    if (fresh && onData) p.then(onData, () => {});
+    if (!initial?.length) p.catch(e => box.lastChild.replaceWith(h('div', { class: 'err' }, errText(e))));
+  }
   return box;
 }
 
 // ---------------------------------------------------------------- Contraseñas que caducan pronto
-export function expiringCard() {
-  const box = h('div', { class: 'card' }, h('h3', null, 'Contraseñas que caducan en 14 días'), h('div', { class: 'empty small' }, spinner()));
+/** `list`: la lista ya calculada por Inicio (o la de la última vez); null si aún no hay ninguna. */
+export function expiringCard(list, refreshing, error) {
+  const box = h('div', { class: 'card' }, h('h3', null, 'Contraseñas que caducan en 14 días'),
+    error && !list ? h('div', { class: 'err' }, error) : h('div', { class: 'empty small' }, spinner()));
   const fill = list => {
     const days = Array.from({ length: 15 }, (_, i) => list.filter(x => Math.max(0, Math.min(x.days, 14)) === i).length);
     const max = Math.max(1, ...days);
@@ -74,8 +86,10 @@ export function expiringCard() {
         h('span', { class: 'small muted mono' }, x.sam),
         x.days > 0 ? chip(x.days === 1 ? 'mañana' : `en ${x.days} días`, x.days <= 3 ? 'warn' : 'neu') : chip(x.days === 0 ? 'caduca hoy' : 'caducada', 'bad')))));
   };
-  const v = ready('pwd_expiring');
-  if (v) fill(v); else cached('pwd_expiring');
+  if (list) {
+    fill(list);
+    if (refreshing && !error) box.firstChild.append(h('span', { class: 'small muted', style: { fontWeight: 400 } }, spinner(), ' actualizando'));
+  }
   return box;
 }
 

@@ -301,7 +301,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '', undo = null) => audit.unshift({ id: Math.max(0, ...audit.map(a => a.id)) + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail, undo });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '1.5.2' }),
+  get_state: () => ({ config: cfg, domain: null, version: '1.5.3' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -673,6 +673,15 @@ handlers.pwd_expiring = async () => {
   return users.filter(u => inScope(u.dn) && !u.disabled && !u.neverExp && MAX - u.pwdDays <= 14 && MAX - u.pwdDays > -30)
     .map(u => ({ dn: u.dn, name: u.name, sam: u.sam, mail: u.mail, days: MAX - u.pwdDays, expires: new Date(now + (MAX - u.pwdDays) * day).toISOString() }))
     .sort((a, b) => a.days - b.days);
+};
+handlers.home_part = async ({ part }) => {
+  const ids = { locked: ['u_locked'], pwd: ['u_pwd_soon', 'u_pwd_expired'], u_inactive: ['u_inactive'], c_inactive: ['c_inactive'], c_no_laps: ['c_no_laps'] }[part];
+  if (!ids) throw `parte de Inicio desconocida: ${part}`;
+  const delay = { locked: 0, pwd: 700, u_inactive: 300, c_inactive: 200, c_no_laps: 450 }[part];
+  const r = await handlers.ou_health({ scope: { type: 'managed' } });
+  await wait(delay);
+  const metrics = r.sections.flatMap(x => x.metrics).filter(m => ids.includes(m.id));
+  return { metrics, expiring: part === 'pwd' ? await handlers.pwd_expiring() : null, truncated: false };
 };
 handlers.handover_pdf = async ({ dn, sheet }) => {
   await wait(300);

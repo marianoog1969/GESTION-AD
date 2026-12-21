@@ -65,6 +65,7 @@ fn main() {
             commands::lockout_source,
             commands::effective_access,
             commands::pwd_expiring,
+            commands::home_part,
             commands::handover_pdf,
             commands::open_export,
             commands::reveal_export,
