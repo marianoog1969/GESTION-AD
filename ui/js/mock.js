@@ -57,6 +57,20 @@ users.forEach((u, i) => {
 users.filter(u => u.dn.includes('OU=Usuarios,OU=Sede Norte')).forEach((u, i) => { u.office = ['Planta baja', 'Planta 1', 'Planta 2'][i % 3]; });
 const ous = OUS.map(([name, depth, w]) => ({ kind: 'ou', dn: ouDn[name], name, depth, writable: w }));
 const ALL = [...users, ...computers, ...groups, ...ous];
+// Papelera de AD ficticia: lo borrado guarda el objeto entero para poder restaurarlo.
+const RECYCLE_DAYS = 180;
+const recycle = [];
+const toRecycle = (o, deletedAt, parentMissing = false) => {
+  const parent = o.dn.split(/(?<!\\),/).slice(1).join(',');
+  recycle.push({ o, deletedAt, parent, parentMissing, delDn: `CN=${o.name}\\0ADEL:${Math.floor(rnd() * 1e8).toString(16)},CN=Deleted Objects,${DOM}` });
+};
+[
+  [{ kind: 'user', dn: `CN=Rosa Gil Navarro,${ouDn.Usuarios}`, name: 'Rosa Gil Navarro', sam: 'rgil', mail: 'rgil@corp.local', dept: 'Personal', title: 'Administrativo', disabled: true, locked: false, neverExp: false, pwdDays: 40, last: now - 50 * day, created: now - 700 * day, groups: [], desc: 'Baja por traslado' }, 3],
+  [{ kind: 'user', dn: `CN=Alberto Soto Ramos,${ouDn.Usuarios}`, name: 'Alberto Soto Ramos', sam: 'asoto', mail: 'asoto@corp.local', dept: 'Compras', title: 'Técnico', disabled: false, locked: false, neverExp: false, pwdDays: 12, last: now - 2 * day, created: now - 300 * day, groups: [] }, 0.2],
+  [{ kind: 'computer', dn: `CN=PC-NOR-031,${ouDn.Equipos}`, name: 'PC-NOR-031', sam: 'PC-NOR-031$', os: 'Windows 10 Pro', ver: '10.0 (19045)', dns: 'pc-nor-031.corp.local', disabled: true, last: now - 200 * day, created: now - 1500 * day, groups: [], laps: null, desc: 'Aula 2' }, 170],
+  [{ kind: 'computer', dn: `CN=PC-NOR-044,OU=Portátiles,${ouDn['Sede Norte']}`, name: 'PC-NOR-044', sam: 'PC-NOR-044$', os: 'Windows 11 Pro', ver: '10.0 (22631)', dns: 'pc-nor-044.corp.local', disabled: false, last: now - 20 * day, created: now - 400 * day, groups: [], laps: null }, 25, true],
+  [{ kind: 'user', dn: `CN=Inés Cabrera Luna,${ouDn['Sede Sur']}`, name: 'Inés Cabrera Luna', sam: 'icabrera', mail: '', dept: 'Personal', title: '', disabled: true, locked: false, neverExp: false, pwdDays: 1, last: null, created: now - 90 * day, groups: [] }, 10],
+].forEach(([o, d, miss]) => toRecycle(o, now - d * day, miss));
 
 const under = (dn, base) => dn.toLowerCase() === base.toLowerCase() || dn.toLowerCase().endsWith(',' + base.toLowerCase());
 const scopeDns = () => [cfg.managedOu, ...((cfg.extraOus || {})[(cfg.managedOu || '').toLowerCase()] || []).map(o => o.dn)].filter(Boolean);
@@ -301,7 +315,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '', undo = null) => audit.unshift({ id: Math.max(0, ...audit.map(a => a.id)) + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail, undo });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '1.4.0' }),
+  get_state: () => ({ config: cfg, domain: null, version: '1.5.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -472,9 +486,36 @@ const handlers = {
     if (o.kind !== 'user' && o.kind !== 'computer') throw 'solo se pueden borrar usuarios y equipos';
     if (o.sam === 'admin.lperez') throw 'no puedes borrar tu propia cuenta';
     for (const arr of [users, computers, ALL]) { const i = arr.indexOf(o); if (i >= 0) arr.splice(i, 1); }
+    toRecycle(o, Date.now());
     for (const g of groups) g.members = g.members.filter(m => m !== dn);
     for (let i = blKeys.length - 1; i >= 0; i--) if (blKeys[i].computerDn === dn) blKeys.splice(i, 1);
     logAudit('borrar', dn);
+  },
+  recycle_list: async () => {
+    await wait(450);
+    const status = { enabled: true, canList: true, lifetimeDays: RECYCLE_DAYS, container: `CN=Deleted Objects,${DOM}`, message: null };
+    const mine = recycle.filter(x => inScope(x.parent));
+    const items = mine.map(x => {
+      const purge = x.deletedAt + RECYCLE_DAYS * day;
+      return { dn: x.delDn, name: x.o.name, kind: x.o.kind, sam: x.o.sam, displayName: x.o.name, description: x.o.desc || null, deleted: fmt(x.deletedAt), deletedIso: new Date(x.deletedAt).toISOString(),
+        purge: fmt(purge), daysLeft: Math.max(0, Math.floor((purge - now) / day)), lastParent: x.parent, lastParentPath: [ouPath(x.parent), x.parent.split(',')[0].split('=')[1]].filter(Boolean).join(' › '), parentMissing: x.parentMissing, originalDn: x.o.dn };
+    }).sort((a, b) => b.deletedIso.localeCompare(a.deletedIso));
+    return { status, items, truncated: false, hiddenOutside: recycle.length - mine.length };
+  },
+  recycle_restore: async ({ dn, target }) => {
+    await wait(350);
+    if (!inScope(target)) throw 'el objeto está fuera de tu ámbito: solo lectura';
+    const i = recycle.findIndex(x => x.delDn === dn);
+    if (i < 0) throw 'ese objeto ya no está en la papelera';
+    const x = recycle[i];
+    if (x.parentMissing && target.toLowerCase() === x.parent.toLowerCase()) throw 'la OU de destino ya no existe: elige otra';
+    const ndn = `CN=${x.o.name},${target}`;
+    if (ALL.some(o => o.dn.toLowerCase() === ndn.toLowerCase())) throw 'ya existe un objeto con ese nombre en la OU de destino: restáuralo en otra OU o cambia el nombre del que existe';
+    recycle.splice(i, 1);
+    x.o.dn = ndn;
+    (x.o.kind === 'user' ? users : computers).push(x.o); ALL.push(x.o);
+    logAudit('restaurar de la papelera', ndn, 'restaurado desde la papelera de AD');
+    return ndn;
   },
   admin_unlock: async ({ dn }) => { await wait(250); const o = mustManage(dn); o.locked = false; logAudit('desbloquear', dn); },
   admin_set_enabled: async ({ dn, enabled }) => { await wait(250); const o = mustManage(dn); const ch = o.disabled === enabled; o.disabled = !enabled; logAudit(enabled ? 'habilitar' : 'deshabilitar', dn, ch ? '' : 'ya estaba así', ch ? { op: 'enable', dn, enabled: !enabled } : null); return ch; },
