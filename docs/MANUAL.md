@@ -13,7 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
-| 21/12/2026 | 1.5.3 | Quitada la **Papelera** (restaurar borrados): sin permiso sobre Deleted Objects no se podía usar. |
+| 21/12/2026 | 1.5.2 | Quitada la **Papelera** (restaurar borrados): sin permiso sobre Deleted Objects no se podía usar. |
 | 21/12/2026 | 1.5.1 | **Papelera**: si tu cuenta no puede ver lo borrado ya no sale «Puedes ver lo borrado» con la lista vacía; dice cuántos borrados hay que no ves y cómo pedir el permiso (manual). Selector **Mi ámbito / Todo el dominio**. |
 | 21/12/2026 | 1.5.0 | **Papelera**: usuarios y equipos borrados de tu ámbito que siguen en la papelera de reciclaje de AD, con fecha de borrado y de purga; **restaurar** a su OU o a otra, uno o varios a la vez, con su contraseña y sus grupos. El aviso de borrar trae **Ver en la Papelera**. |
 | 20/12/2026 | 1.4.0 | Tarjetas de Inicio **Cambios en AD · últimas 24 h** y **Contraseñas que caducan en 14 días**; botón **¿Desde dónde se bloquea?** (equipo de origen del bloqueo); pestaña **Acceso efectivo** (grupos anidados); **Hoja de entrega** de la cuenta en PDF para imprimir y firmar. |
