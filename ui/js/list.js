@@ -480,6 +480,10 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
   const r = ls.result;
   const { cols, rows } = viewRows(ls);
   countLine.textContent = `${rows.length}${rows.length !== r.rows.length ? ` de ${r.rows.length}` : ''} resultado${rows.length === 1 ? '' : 's'} · ${(r.elapsedMs / 1000).toFixed(1).replace('.', ',')} s · ${scopeLabel(ls.spec)}`;
+  if (ls.multi?.size) {
+    const n = ls.multi.size, shown = rows.filter(x => ls.multi.has(x.dn)).length;
+    countLine.textContent += ` · ${n} seleccionado${n === 1 ? '' : 's'}${shown < n ? ` (${n - shown} no visible${n - shown === 1 ? '' : 's'})` : ''}`;
+  }
   if (!rows.length) {
     box.replaceChildren(emptyState(kind, ls, r, () => drawTable(kind, box, pager, countLine, selBox)));
     if (ls.showColf) {
@@ -500,7 +504,10 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
         if (inp) { inp.focus({ preventScroll: true }); inp.setSelectionRange(pos, pos); }
       }
     }
-    pager.replaceChildren(); selBox.replaceChildren(); return;
+    pager.replaceChildren();
+    // Aunque el filtro no deje ver nada, la selección sigue ahí y se puede usar.
+    selBox.replaceChildren(ls.multi?.size ? selectionOnlyBar(kind, ls, r, cols, () => drawTable(kind, box, pager, countLine, selBox)) : '');
+    return;
   }
   // Agrupar por una columna: filas ordenadas por grupo (dentro de cada grupo se respeta el orden elegido).
   const gcol = ls.groupBy ? cols.find(c => c.id === ls.groupBy) : null;
@@ -637,9 +644,13 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
     return h('th', { style: sizeStyle(wOf(c)) }, input);
   }));
   const byDn = new Map(rows.map(r => [r.dn, r]));
+  // Todas las filas de la consulta (también las que ocultan los filtros de la tabla).
+  const allByDn = new Map(r.rows.map(x => [x.dn, x]));
   const sel = rowSelection(ls, {
     keys: () => visible.map(r => r.dn),
-    rowOf: dn => { const r = byDn.get(dn); return r && { dn, name: r.cells[0]?.t || dn, kind: ls.spec.kind, inManaged: r.inManaged }; },
+    inView: dn => byDn.has(dn),
+    rowOf: dn => { const r = allByDn.get(dn); return r && { dn, name: r.cells[0]?.t || dn, kind: ls.spec.kind, inManaged: r.inManaged }; },
+    rawOf: dn => { const x = allByDn.get(dn); return x && Object.fromEntries(cols.filter(c => c.id !== '__real').map(c => [c.id, x.cells[c.i]?.t || ''])); },
     open: dn => openDetail(dn),
     redraw,
     edit: (dn, tr) => {
@@ -652,8 +663,6 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
     extraMenu: sel => [{ label: 'Exportar selección a Excel', icon: 'download', onclick: () => doExport(kind, 'xlsx', new Set(sel.map(r => r.dn))) },
       { label: 'Exportar selección a CSV', icon: 'download', onclick: () => doExport(kind, 'csv', new Set(sel.map(r => r.dn))) }],
   });
-  // La selección solo conserva filas que siguen en los resultados.
-  for (const dn of [...ls.multi]) if (!byDn.has(dn)) ls.multi.delete(dn);
   const table = h('table', { class: 't' },
     h('thead', null, h('tr', null, sel.headCell(), cols.map(th), h('th', { class: 'ra', 'aria-label': 'Acciones' })), ls.showColf ? (() => { const r = colfRow(); r.append(h('th', { class: 'ra' })); return r; })() : null),
     h('tbody', null, (() => {
@@ -674,7 +683,7 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
               h('span', { class: 'gchev' }, icon('chevd', 14)), h('b', null, g), h('span', { class: 'gcount' }, String(counts.get(g))),
               h('span', { class: 'gsub small muted' }, gcol.label),
               h('button', { class: 'btn sm ghost gsel', title: `Seleccionar los ${counts.get(g)} de este grupo`, onclick: e => {
-                e.stopPropagation(); ls.multi.clear(); members.forEach(d => ls.multi.add(d)); ls.collapsed.delete(g); redraw();
+                e.stopPropagation(); members.forEach(d => ls.multi.add(d)); ls.collapsed.delete(g); redraw();
               } }, 'Seleccionar grupo'))));
         }
         if (!ls.collapsed.has(g)) out.push(rowEl(row));
@@ -695,6 +704,19 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
       `Mostrando ${ls.page * PAGE + 1}–${Math.min((ls.page + 1) * PAGE, rows.length)} de ${rows.length}`,
       h('button', { class: 'btn sm', disabled: ls.page >= pages - 1, onclick: () => { ls.page++; drawTable(kind, box, pager, countLine, selBox); } }, 'Siguiente'))
       : h('span', null, `Mostrando ${rows.length}`));
+}
+
+/** Barra de selección cuando el filtro actual no muestra ninguna fila. */
+function selectionOnlyBar(kind, ls, r, cols, redraw) {
+  const allByDn = new Map(r.rows.map(x => [x.dn, x]));
+  return rowSelection(ls, {
+    keys: () => [], inView: () => false,
+    rowOf: dn => { const x = allByDn.get(dn); return x && { dn, name: x.cells[0]?.t || dn, kind: ls.spec.kind, inManaged: x.inManaged }; },
+    rawOf: dn => { const x = allByDn.get(dn); return x && Object.fromEntries(cols.filter(c => c.id !== '__real').map(c => [c.id, x.cells[c.i]?.t || ''])); },
+    open: dn => openDetail(dn), redraw,
+    extraMenu: sel => [{ label: 'Exportar selección a Excel', icon: 'download', onclick: () => doExport(kind, 'xlsx', new Set(sel.map(x => x.dn))) },
+      { label: 'Exportar selección a CSV', icon: 'download', onclick: () => doExport(kind, 'csv', new Set(sel.map(x => x.dn))) }],
+  }).bar();
 }
 
 /** Lista vacía: explica por qué (ámbito, condiciones, filtros de la tabla) y ofrece cómo cambiarlo. */
@@ -781,7 +803,15 @@ async function doExport(kind, format, only = null) {
   const ls = listState(kind);
   const { cols } = viewRows(ls);
   let { rows } = viewRows(ls);
-  if (only) rows = rows.filter(r => only.has(r.dn));
+  if (only) {
+    // La selección puede incluir filas que el filtro no muestra o que vienen de otra consulta.
+    const { rows: all } = viewRows({ ...ls, quick: '', colf: {} });
+    const have = new Map(all.map(r => [r.dn, r]));
+    rows = [...only].map(dn => have.get(dn) || (() => {
+      const raw = ls.selInfo?.get(dn)?.raw;
+      return { dn, cells: cols.map(c => ({ t: raw?.[c.id] ?? (c.i === 0 ? (ls.selInfo?.get(dn)?.name || dn) : '') })) };
+    })());
+  }
   const preset = S.predefined.find(p => p.id === ls.presetId);
   const title = `${KINDS[kind].label}${preset && preset.label !== 'Todos' ? ' · ' + preset.label : ''}${ls.savedName ? ' · ' + ls.savedName : ''}${only ? ' · selección' : ''}`;
   const table = {

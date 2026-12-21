@@ -696,6 +696,7 @@ html.mica .app.m2.dk .side:is(:hover,:focus-within){background:rgba(8,9,12,.94)}
 .selbar.float .fcount{min-width:26px;height:26px;padding:0 8px;border-radius:999px;background:var(--acc);color:#fff;display:inline-grid;place-items:center;font-weight:700;font-size:13px}
 .app.dk .selbar.float .fcount{color:#0b111e}
 .selbar.float .flabel{font-size:13px;opacity:.85;margin:0 6px 0 2px;white-space:nowrap}
+.selbar.float .fhid{font-size:12px;padding:3px 9px;border-radius:999px;background:#ffffff1f;color:#e5e9f2;white-space:nowrap;margin-right:2px}
 .selbar.float .fsep{width:1px;height:20px;background:#ffffff26;margin:0 4px}
 .selbar.float .fb{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:999px;border:0;background:transparent;color:#e5e9f2;font:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap}
 .selbar.float .fb:hover:not(:disabled){background:#ffffff1c;color:#fff}

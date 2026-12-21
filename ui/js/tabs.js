@@ -36,7 +36,7 @@ export function newTab({ clone = false } = {}) {
   const tabs = T();
   saveCurrent();
   const snap = clone
-    ? { ...snapshot(), lists: structuredClone(Object.fromEntries(Object.entries(S.lists).map(([k, v]) => [k, { ...v, multi: new Set(), loading: false }]))), detail: S.detail ? { ...S.detail } : null }
+    ? { ...snapshot(), lists: structuredClone(Object.fromEntries(Object.entries(S.lists).map(([k, v]) => [k, { ...v, multi: new Set(), selInfo: new Map(), loading: false }]))), detail: S.detail ? { ...S.detail } : null }
     : { view: 'inicio', kind: S.kind, lists: {}, detail: null, prevView: null, compare: null };
   tabs.splice(S.tabActive + 1, 0, { id: seq++, snap });
   S.tabActive++;
