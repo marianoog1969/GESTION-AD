@@ -13,7 +13,8 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
-| 21/12/2026 | 1.5.3 | Quitada la **Papelera** (restaurar borrados): sin permiso sobre Deleted Objects no se podía usar. |
+| 21/12/2026 | 1.5.5 | Quitada la **Papelera** (restaurar borrados): sin permiso sobre Deleted Objects no se podía usar. |
+| 21/12/2026 | 1.5.4 | **La selección se mantiene al cambiar de filtro**: marca equipos o usuarios con un filtro, cambia a otro y sigue marcando; se suman. La barra flotante dice cuántos no se ven, **Ver** muestra la lista completa (quitar uno a uno o vaciar) y las acciones se aplican a todos. |
 | 21/12/2026 | 1.5.2 | **Inicio carga mucho más rápido**: cada indicador se calcula aparte, todos a la vez, y aparece en cuanto está listo. Al abrir se ven los valores de la última vez (en gris, «Actualizando…») hasta que llegan los nuevos. Las búsquedas en varias OUs del ámbito van en paralelo. |
 | 21/12/2026 | 1.5.1 | **Papelera**: si tu cuenta no puede ver lo borrado ya no sale «Puedes ver lo borrado» con la lista vacía; dice cuántos borrados hay que no ves y cómo pedir el permiso (manual). Selector **Mi ámbito / Todo el dominio**. |
 | 21/12/2026 | 1.5.0 | **Papelera**: usuarios y equipos borrados de tu ámbito que siguen en la papelera de reciclaje de AD, con fecha de borrado y de purga; **restaurar** a su OU o a otra, uno o varios a la vez, con su contraseña y sus grupos. El aviso de borrar trae **Ver en la Papelera**. |
@@ -145,7 +146,17 @@ pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis com
   falta. Lo ya hecho se puede deshacer desde el aviso.
 - Con varias filas marcadas aparece abajo una **barra flotante** con botones directos: **Desbloquear**,
   **Deshabilitar**, **Mover**, **A un grupo** y **Borrar**. **Más** (o el clic derecho) tiene el resto: habilitar,
-  quitar de un grupo, comparar dos, copiar y exportar la selección. La ✕ o **Esc** quitan la selección.
+  quitar de un grupo, comparar dos, copiar y exportar la selección. La ✕ o **Esc** quitan la selección (si había
+  elementos ocultos por el filtro, el aviso trae **Deshacer**).
+- **La selección se mantiene al cambiar de filtro.** Puedes filtrar (texto, filtros por columna, chips de estado o
+  otra consulta rápida), marcar unos equipos, cambiar el filtro y marcar otros: se van sumando. La barra flotante
+  dice cuántos hay en total y cuántos **no se ven** con el filtro actual, y la línea de resultados también
+  («3 seleccionados (2 no visibles)»). Las acciones de la barra (deshabilitar, mover, a un grupo, borrar,
+  exportar la selección…) se aplican a **todos** los seleccionados, se vean o no; la confirmación los lista.
+- **Ver** en la barra abre la lista completa de la selección: los ocultos llevan «oculto por el filtro», la ✕ de
+  cada uno lo quita y **Vaciar selección** la deja a cero.
+- Un clic normal en una fila abre su vista rápida; si hay seleccionados ocultos por el filtro no se pierden. La
+  casilla de la cabecera marca o desmarca solo las filas que se ven.
 - **Agrupar por**: el desplegable junto al filtro agrupa las filas por cualquier columna (departamento, estado,
   OU…). Pulsa la cabecera de un grupo para plegarlo o desplegarlo; **Seleccionar grupo** marca todas sus filas.
 - **Tarjeta al pasar el ratón**: deja el ratón un momento sobre una fila y verás un resumen (cuenta, último
