@@ -715,6 +715,15 @@ handlers.pwd_expiring = async () => {
     .map(u => ({ dn: u.dn, name: u.name, sam: u.sam, mail: u.mail, days: MAX - u.pwdDays, expires: new Date(now + (MAX - u.pwdDays) * day).toISOString() }))
     .sort((a, b) => a.days - b.days);
 };
+handlers.home_part = async ({ part }) => {
+  const ids = { locked: ['u_locked'], pwd: ['u_pwd_soon', 'u_pwd_expired'], u_inactive: ['u_inactive'], c_inactive: ['c_inactive'], c_no_laps: ['c_no_laps'] }[part];
+  if (!ids) throw `parte de Inicio desconocida: ${part}`;
+  const delay = { locked: 0, pwd: 700, u_inactive: 300, c_inactive: 200, c_no_laps: 450 }[part];
+  const r = await handlers.ou_health({ scope: { type: 'managed' } });
+  await wait(delay);
+  const metrics = r.sections.flatMap(x => x.metrics).filter(m => ids.includes(m.id));
+  return { metrics, expiring: part === 'pwd' ? await handlers.pwd_expiring() : null, truncated: false };
+};
 handlers.handover_pdf = async ({ dn, sheet }) => {
   await wait(300);
   logAudit('hoja de entrega', dn, 'PDF guardado (sin la contraseña)');

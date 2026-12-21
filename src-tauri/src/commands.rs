@@ -440,6 +440,15 @@ pub async fn pwd_expiring(state: State<'_, AppState>, days: Option<i64>) -> R<Ve
     client(&state).await?.pwd_expiring(&cfg(&state).managed_dns(), days.unwrap_or(14).clamp(1, 90)).await
 }
 
+/// Una parte del resumen de Inicio («locked», «pwd», «u_inactive», «c_inactive», «c_no_laps»).
+/// La interfaz pide todas a la vez y pinta cada indicador en cuanto llega.
+#[tauri::command]
+pub async fn home_part(state: State<'_, AppState>, part: String) -> R<adcore::client::HomePart> {
+    let c = client(&state).await?;
+    let cf = cfg(&state);
+    c.home_part(&part, &cf.managed_dns(), cf.inactive_days).await
+}
+
 // ---------------------------------------------------------------------- 1.5.0 papelera
 
 /// Usuarios y equipos borrados de tu ámbito que siguen en la papelera de reciclaje de AD.
