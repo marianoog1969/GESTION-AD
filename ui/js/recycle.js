@@ -8,12 +8,14 @@ import { pickOu } from './oupicker.js';
 import { openDetail } from './detail.js';
 import { reload } from './admin.js';
 
-const V = () => (S.recycle ||= { data: null, loading: false, error: null, kind: 'all', tbl: tableState() });
+const V = () => (S.recycle ||= { data: null, loading: false, error: null, kind: 'all', all: false, tbl: tableState() });
+// Hay que elegir OU de destino: su OU ya no existe o está fuera de tu ámbito.
+const needsTarget = r => r.parentMissing || r.inScope === false;
 
 export async function loadRecycle() {
   const v = V();
   v.loading = true; v.error = null; changed();
-  try { v.data = await call('recycle_list'); }
+  try { v.data = await call('recycle_list', { all: v.all }); }
   catch (e) { v.error = errText(e); v.data = null; }
   v.loading = false; changed();
 }
@@ -24,12 +26,12 @@ const KIND = { user: 'Usuario', computer: 'Equipo' };
 export async function restoreRows(rows, target = null) {
   if (!rows.length) return;
   // Si su OU de origen ya no existe, hay que elegir otra.
-  if (!target && rows.some(r => r.parentMissing)) {
-    target = await pickOu(rows.length === 1 ? `La OU de «${rows[0].name}» ya no existe: ¿dónde lo restauro?` : 'Algunas OUs de origen ya no existen: ¿dónde restauro esos?');
+  if (!target && rows.some(needsTarget)) {
+    target = await pickOu(rows.length === 1 ? `La OU de «${rows[0].name}» ya no existe o está fuera de tu ámbito: ¿dónde lo restauro?` : 'Algunos estaban en OUs que ya no existen o fuera de tu ámbito: ¿dónde restauro esos?');
     if (!target) return;
   }
   const n = rows.length;
-  const dest = r => (target && (r.parentMissing || rows.length === 1 || target.force)) ? target : null;
+  const dest = r => (target && (needsTarget(r) || rows.length === 1 || target.force)) ? target : null;
   const ok = await confirmList({
     title: n === 1 ? `¿Restaurar ${rows[0].kind === 'user' ? 'el usuario' : 'el equipo'} «${rows[0].name}»?` : `Vas a restaurar ${n} objetos`,
     items: rows.map(r => ({ name: r.name, detail: dest(r) ? `→ ${dest(r).name}` : `→ ${r.lastParentPath || r.lastParent}` })),
@@ -58,13 +60,16 @@ export async function restoreRows(rows, target = null) {
   loadRecycle();
 }
 
-function statusCard(st) {
+function statusCard(st, seen) {
+  const blind = st.canList && seen === 0;
   const en = st.enabled === true ? chip('Papelera activada', 'ok') : st.enabled === false ? chip('Papelera desactivada', 'bad') : chip('Papelera: sin comprobar', 'warn');
-  const ls = st.canList ? chip('Puedes ver lo borrado', 'ok') : chip('Sin permiso para ver lo borrado', 'bad');
+  const ls = !st.canList ? chip('Sin permiso para ver lo borrado', 'bad')
+    : blind ? chip(st.approxChildren > 0 ? `Hay ${st.approxChildren} borrados que tu cuenta no ve` : 'Tu cuenta no ve nada borrado', 'warn')
+    : chip('Puedes ver lo borrado', 'ok');
   return h('div', { class: 'card', style: { padding: '12px 16px', display: 'flex', flexDirection: 'column', gap: '8px' } },
     h('div', { class: 'row', style: { flexWrap: 'wrap' } }, en, ls,
       h('span', { class: 'small muted' }, `Lo borrado se conserva ${st.lifetimeDays} días; después AD lo purga y ya no se puede restaurar.`)),
-    st.message ? h('div', { class: st.enabled === false || !st.canList ? 'err' : 'note' }, st.message) : null,
+    st.message ? h('div', { class: st.enabled === false || !st.canList || blind ? 'err' : 'note' }, st.message) : null,
     null);
 }
 
@@ -73,12 +78,15 @@ export function renderRecycle() {
   if (!v.data && !v.loading && !v.error && S.domain) loadRecycle();
   const d = v.data;
   const head = viewHead('Papelera', `Usuarios y equipos borrados cuya OU de origen está en tu ámbito (${scopeName()}). Se restauran con su contraseña, sus grupos y todos sus atributos.`,
-    [h('button', { class: 'btn', onclick: loadRecycle }, icon('refresh', 14), 'Actualizar')]);
+    [h('span', { class: 'small muted' }, 'Ámbito'),
+      (() => { const sel = h('select', { class: 'select', 'aria-label': 'Ámbito', onchange: e => { v.all = e.target.value === 'all'; v.kind = 'all'; loadRecycle(); } },
+        h('option', { value: 'mine' }, `Mi ámbito (${scopeName()})`), h('option', { value: 'all' }, 'Todo el dominio')); sel.value = v.all ? 'all' : 'mine'; return sel; })(),
+      h('button', { class: 'btn', onclick: loadRecycle }, icon('refresh', 14), 'Actualizar')]);
   const out = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px' } }, head);
   if (v.loading && !d) { out.append(h('div', { class: 'card empty' }, spinner(), ' Mirando la papelera de AD…')); return out; }
   if (v.error) { out.append(h('div', { class: 'err' }, v.error)); return out; }
   if (!d) return out;
-  out.append(statusCard(d.status));
+  out.append(statusCard(d.status, d.totalSeen));
   if (!d.status.canList) return out;
 
   const all = d.items;
@@ -86,7 +94,7 @@ export function renderRecycle() {
   const soon = all.filter(r => r.daysLeft != null && r.daysLeft <= 14);
   const setK = k => () => { v.kind = v.kind === k ? 'all' : k; v.tbl.page = 0; changed(); };
   out.append(h('div', { class: 'kpis' },
-    kpi(all.length, 'Borrados en tu ámbito', null, null, setK('all'), v.kind === 'all'),
+    kpi(all.length, v.all ? 'Borrados en el dominio' : 'Borrados en tu ámbito', null, null, setK('all'), v.kind === 'all'),
     kpi(users.length, 'Usuarios', null, null, setK('user'), v.kind === 'user'),
     kpi(pcs.length, 'Equipos', null, null, setK('computer'), v.kind === 'computer'),
     kpi(soon.length, 'Se purgan en 14 días', 'Restáuralos antes', soon.length ? 'warn' : null, setK('soon'), v.kind === 'soon')));
@@ -103,10 +111,10 @@ export function renderRecycle() {
     { id: 'tipo', label: 'Tipo', get: r => ({ t: KIND[r.kind] || r.kind }) },
     { id: 'borrado', label: 'Borrado', get: r => ({ t: r.deleted || '—', k: r.deletedIso || '' }) },
     { id: 'purga', label: 'Se purga', get: r => ({ t: r.purge ? `${r.purge} (${r.daysLeft} d)` : '—', k: String(r.daysLeft ?? 99999).padStart(6, '0'), tone: r.daysLeft != null && r.daysLeft <= 14 ? 'warn' : null }) },
-    { id: 'origen', label: 'OU de origen', get: r => ({ t: r.parentMissing ? `${r.lastParentPath} (ya no existe)` : r.lastParentPath, tone: r.parentMissing ? 'bad' : null }) },
+    { id: 'origen', label: 'OU de origen', get: r => ({ t: r.parentMissing ? `${r.lastParentPath} (ya no existe)` : r.inScope === false ? `${r.lastParentPath} (fuera de tu ámbito)` : r.lastParentPath, tone: r.parentMissing ? 'bad' : r.inScope === false ? 'neu' : null }) },
     { id: 'descripcion', label: 'Descripción', get: r => ({ t: r.description || '' }) },
     { id: 'acc', label: '', noExport: true, node: r => h('span', { class: 'row', style: { gap: '4px', justifyContent: 'flex-end', flexWrap: 'nowrap', whiteSpace: 'nowrap' } },
-      h('button', { class: 'btn sm pri', onclick: e => { e.stopPropagation(); restoreRows([r]); } }, icon('undo', 13), 'Restaurar'),
+      h('button', { class: 'btn sm pri', title: r.inScope === false ? 'Su OU está fuera de tu ámbito: se te pedirá una OU tuya' : null, onclick: e => { e.stopPropagation(); restoreRows([r]); } }, icon('undo', 13), 'Restaurar'),
       h('button', { class: 'btn sm', title: 'Restaurar en otra OU de tu ámbito…', 'aria-label': `Restaurar ${r.name} en otra OU`, onclick: async e => {
         e.stopPropagation();
         const t = await pickOu(`¿En qué OU restauro «${r.name}»?`);
@@ -126,7 +134,9 @@ export function renderRecycle() {
   ];
   out.append(dataTable(v.tbl, columns, rows, {
     toolbar,
-    emptyText: all.length ? 'Nada en este grupo.' : 'No hay usuarios ni equipos de tu ámbito en la papelera.',
+    emptyText: all.length ? 'Nada en este grupo.' : d.totalSeen
+      ? `Tu cuenta ve ${d.totalSeen} usuarios o equipos borrados en el dominio, pero ninguno estaba en una OU de tu ámbito. Elige «Todo el dominio» arriba para verlos.`
+      : 'Tu cuenta no ve ningún usuario ni equipo en la papelera. Si acabas de borrar uno y no sale, tu cuenta no tiene permiso de lectura sobre los objetos borrados (pide a un administrador del dominio «Listar contenido» y «Leer todas las propiedades» en CN=Deleted Objects).',
     countSuffix: d.hiddenOutside ? (d.hiddenOutside === 1 ? '1 borrado de fuera de tu ámbito no se muestra' : `${d.hiddenOutside} borrados de fuera de tu ámbito no se muestran`) : (d.truncated ? 'lista cortada por el máximo de resultados' : ''),
     exportTitle: 'Papelera de AD', exportable: true,
   }));
