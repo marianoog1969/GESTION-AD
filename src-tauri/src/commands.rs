@@ -444,8 +444,8 @@ pub async fn pwd_expiring(state: State<'_, AppState>, days: Option<i64>) -> R<Ve
 
 /// Usuarios y equipos borrados de tu ámbito que siguen en la papelera de reciclaje de AD.
 #[tauri::command]
-pub async fn recycle_list(state: State<'_, AppState>) -> R<adcore::recycle::RecycleList> {
-    client(&state).await?.recycle_list(&cfg(&state).managed_dns()).await
+pub async fn recycle_list(state: State<'_, AppState>, all: Option<bool>) -> R<adcore::recycle::RecycleList> {
+    client(&state).await?.recycle_list(&cfg(&state).managed_dns(), all.unwrap_or(false)).await
 }
 
 /// Restaura un objeto borrado en `target` (su OU de origen u otra), que tiene que estar en tu ámbito.

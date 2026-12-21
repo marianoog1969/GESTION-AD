@@ -315,7 +315,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '', undo = null) => audit.unshift({ id: Math.max(0, ...audit.map(a => a.id)) + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail, undo });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '1.5.0' }),
+  get_state: () => ({ config: cfg, domain: null, version: '1.5.1' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -491,16 +491,16 @@ const handlers = {
     for (let i = blKeys.length - 1; i >= 0; i--) if (blKeys[i].computerDn === dn) blKeys.splice(i, 1);
     logAudit('borrar', dn);
   },
-  recycle_list: async () => {
+  recycle_list: async ({ all } = {}) => {
     await wait(450);
     const status = { enabled: true, canList: true, lifetimeDays: RECYCLE_DAYS, container: `CN=Deleted Objects,${DOM}`, message: null };
-    const mine = recycle.filter(x => inScope(x.parent));
+    const mine = recycle.filter(x => all || inScope(x.parent));
     const items = mine.map(x => {
       const purge = x.deletedAt + RECYCLE_DAYS * day;
       return { dn: x.delDn, name: x.o.name, kind: x.o.kind, sam: x.o.sam, displayName: x.o.name, description: x.o.desc || null, deleted: fmt(x.deletedAt), deletedIso: new Date(x.deletedAt).toISOString(),
-        purge: fmt(purge), daysLeft: Math.max(0, Math.floor((purge - now) / day)), lastParent: x.parent, lastParentPath: [ouPath(x.parent), x.parent.split(',')[0].split('=')[1]].filter(Boolean).join(' › '), parentMissing: x.parentMissing, originalDn: x.o.dn };
+        purge: fmt(purge), daysLeft: Math.max(0, Math.floor((purge - now) / day)), lastParent: x.parent, lastParentPath: [ouPath(x.parent), x.parent.split(',')[0].split('=')[1]].filter(Boolean).join(' › '), parentMissing: x.parentMissing, inScope: inScope(x.parent), originalDn: x.o.dn };
     }).sort((a, b) => b.deletedIso.localeCompare(a.deletedIso));
-    return { status, items, truncated: false, hiddenOutside: recycle.length - mine.length };
+    return { status, items, truncated: false, hiddenOutside: recycle.length - mine.length, totalSeen: recycle.length };
   },
   recycle_restore: async ({ dn, target }) => {
     await wait(350);

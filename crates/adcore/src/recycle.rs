@@ -38,6 +38,8 @@ pub struct RecycleStatus {
     pub container: String,
     /// Explicación cuando algo falta (papelera desactivada, sin permiso…).
     pub message: Option<String>,
+    /// Objetos que AD dice que hay en «Deleted Objects» (aproximado), aunque no puedas verlos.
+    pub approx_children: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -55,6 +57,8 @@ pub struct DeletedObject {
     pub deleted_iso: Option<String>,
     pub purge: Option<String>,
     pub days_left: Option<i64>,
+    /// Su OU de origen está en tu ámbito (si no, solo se puede restaurar en una OU tuya).
+    pub in_scope: bool,
     /// OU donde estaba.
     pub last_parent: String,
     pub last_parent_path: String,
@@ -72,6 +76,8 @@ pub struct RecycleList {
     pub truncated: bool,
     /// Borrados de fuera de tu ámbito que no se muestran.
     pub hidden_outside: usize,
+    /// Usuarios y equipos borrados que tu cuenta ve en todo el dominio.
+    pub total_seen: usize,
 }
 
 /// «…\0ADEL:guid» marca un objeto borrado; en la OU de origen indica que la OU también lo está.
@@ -114,11 +120,15 @@ impl AdClient {
             _ => 180,
         };
         let container = self.deleted_container();
-        let can_list = self
-            .search_with_controls(&container, LdapScope::Base, "(objectClass=*)", &["1.1"], 1, show_deleted())
+        // Sin «Leer propiedades» en el contenedor, AD lo devuelve igualmente pero sin atributos: por eso se
+        // pide objectClass. Ver los objetos de dentro exige además «Listar contenido».
+        let probe = self
+            .search_with_controls(&container, LdapScope::Base, "(objectClass=*)", &["objectClass", "msDS-Approx-Immed-Subordinates"], 1, show_deleted())
             .await
-            .map(|(v, _)| !v.is_empty())
-            .unwrap_or(false);
+            .ok()
+            .and_then(|(v, _)| v.into_iter().next());
+        let can_list = probe.as_ref().is_some_and(|e| !e.all("objectClass").is_empty());
+        let approx = probe.as_ref().and_then(|e| e.first("msDS-Approx-Immed-Subordinates")).and_then(|v| v.parse().ok());
         let message = match (enabled, can_list) {
             (Some(false), _) => Some(
                 "La papelera de reciclaje de AD no está activada en este dominio. Sin ella, lo borrado queda solo como marca de exclusión, sin sus datos ni sus grupos, y no se restaura desde aquí. La activa un administrador del dominio (Centro de administración de Active Directory › Habilitar papelera de reciclaje, o Enable-ADOptionalFeature). Activarla no se puede deshacer y no recupera lo borrado antes.".into(),
@@ -129,14 +139,14 @@ impl AdClient {
             (None, true) => Some("No se pudo comprobar si la papelera está activada; se muestra lo que hay en Deleted Objects.".into()),
             _ => None,
         };
-        RecycleStatus { enabled, can_list, lifetime_days, container, message }
+        RecycleStatus { enabled, can_list, lifetime_days, container, message, approx_children: approx }
     }
 
-    /// Usuarios y equipos borrados cuya OU de origen está en tu ámbito.
-    pub async fn recycle_list(&self, managed: &[String]) -> Result<RecycleList> {
+    /// Usuarios y equipos borrados cuya OU de origen está en tu ámbito (con `all`, los de todo el dominio).
+    pub async fn recycle_list(&self, managed: &[String], all: bool) -> Result<RecycleList> {
         let status = self.recycle_status().await;
         if !status.can_list {
-            return Ok(RecycleList { status, items: Vec::new(), truncated: false, hidden_outside: 0 });
+            return Ok(RecycleList { status, items: Vec::new(), truncated: false, hidden_outside: 0, total_seen: 0 });
         }
         let f = "(&(isDeleted=TRUE)(!(isRecycled=TRUE))(|(objectClass=user)(objectClass=computer))(lastKnownParent=*))";
         let limit = self.max_results().max(5000);
@@ -145,26 +155,38 @@ impl AdClient {
         let mut parents: HashMap<String, bool> = HashMap::new();
         let mut items = Vec::new();
         let mut hidden = 0;
+        let total_seen = entries.len();
+        let mut status = status;
+        if total_seen == 0 {
+            status.message = Some(match status.approx_children {
+                Some(n) if n > 0 => format!(
+                    "AD dice que hay unos {n} objetos en Deleted Objects, pero tu cuenta no puede ver ninguno: falta el permiso «Listar contenido» y «Leer todas las propiedades» sobre CN=Deleted Objects. Por defecto solo lo tienen los administradores del dominio; un administrador te lo puede dar con dsacls (ver el manual, F1)."
+                ),
+                _ => "Tu cuenta no ve ningún usuario ni equipo en Deleted Objects. Si acabas de borrar uno, lo más probable es que te falte el permiso «Listar contenido» y «Leer todas las propiedades» sobre CN=Deleted Objects, que por defecto solo tienen los administradores del dominio (ver el manual, F1).".into(),
+            });
+        }
         for e in entries {
             let parent = e.first("lastKnownParent").unwrap_or_default().to_string();
             let parent_deleted = is_deleted_dn(&parent);
-            if parent_deleted || !decode::dn_is_under_any(&parent, managed) {
-                // Una OU borrada no está «en» el ámbito por su DN: no se puede saber de quién era.
+            // Una OU borrada no está «en» el ámbito por su DN: no se puede saber de quién era.
+            let in_scope = !parent_deleted && decode::dn_is_under_any(&parent, managed);
+            if !in_scope && !all {
                 hidden += 1;
                 continue;
             }
-            let exists = match parents.get(&parent.to_ascii_lowercase()) {
-                Some(v) => *v,
-                None => {
-                    let v = matches!(self.read(&parent, &["1.1"]).await, Ok(Some(_)));
-                    parents.insert(parent.to_ascii_lowercase(), v);
-                    v
-                }
-            };
-            items.push(to_item(&e, parent, !exists, status.lifetime_days));
+            let exists = !parent_deleted
+                && match parents.get(&parent.to_ascii_lowercase()) {
+                    Some(v) => *v,
+                    None => {
+                        let v = matches!(self.read(&parent, &["1.1"]).await, Ok(Some(_)));
+                        parents.insert(parent.to_ascii_lowercase(), v);
+                        v
+                    }
+                };
+            items.push(to_item(&e, parent, !exists, in_scope, status.lifetime_days));
         }
         items.sort_by(|a, b| b.deleted_iso.cmp(&a.deleted_iso));
-        Ok(RecycleList { status, items, truncated, hidden_outside: hidden })
+        Ok(RecycleList { status, items, truncated, hidden_outside: hidden, total_seen })
     }
 
     /// Restaura un objeto borrado en su OU de origen o en `target`. Devuelve el DN nuevo.
@@ -213,7 +235,7 @@ impl AdClient {
     }
 }
 
-fn to_item(e: &Entry, parent: String, parent_missing: bool, lifetime: i64) -> DeletedObject {
+fn to_item(e: &Entry, parent: String, parent_missing: bool, in_scope: bool, lifetime: i64) -> DeletedObject {
     let deleted: Option<DateTime<Utc>> = e.first("whenChanged").and_then(decode::gentime_to_utc);
     let purge = deleted.map(|d| d + Duration::days(lifetime));
     let name = e
@@ -231,7 +253,8 @@ fn to_item(e: &Entry, parent: String, parent_missing: bool, lifetime: i64) -> De
         deleted_iso: deleted.map(|d| d.to_rfc3339()),
         purge: purge.map(decode::fmt_local),
         days_left: purge.map(|p| (p - Utc::now()).num_days().max(0)),
-        last_parent_path: decode::ou_path(&format!("CN=x,{parent}")),
+        last_parent_path: if is_deleted_dn(&parent) { "OU borrada".into() } else { decode::ou_path(&format!("CN=x,{parent}")) },
+        in_scope,
         last_parent: parent,
         parent_missing,
         name,
