@@ -49,8 +49,7 @@ export function dataTable(st, columns, rows, opts = {}) {
   const drawInner = () => {
     const list = filteredRows(st, columns, rows);
     count.textContent = `${list.length}${list.length !== rows.length ? ` de ${rows.length}` : ''} resultado${list.length === 1 ? '' : 's'}${opts.countSuffix ? ' · ' + opts.countSuffix : ''}`;
-    if (!list.length) { box.replaceChildren(h('div', { class: 'empty' }, rows.length ? 'Ningún resultado con ese filtro.' : (opts.emptyText || 'Sin resultados.'))); pager.replaceChildren(); selBox.replaceChildren(); return; }
-    const pages = Math.ceil(list.length / PAGE);
+    const pages = Math.max(1, Math.ceil(list.length / PAGE));
     st.page = Math.min(st.page, pages - 1);
     const slice = list.slice(st.page * PAGE, (st.page + 1) * PAGE);
     const th = c => h('th', { scope: 'col', onclick: () => { st.sort = st.sort?.id === c.id ? { id: c.id, dir: -st.sort.dir } : { id: c.id, dir: 1 }; draw(); } },
@@ -64,14 +63,24 @@ export function dataTable(st, columns, rows, opts = {}) {
     let sel = null;
     if (ob) {
       if (!(st.multi instanceof Set)) st.multi = new Set();
+      // La selección se conserva aunque el filtro oculte filas (ver rowsel.js).
       const byDn = new Map(list.map(r => [r.dn, r]));
-      for (const dn of [...st.multi]) if (!byDn.has(dn)) st.multi.delete(dn);
+      const allByDn = new Map(rows.filter(r => r.dn).map(r => [r.dn, r]));
       sel = rowSelection(st, {
         keys: () => slice.map(r => r.dn),
-        rowOf: dn => { const r = byDn.get(dn); return r && { dn, name: ob.name(r), kind: ob.kind(r), inManaged: r.inManaged }; },
-        open: dn => opts.onOpen?.(byDn.get(dn)),
+        inView: dn => byDn.has(dn),
+        rowOf: dn => { const r = allByDn.get(dn); return r && { dn, name: ob.name(r), kind: ob.kind(r), inManaged: r.inManaged }; },
+        open: dn => opts.onOpen?.(allByDn.get(dn)),
         redraw: draw,
       });
+    }
+    if (!list.length) {
+      box.replaceChildren(h('div', { class: 'empty' }, rows.length ? 'Ningún resultado con ese filtro.' : (opts.emptyText || 'Sin resultados.')));
+      pager.replaceChildren(); selBox.replaceChildren(sel?.bar() || ''); return;
+    }
+    if (st.multi?.size) {
+      const n = st.multi.size, shown = list.filter(r => st.multi.has(r.dn)).length;
+      count.textContent += ` · ${n} seleccionado${n === 1 ? '' : 's'}${shown < n ? ` (${n - shown} no visible${n - shown === 1 ? '' : 's'})` : ''}`;
     }
     box.replaceChildren(h('div', { class: 'tbl-wrap' }, h('table', { class: 't' },
       h('thead', null, h('tr', null, sel ? sel.headCell() : null, columns.map(th))),
