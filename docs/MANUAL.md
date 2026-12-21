@@ -13,7 +13,8 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
-| 21/12/2026 | 1.5.1 | **Inicio carga mucho más rápido**: cada indicador se calcula aparte, todos a la vez, y aparece en cuanto está listo. Al abrir se ven los valores de la última vez (en gris, «Actualizando…») hasta que llegan los nuevos. Las búsquedas en varias OUs del ámbito van en paralelo. |
+| 21/12/2026 | 1.5.2 | **Inicio carga mucho más rápido**: cada indicador se calcula aparte, todos a la vez, y aparece en cuanto está listo. Al abrir se ven los valores de la última vez (en gris, «Actualizando…») hasta que llegan los nuevos. Las búsquedas en varias OUs del ámbito van en paralelo. |
+| 21/12/2026 | 1.5.1 | **Papelera**: si tu cuenta no puede ver lo borrado ya no sale «Puedes ver lo borrado» con la lista vacía; dice cuántos borrados hay que no ves y cómo pedir el permiso (manual). Selector **Mi ámbito / Todo el dominio**. |
 | 21/12/2026 | 1.5.0 | **Papelera**: usuarios y equipos borrados de tu ámbito que siguen en la papelera de reciclaje de AD, con fecha de borrado y de purga; **restaurar** a su OU o a otra, uno o varios a la vez, con su contraseña y sus grupos. El aviso de borrar trae **Ver en la Papelera**. |
 | 20/12/2026 | 1.4.0 | Tarjetas de Inicio **Cambios en AD · últimas 24 h** y **Contraseñas que caducan en 14 días**; botón **¿Desde dónde se bloquea?** (equipo de origen del bloqueo); pestaña **Acceso efectivo** (grupos anidados); **Hoja de entrega** de la cuenta en PDF para imprimir y firmar. |
 | 20/12/2026 | 1.3.0 | **PDF institucional** (portada azul, cabecera del centro, apartados) e **informe de salud en PDF**; **copia local** (las listas se abren al momento); **informes programados** a una carpeta; **deshacer desde el Registro**; pestaña **Historia** en la ficha; **avisos de Windows**; **editar campos** de varios usuarios a la vez. |
@@ -379,11 +380,23 @@ papelera está activada, si tu cuenta puede ver lo borrado y cuántos días lo g
 - Si ya hay un objeto con el mismo nombre en la OU de destino, AD no deja restaurarlo: elige otra OU.
 - Todo se hace por LDAP, sin PowerShell ni los servicios web de AD. Cada restauración queda en el **Registro**.
 
-**Permisos.** Por defecto solo los administradores del dominio ven el contenedor *Deleted Objects*. Si la consola
-dice que no tienes permiso, un administrador del dominio tiene que darte **lectura y listar contenido** en
-*CN=Deleted Objects* (con `dsacls`) y, para restaurar, el derecho **Reanimar marcas de exclusión** (*Reanimate
-Tombstones*) en el dominio, además de poder crear usuarios o equipos en la OU de destino. Los borrados de fuera de tu
-ámbito no se muestran (abajo se indica cuántos hay).
+- **Ámbito**: *Mi ámbito* muestra solo lo que estaba en tus OUs; *Todo el dominio* muestra todo lo que tu cuenta
+  puede ver. Lo de fuera de tu ámbito solo se puede restaurar en una OU tuya (la consola te la pide).
+
+**Permisos.** Por defecto solo los administradores del dominio ven lo que hay dentro de *Deleted Objects*. Si la
+Papelera sale vacía aunque acabas de borrar algo, o dice «Hay N borrados que tu cuenta no ve», a tu cuenta (o a tu
+grupo de administradores delegados) le falta ese permiso. Un administrador del dominio lo da así, en una consola
+(cmd) de un controlador de dominio, cambiando `DOMINIO\Grupo` por tu grupo:
+
+```
+dsacls "CN=Deleted Objects,DC=iipp,DC=int" /takeownership
+dsacls "CN=Deleted Objects,DC=iipp,DC=int" /G "DOMINIO\Grupo:LCRP"
+dsacls "DC=iipp,DC=int" /G "DOMINIO\Grupo:CA;Reanimate Tombstones"
+```
+
+La primera línea toma posesión del contenedor (sin eso no deja cambiar sus permisos). La segunda da **Listar
+contenido** y **Leer todas las propiedades** para ver lo borrado. La tercera da **Reanimar marcas de exclusión**, que
+hace falta para restaurar; además hay que poder crear usuarios o equipos en la OU de destino.
 
 ## Avisos y deshacer
 
