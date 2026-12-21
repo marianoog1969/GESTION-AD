@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 21/12/2026 | 1.5.5 | Quitada la **Papelera** (restaurar borrados): sin permiso sobre Deleted Objects no se podía usar. |
 | 21/12/2026 | 1.5.4 | **La selección se mantiene al cambiar de filtro**: marca equipos o usuarios con un filtro, cambia a otro y sigue marcando; se suman. La barra flotante dice cuántos no se ven, **Ver** muestra la lista completa (quitar uno a uno o vaciar) y las acciones se aplican a todos. |
 | 21/12/2026 | 1.5.2 | **Inicio carga mucho más rápido**: cada indicador se calcula aparte, todos a la vez, y aparece en cuanto está listo. Al abrir se ven los valores de la última vez (en gris, «Actualizando…») hasta que llegan los nuevos. Las búsquedas en varias OUs del ámbito van en paralelo. |
 | 21/12/2026 | 1.5.1 | **Papelera**: si tu cuenta no puede ver lo borrado ya no sale «Puedes ver lo borrado» con la lista vacía; dice cuántos borrados hay que no ves y cómo pedir el permiso (manual). Selector **Mi ámbito / Todo el dominio**. |
@@ -284,8 +285,7 @@ Tres sitios: clic derecho › **Borrar…**, el botón rojo **Borrar…** de la 
 - Solo dentro de tu ámbito, y solo si tu delegación en esa OU incluye «Eliminar» (o «Eliminar subárbol» para
   equipos con objetos dentro, como claves BitLocker). Si no, AD lo rechaza y la consola te dice el motivo.
 - No se puede borrar tu propia cuenta ni objetos críticos del sistema.
-- Lo borrado se recupera desde la **Papelera** (ver abajo) si el dominio tiene activada la papelera de reciclaje
-  de AD y tu cuenta tiene permiso. Si dudas, deshabilita o usa la limpieza en dos pasos.
+- No se deshace desde la consola. Si dudas, deshabilita o usa la limpieza en dos pasos.
 - Al borrar un equipo se pierden sus claves BitLocker y LAPS guardadas en AD; para volver a usarlo hay que unirlo
   de nuevo al dominio. Cada borrado queda en el registro de auditoría.
 
@@ -374,40 +374,6 @@ avisa en rojo. La lista abierta se vuelve a comprobar cada pocos minutos y al vo
 
 En **Ajustes › Copia local** se activa o desactiva, se elige cada cuánto comprobar y se puede **Vaciar**. No guarda
 contraseñas LAPS ni claves BitLocker.
-
-## Papelera
-
-**Papelera** (barra lateral, en *Seguridad y equipos*, o «papelera» en Ctrl+K) muestra los usuarios y equipos
-borrados cuya OU de origen está en tu ámbito y que siguen en la papelera de reciclaje de AD. Arriba se ve si la
-papelera está activada, si tu cuenta puede ver lo borrado y cuántos días lo guarda AD antes de purgarlo.
-
-- La lista trae nombre, cuenta, tipo, fecha de borrado, **fecha de purga** (en ámbar si quedan 14 días o menos),
-  OU de origen y descripción. Los indicadores de arriba filtran por usuarios, equipos o «se purgan en 14 días».
-- **Restaurar** devuelve el objeto a su OU de origen con su contraseña, sus grupos y todos sus atributos. Si
-  estaba deshabilitado, sigue deshabilitado. El botón de la carpeta, a su derecha, lo restaura en otra OU de tu ámbito.
-- Para varios: marca las casillas (o **Marcar todos**) y pulsa **Restaurar los marcados** o **Marcados en otra OU…**.
-  Siempre se confirma con la lista y se ve el progreso.
-- Si la OU de origen ya no existe, sale en rojo y la consola pide la OU de destino.
-- Si ya hay un objeto con el mismo nombre en la OU de destino, AD no deja restaurarlo: elige otra OU.
-- Todo se hace por LDAP, sin PowerShell ni los servicios web de AD. Cada restauración queda en el **Registro**.
-
-- **Ámbito**: *Mi ámbito* muestra solo lo que estaba en tus OUs; *Todo el dominio* muestra todo lo que tu cuenta
-  puede ver. Lo de fuera de tu ámbito solo se puede restaurar en una OU tuya (la consola te la pide).
-
-**Permisos.** Por defecto solo los administradores del dominio ven lo que hay dentro de *Deleted Objects*. Si la
-Papelera sale vacía aunque acabas de borrar algo, o dice «Hay N borrados que tu cuenta no ve», a tu cuenta (o a tu
-grupo de administradores delegados) le falta ese permiso. Un administrador del dominio lo da así, en una consola
-(cmd) de un controlador de dominio, cambiando `DOMINIO\Grupo` por tu grupo:
-
-```
-dsacls "CN=Deleted Objects,DC=iipp,DC=int" /takeownership
-dsacls "CN=Deleted Objects,DC=iipp,DC=int" /G "DOMINIO\Grupo:LCRP"
-dsacls "DC=iipp,DC=int" /G "DOMINIO\Grupo:CA;Reanimate Tombstones"
-```
-
-La primera línea toma posesión del contenedor (sin eso no deja cambiar sus permisos). La segunda da **Listar
-contenido** y **Leer todas las propiedades** para ver lo borrado. La tercera da **Reanimar marcas de exclusión**, que
-hace falta para restaurar; además hay que poder crear usuarios o equipos en la OU de destino.
 
 ## Avisos y deshacer
 

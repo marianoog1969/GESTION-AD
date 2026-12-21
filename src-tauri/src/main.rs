@@ -67,8 +67,6 @@ fn main() {
             commands::pwd_expiring,
             commands::home_part,
             commands::handover_pdf,
-            commands::recycle_list,
-            commands::recycle_restore,
             commands::open_export,
             commands::reveal_export,
             commands::laps_list,
