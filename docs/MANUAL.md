@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 21/12/2026 | 1.5.0 | **Papelera**: usuarios y equipos borrados de tu ámbito que siguen en la papelera de reciclaje de AD, con fecha de borrado y de purga; **restaurar** a su OU o a otra, uno o varios a la vez, con su contraseña y sus grupos. El aviso de borrar trae **Ver en la Papelera**. |
 | 20/12/2026 | 1.4.0 | Tarjetas de Inicio **Cambios en AD · últimas 24 h** y **Contraseñas que caducan en 14 días**; botón **¿Desde dónde se bloquea?** (equipo de origen del bloqueo); pestaña **Acceso efectivo** (grupos anidados); **Hoja de entrega** de la cuenta en PDF para imprimir y firmar. |
 | 20/12/2026 | 1.3.0 | **PDF institucional** (portada azul, cabecera del centro, apartados) e **informe de salud en PDF**; **copia local** (las listas se abren al momento); **informes programados** a una carpeta; **deshacer desde el Registro**; pestaña **Historia** en la ficha; **avisos de Windows**; **editar campos** de varios usuarios a la vez. |
 | 17/12/2026 | 1.2.0 | Barra flotante al seleccionar, tarjeta al pasar el ratón, **Agrupar por** en las listas, ficha con franja de color y aro de estado, **acciones en Ctrl+K**. |
@@ -264,8 +265,8 @@ Tres sitios: clic derecho › **Borrar…**, el botón rojo **Borrar…** de la 
 - Solo dentro de tu ámbito, y solo si tu delegación en esa OU incluye «Eliminar» (o «Eliminar subárbol» para
   equipos con objetos dentro, como claves BitLocker). Si no, AD lo rechaza y la consola te dice el motivo.
 - No se puede borrar tu propia cuenta ni objetos críticos del sistema.
-- No se deshace desde la consola: solo se recupera si el dominio tiene la papelera de reciclaje de AD.
-  Si dudas, deshabilita o usa la limpieza en dos pasos.
+- Lo borrado se recupera desde la **Papelera** (ver abajo) si el dominio tiene activada la papelera de reciclaje
+  de AD y tu cuenta tiene permiso. Si dudas, deshabilita o usa la limpieza en dos pasos.
 - Al borrar un equipo se pierden sus claves BitLocker y LAPS guardadas en AD; para volver a usarlo hay que unirlo
   de nuevo al dominio. Cada borrado queda en el registro de auditoría.
 
@@ -354,6 +355,28 @@ avisa en rojo. La lista abierta se vuelve a comprobar cada pocos minutos y al vo
 
 En **Ajustes › Copia local** se activa o desactiva, se elige cada cuánto comprobar y se puede **Vaciar**. No guarda
 contraseñas LAPS ni claves BitLocker.
+
+## Papelera
+
+**Papelera** (barra lateral, en *Seguridad y equipos*, o «papelera» en Ctrl+K) muestra los usuarios y equipos
+borrados cuya OU de origen está en tu ámbito y que siguen en la papelera de reciclaje de AD. Arriba se ve si la
+papelera está activada, si tu cuenta puede ver lo borrado y cuántos días lo guarda AD antes de purgarlo.
+
+- La lista trae nombre, cuenta, tipo, fecha de borrado, **fecha de purga** (en ámbar si quedan 14 días o menos),
+  OU de origen y descripción. Los indicadores de arriba filtran por usuarios, equipos o «se purgan en 14 días».
+- **Restaurar** devuelve el objeto a su OU de origen con su contraseña, sus grupos y todos sus atributos. Si
+  estaba deshabilitado, sigue deshabilitado. El botón de la carpeta, a su derecha, lo restaura en otra OU de tu ámbito.
+- Para varios: marca las casillas (o **Marcar todos**) y pulsa **Restaurar los marcados** o **Marcados en otra OU…**.
+  Siempre se confirma con la lista y se ve el progreso.
+- Si la OU de origen ya no existe, sale en rojo y la consola pide la OU de destino.
+- Si ya hay un objeto con el mismo nombre en la OU de destino, AD no deja restaurarlo: elige otra OU.
+- Todo se hace por LDAP, sin PowerShell ni los servicios web de AD. Cada restauración queda en el **Registro**.
+
+**Permisos.** Por defecto solo los administradores del dominio ven el contenedor *Deleted Objects*. Si la consola
+dice que no tienes permiso, un administrador del dominio tiene que darte **lectura y listar contenido** en
+*CN=Deleted Objects* (con `dsacls`) y, para restaurar, el derecho **Reanimar marcas de exclusión** (*Reanimate
+Tombstones*) en el dominio, además de poder crear usuarios o equipos en la OU de destino. Los borrados de fuera de tu
+ámbito no se muestran (abajo se indica cuántos hay).
 
 ## Avisos y deshacer
 

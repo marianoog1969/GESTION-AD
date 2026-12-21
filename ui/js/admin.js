@@ -122,7 +122,8 @@ export async function deleteObjects(items) {
   }
   const g = items.every(o => o.kind === 'user') ? 'as' : 'os';
   toast(n === 1 && done.length ? `${items[0].name} borrad${ending(items[0])}` : `${done.length} de ${n} borrad${g}${prog?.cancelled ? ' · cancelado' : ''}${errs.length ? ' · ' + errSummary(errs) : ''}`,
-    { bad: !done.length && errs.length > 0 });
+    { bad: !done.length && errs.length > 0, ...(done.length ? { action: { label: 'Ver en la Papelera', icon: 'undo', fn: () => document.querySelector('[data-nav="papelera"]')?.click() } } : {}) });
+  if (S.recycle) S.recycle.data = null;
   await reload();
 }
 
