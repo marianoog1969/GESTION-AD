@@ -41,6 +41,16 @@ pub struct DomainInfo {
     pub connect_ms: u128,
 }
 
+/// Resultado de una parte del resumen de Inicio.
+#[derive(Debug, Clone, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomePart {
+    pub metrics: Vec<health::Metric>,
+    /// Solo en la parte «pwd»: contraseñas que caducan en 14 días (o caducadas hace menos de 30).
+    pub expiring: Option<Vec<crate::insight::Expiring>>,
+    pub truncated: bool,
+}
+
 #[derive(Clone)]
 pub struct AdClient {
     ldap: Ldap,
@@ -339,20 +349,25 @@ impl AdClient {
         })
     }
 
-    /// Busca en todas las bases y junta los resultados sin repetir.
+    /// Busca en todas las bases a la vez (una petición paginada por base sobre la misma conexión)
+    /// y junta los resultados sin repetir.
     async fn search_bases(&self, bases: &[(String, LdapScope)], filter: &str, attrs: Vec<String>, limit: usize) -> Result<(Vec<Entry>, bool)> {
+        let runs = bases.iter().map(|(base, scope)| search_on(&self.ldap, base, *scope, filter, attrs.clone(), self.page_size, limit, Vec::new()));
         let mut out: Vec<Entry> = Vec::new();
         let mut seen = std::collections::HashSet::new();
         let mut truncated = false;
-        for (base, scope) in bases {
-            let left = limit.saturating_sub(out.len());
-            if left == 0 {
-                truncated = true;
-                break;
-            }
-            let (v, t) = search_on(&self.ldap, base, *scope, filter, attrs.clone(), self.page_size, left, Vec::new()).await?;
+        for r in futures::future::join_all(runs).await {
+            let (v, t) = r?;
             truncated |= t;
-            out.extend(v.into_iter().filter(|e| seen.insert(e.dn.to_ascii_lowercase())));
+            for e in v {
+                if out.len() >= limit {
+                    truncated = true;
+                    break;
+                }
+                if seen.insert(e.dn.to_ascii_lowercase()) {
+                    out.push(e);
+                }
+            }
         }
         Ok((out, truncated))
     }
@@ -1185,6 +1200,74 @@ impl AdClient {
             attention,
             truncated: t1 || t2 || t3,
         })
+    }
+
+    /// Una parte del resumen de Inicio. Cada parte es una búsqueda pequeña con el filtro hecho en el
+    /// controlador (solo vuelven los objetos que cuentan) y pide solo los atributos que necesita, para que
+    /// Inicio pinte cada indicador en cuanto llega sin esperar al análisis completo de «Salud del ámbito».
+    pub async fn home_part(&self, part: &str, managed: &[String], inactive_days: i64) -> Result<HomePart> {
+        let bases = self.bases_for(&Scope::Managed, managed)?;
+        let now = chrono::Utc::now();
+        let n = inactive_days.max(1);
+        let enabled = format!("(!(userAccountControl:{}:={}))", filter::MATCH_BIT_AND, uac::ACCOUNTDISABLE);
+        let users = "(objectCategory=person)(objectClass=user)";
+        let idle_ft = decode::utc_to_filetime(now - chrono::Duration::days(n));
+        let idle_gt = decode::utc_to_gentime(now - chrono::Duration::days(n));
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<String>>();
+        let (filter, attrs, ids, kind): (String, Vec<String>, &[&str], ObjectKind) = match part {
+            "locked" => (
+                format!("(&{users}{enabled}(lockoutTime>=1))"),
+                v(&["objectClass", "cn", "displayName", "sAMAccountName", "userAccountControl", "msDS-User-Account-Control-Computed", "lockoutTime"]),
+                &["u_locked"],
+                ObjectKind::User,
+            ),
+            "pwd" => (
+                format!("(&{users}{enabled}(!(userAccountControl:{}:={})))", filter::MATCH_BIT_AND, uac::DONT_EXPIRE_PASSWORD),
+                v(&["objectClass", "cn", "displayName", "sAMAccountName", "mail", "userAccountControl", "msDS-User-Account-Control-Computed", "msDS-UserPasswordExpiryTimeComputed"]),
+                &["u_pwd_soon", "u_pwd_expired"],
+                ObjectKind::User,
+            ),
+            "u_inactive" => (
+                format!("(&{users}{enabled}(lastLogonTimestamp<={idle_ft}))"),
+                v(&["objectClass", "cn", "displayName", "sAMAccountName", "userAccountControl", "lastLogonTimestamp", "whenCreated"]),
+                &["u_inactive"],
+                ObjectKind::User,
+            ),
+            "c_inactive" => (
+                format!("(&(objectCategory=computer){enabled}(|(lastLogonTimestamp<={idle_ft})(&(!(lastLogonTimestamp=*))(whenCreated<={idle_gt}))))"),
+                v(&["objectClass", "cn", "sAMAccountName", "userAccountControl", "lastLogonTimestamp", "whenCreated"]),
+                &["c_inactive"],
+                ObjectKind::Computer,
+            ),
+            "c_no_laps" => {
+                let have = self.schema_has(&[laps::A_WIN_EXP, laps::A_LEGACY_EXP]).await;
+                let present: Vec<&str> = [laps::A_WIN_EXP, laps::A_LEGACY_EXP].into_iter().zip(have).filter(|(_, h)| *h).map(|(a, _)| a).collect();
+                if present.is_empty() {
+                    return Ok(HomePart::default());
+                }
+                let none: String = present.iter().map(|a| format!("(!({a}=*))")).collect();
+                let mut a = v(&["objectClass", "cn", "sAMAccountName", "userAccountControl", "operatingSystem", "operatingSystemVersion"]);
+                a.extend(present.iter().map(|s| s.to_string()));
+                (format!("(&(objectCategory=computer){enabled}{none})"), a, &["c_no_laps"], ObjectKind::Computer)
+            }
+            _ => return Err(AdError::Query(format!("parte de Inicio desconocida: {part}"))),
+        };
+        let (entries, truncated) = self.search_bases(&bases, &filter, attrs, self.max_results).await?;
+        let none: Vec<Entry> = Vec::new();
+        let bl = std::collections::HashSet::new();
+        let (u, c) = if kind == ObjectKind::User { (&entries, &none) } else { (&none, &entries) };
+        let sections = health::compute(&health::Inputs {
+            users: u,
+            computers: c,
+            groups: &none,
+            empty_groups: &none,
+            bitlocker_pcs: &bl,
+            inactive_days: n,
+            has_laps_schema: part == "c_no_laps",
+        });
+        let metrics = sections.into_iter().flat_map(|s| s.metrics).filter(|m| ids.contains(&m.id)).collect();
+        let expiring = (part == "pwd").then(|| crate::insight::expiring_from(&entries, 14, now));
+        Ok(HomePart { metrics, expiring, truncated })
     }
 
     // ------------------------------------------------------------------ BitLocker

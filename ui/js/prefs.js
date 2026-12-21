@@ -8,6 +8,7 @@ const DEFAULTS = {
   accent: 'azul',         // color de acento (tema estándar)
   sideMini: false,        // barra lateral plegada a iconos
   trend: {},              // recuentos de Inicio por día: { 'AAAA-MM-DD': { id: n } } (para los minigráficos)         // normal | cis (tema institucional)
+  homeSnap: null,         // último resumen de Inicio (recuentos y listas cortas) para enseñarlo al abrir mientras se actualiza
   centre: '',             // nombre del centro en la banda del tema institucional
   centreOrg: '',
   fontSize: 14,           // 12–17

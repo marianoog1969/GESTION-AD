@@ -228,16 +228,24 @@ impl AdClient {
             return Err(AdError::Query("todavía no has elegido la OU que administras".into()));
         }
         let since = Utc::now() - chrono::Duration::hours(hours);
-        let f = format!(
-            "(&(whenChanged>={})(|(objectCategory=person)(objectCategory=computer)(objectCategory=group)))",
+        // Los metadatos de replicación son atributos construidos: el DC los calcula objeto a objeto. Los de
+        // valores (altas y bajas en `member`) solo interesan en grupos y pueden ser enormes, así que se piden
+        // aparte y solo para grupos. Todas las búsquedas van a la vez.
+        let f_obj = format!(
+            "(&(whenChanged>={})(|(objectCategory=person)(objectCategory=computer)))",
             decode::utc_to_gentime(since)
         );
-        let attrs = ["objectClass", "cn", "displayName", "whenChanged", "msDS-ReplAttributeMetaData", "msDS-ReplValueMetaData"];
+        let f_grp = format!("(&(whenChanged>={})(objectCategory=group))", decode::utc_to_gentime(since));
+        let a_obj: &[&str] = &["objectClass", "cn", "displayName", "whenChanged", "msDS-ReplAttributeMetaData"];
+        let a_grp: &[&str] = &["objectClass", "cn", "displayName", "whenChanged", "msDS-ReplAttributeMetaData", "msDS-ReplValueMetaData"];
+        let runs = managed
+            .iter()
+            .flat_map(|base| [(base, f_obj.as_str(), a_obj), (base, f_grp.as_str(), a_grp)])
+            .map(|(base, f, a)| self.search_entries(base, LdapScope::Subtree, f, a, 500));
         let mut out = Vec::new();
         let mut seen = HashSet::new();
-        for base in managed {
-            let (v, _) = self.search_entries(base, LdapScope::Subtree, &f, &attrs, 500).await?;
-            for e in v {
+        for r in futures::future::join_all(runs).await {
+            for e in r?.0 {
                 if seen.insert(e.dn.to_lowercase()) {
                     if let Some(c) = change_of(&e, since) {
                         out.push(c);
@@ -370,32 +378,35 @@ impl AdClient {
             n = uac::DONT_EXPIRE_PASSWORD
         );
         let attrs = ["cn", "displayName", "sAMAccountName", "mail", "msDS-UserPasswordExpiryTimeComputed"];
-        let now = Utc::now();
-        let mut out = Vec::new();
+        let runs = managed.iter().map(|base| self.search_entries(base, LdapScope::Subtree, &f, &attrs, 20_000));
+        let mut all = Vec::new();
         let mut seen = HashSet::new();
-        for base in managed {
-            let (v, _) = self.search_entries(base, LdapScope::Subtree, &f, &attrs, 20_000).await?;
-            for e in v {
-                if !seen.insert(e.dn.to_lowercase()) {
-                    continue;
-                }
-                let Some(exp) = e.first("msDS-UserPasswordExpiryTimeComputed").and_then(decode::filetime_to_utc) else { continue };
-                let left = days_left(exp, now);
-                if left <= days && left > -30 {
-                    out.push(Expiring {
-                        dn: e.dn.clone(),
-                        name: e.first("displayName").or_else(|| e.first("cn")).unwrap_or(&e.dn).to_string(),
-                        sam: e.first("sAMAccountName").unwrap_or_default().to_string(),
-                        mail: e.first("mail").unwrap_or_default().to_string(),
-                        days: left,
-                        expires: exp.to_rfc3339(),
-                    });
-                }
-            }
+        for r in futures::future::join_all(runs).await {
+            all.extend(r?.0.into_iter().filter(|e| seen.insert(e.dn.to_lowercase())));
         }
-        out.sort_by(|a, b| a.days.cmp(&b.days).then(a.name.cmp(&b.name)));
-        Ok(out)
+        Ok(expiring_from(&all, days, Utc::now()))
     }
+}
+
+/// Usuarios cuya contraseña caduca en `days` días o caducó hace menos de 30, el más urgente primero.
+pub fn expiring_from(entries: &[Entry], days: i64, now: DateTime<Utc>) -> Vec<Expiring> {
+    let mut out: Vec<Expiring> = entries
+        .iter()
+        .filter_map(|e| {
+            let exp = e.first("msDS-UserPasswordExpiryTimeComputed").and_then(decode::filetime_to_utc)?;
+            let left = days_left(exp, now);
+            (left <= days && left > -30).then(|| Expiring {
+                dn: e.dn.clone(),
+                name: e.first("displayName").or_else(|| e.first("cn")).unwrap_or(&e.dn).to_string(),
+                sam: e.first("sAMAccountName").unwrap_or_default().to_string(),
+                mail: e.first("mail").unwrap_or_default().to_string(),
+                days: left,
+                expires: exp.to_rfc3339(),
+            })
+        })
+        .collect();
+    out.sort_by(|a, b| a.days.cmp(&b.days).then(a.name.cmp(&b.name)));
+    out
 }
 
 #[cfg(test)]

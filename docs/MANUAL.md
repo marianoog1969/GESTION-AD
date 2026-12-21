@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 21/12/2026 | 1.5.2 | **Inicio carga mucho más rápido**: cada indicador se calcula aparte, todos a la vez, y aparece en cuanto está listo. Al abrir se ven los valores de la última vez (en gris, «Actualizando…») hasta que llegan los nuevos. Las búsquedas en varias OUs del ámbito van en paralelo. |
 | 21/12/2026 | 1.5.1 | **Papelera**: si tu cuenta no puede ver lo borrado ya no sale «Puedes ver lo borrado» con la lista vacía; dice cuántos borrados hay que no ves y cómo pedir el permiso (manual). Selector **Mi ámbito / Todo el dominio**. |
 | 21/12/2026 | 1.5.0 | **Papelera**: usuarios y equipos borrados de tu ámbito que siguen en la papelera de reciclaje de AD, con fecha de borrado y de purga; **restaurar** a su OU o a otra, uno o varios a la vez, con su contraseña y sus grupos. El aviso de borrar trae **Ver en la Papelera**. |
 | 20/12/2026 | 1.4.0 | Tarjetas de Inicio **Cambios en AD · últimas 24 h** y **Contraseñas que caducan en 14 días**; botón **¿Desde dónde se bloquea?** (equipo de origen del bloqueo); pestaña **Acceso efectivo** (grupos anidados); **Hoja de entrega** de la cuenta en PDF para imprimir y firmar. |
@@ -77,6 +78,12 @@ inactivos y equipos sin LAPS. Pulsa un indicador para ver la lista.
 El indicador de cuentas bloqueadas va en grande y el resto en tarjetas más pequeñas. Cada indicador lleva un **minigráfico** con su evolución en las dos últimas semanas y cuánto ha subido o
 bajado en 7 días. Los recuentos se guardan en este equipo cada vez que abres Inicio, así que el gráfico se va
 completando con los días.
+
+**Carga rápida.** Inicio no analiza todo el ámbito de golpe: cada indicador hace su propia búsqueda pequeña
+(el controlador solo devuelve las cuentas que cuentan) y todas van a la vez, así que cada tarjeta aparece en
+cuanto su dato está listo. Mientras tanto ves los valores de la última vez en gris con «Actualizando…»; arriba
+pone de qué hora son. Si una tarjeta no se puede calcular, lo dice al pasar el ratón y el resto sigue. Al
+pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis completo.
 
 - **Bloqueadas ahora** tiene un botón **Desbloquear** por cuenta y otro para desbloquearlas todas.
 - **Actividad reciente** muestra lo último del registro.
