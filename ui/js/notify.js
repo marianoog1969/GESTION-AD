@@ -6,6 +6,7 @@ import { prefs } from './prefs.js';
 import { openDetail } from './detail.js';
 import { unlockObj } from './admin.js';
 import { showMenu } from './ctxmenu.js';
+import { loadLockLog, originOf } from './lockouts.js';
 
 const N = () => (S.notes ||= { list: [], seen: null, unread: 0, timer: null, last: null, error: null, running: false });
 
@@ -36,9 +37,12 @@ export async function check() {
     n.seen = new Set(now.keys());
     n.current = [...now.values()];
     n.last = new Date(); n.error = null;
+    // El aviso dice desde qué equipo, si el controlador principal responde pronto.
+    if (fresh.length) await Promise.race([loadLockLog({ force: true }), new Promise(r => setTimeout(r, 10000))]);
+    for (const f of fresh) f.from = originOf(f.account)?.caller || '';
     if (fresh.length && prefs().winNotify?.locked) {
       winNotify(fresh.length === 1 ? 'Cuenta bloqueada' : `${fresh.length} cuentas bloqueadas nuevas`,
-        fresh.length === 1 ? `${fresh[0].name} (${fresh[0].account}) se ha bloqueado.` : fresh.slice(0, 5).map(f => f.name).join(', '));
+        fresh.length === 1 ? `${fresh[0].name} (${fresh[0].account}) se ha bloqueado${fresh[0].from ? ` desde ${fresh[0].from}` : ''}.` : fresh.slice(0, 5).map(f => f.name).join(', '));
     }
     await checkLaps(n);
     if (fresh.length) {
@@ -46,7 +50,7 @@ export async function check() {
       n.list = n.list.slice(0, 50);
       n.unread = n.list.filter(x => x.unread).length;
       if (S.home) S.home.stale = true;
-      toast(fresh.length === 1 ? `Cuenta bloqueada: ${fresh[0].name}` : `${fresh.length} cuentas bloqueadas nuevas`, {
+      toast(fresh.length === 1 ? `Cuenta bloqueada: ${fresh[0].name}${fresh[0].from ? ` (desde ${fresh[0].from})` : ''}` : `${fresh.length} cuentas bloqueadas nuevas`, {
         bad: true,
         action: fresh.length === 1 ? { label: 'Ver', fn: () => openDetail(fresh[0].dn) } : { label: 'Ver', fn: () => openBell() },
       });
@@ -94,7 +98,7 @@ function openBell(anchor) {
   if (n.error) items.push({ header: `Última comprobación con error: ${n.error}` });
   if (!n.list.length) items.push({ header: n.current?.length ? `Ninguna nueva. Bloqueadas ahora: ${n.current.length}` : 'Ninguna cuenta bloqueada nueva.' });
   for (const x of n.list.slice(0, 12)) {
-    items.push({ label: `${x.unread ? '● ' : ''}${x.name} · ${fmtDate(x.at).split(' ')[1] || ''}`, icon: 'lock', onclick: () => openDetail(x.dn) });
+    items.push({ label: `${x.unread ? '● ' : ''}${x.name}${x.from ? ` · ${x.from}` : ''} · ${fmtDate(x.at).split(' ')[1] || ''}`, icon: 'lock', onclick: () => openDetail(x.dn) });
   }
   const stillLocked = n.list.filter(x => n.seen?.has(x.dn.toLowerCase()));
   if (stillLocked.length) items.push('sep', { label: `Desbloquear las ${stillLocked.length} de la lista`, icon: 'unlock', onclick: async () => { for (const x of stillLocked) await unlockObj(x); check(); } });

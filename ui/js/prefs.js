@@ -19,7 +19,8 @@ const DEFAULTS = {
   notifyMinutes: 5,
   winNotify: { locked: true, laps: true, failed: true }, // avisos en el escritorio de Windows
   schedules: [],          // informes programados: [{ id, name, source, format, freq, day, at, folder, skipEmpty, on, last }]
-  views: [],              // vistas guardadas: [{ id, name, kind, spec, presetId, columns, sort, colf, quick }]
+  views: [],              // filtros guardados: [{ id, name, kind, spec, presetId, columns, sort, colf, quick, pinned, usedAt }]
+  savedMigrated: false,   // las consultas de «Mis consultas» (hasta la 1.5) ya se pasaron a filtros
   templates: [],          // plantillas de alta: [{ id, name, parent, parentLabel, fields: {}, groups: [{ dn, name }], enabled, mustChange }]
 };
 
@@ -78,12 +79,20 @@ export function resetColWidths(kind) {
   setPref('widths', w);
 }
 
-// ---------------------------------------------------------------- vistas guardadas
+// ---------------------------------------------------------------- filtros guardados
 export const views = () => P.views || [];
 
+/** Guarda un filtro nuevo o sustituye al que tiene el mismo id (o el mismo nombre y tipo). Devuelve el guardado. */
 export function saveView(v) {
-  const list = views().filter(x => x.name.toLowerCase() !== v.name.toLowerCase());
-  setPref('views', [...list, { ...v, id: v.id || `v${Date.now()}` }].sort((a, b) => a.name.localeCompare(b.name)));
+  const out = { ...v, id: v.id || `v${Date.now()}` };
+  const list = views().filter(x => x.id !== out.id && !(x.kind === out.kind && x.name.toLowerCase() === out.name.toLowerCase()));
+  setPref('views', [...list, out].sort((a, b) => a.name.localeCompare(b.name)));
+  return out;
+}
+
+/** Cambia algún dato de un filtro (nombre, fijado, último uso) sin tocar lo demás. */
+export function patchView(id, patch) {
+  setPref('views', views().map(v => (v.id === id ? Object.assign(v, patch) : v)).sort((a, b) => a.name.localeCompare(b.name)));
 }
 
 export function deleteView(id) {

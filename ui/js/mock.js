@@ -315,7 +315,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '', undo = null) => audit.unshift({ id: Math.max(0, ...audit.map(a => a.id)) + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail, undo });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '1.5.5' }),
+  get_state: () => ({ config: cfg, domain: null, version: '1.6.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -672,25 +672,46 @@ handlers.recent_changes = async () => {
     L(u('Sara Ibáñez Crespo'), 410, ['telephoneNumber', 'mobile'], null, 'DC02'),
   ].filter(Boolean);
 };
+// Inicios erróneos y bloqueos ficticios. Con ?sinregistro en la dirección se simula no poder leer los registros.
+const agoIso = min => new Date(now - min * 60000).toISOString();
+const NO_LOG = new URLSearchParams(location.search).has('sinregistro');
+const DENIED = 'Permiso denegado: no tienes permiso para leer el registro de seguridad de dc01.corp.local';
+const BAD = { 0: [4, 5, 'DC01', 'PC-NOR-007'], 5: [38, 2, 'DC02', null], 8: [190, 3, 'DC01', 'PC-NOR-011'], 11: [610, 1, 'DC02', null], 15: [60 * 30, 4, 'DC01', 'PC-NOR-007'], 18: [60 * 80, 1, 'DC02', null] };
+const lockEvents = () => [[0, 4, 'PC-NOR-007'], [8, 185, 'PC-NOR-011'], [15, 60 * 30, 'PC-NOR-007'], [0, 3 * 1440 + 12, 'PC-NOR-007'], [15, 4 * 1440, 'PC-NOR-002']]
+  .map(([i, m, caller]) => ({ at: agoIso(m), account: users[i].sam, caller, dc: 'DC01' }));
+handlers.bad_logons = async ({ hours }) => {
+  await wait(500);
+  const rows = users.map((u, i) => ({ u, b: BAD[i] })).filter(({ u, b }) => inScope(u.dn) && (u.locked || (b && b[0] <= hours * 60)))
+    .map(({ u, b }) => ({ dn: u.dn, name: u.name, sam: u.sam, locked: u.locked, lockedAt: u.locked ? agoIso(b?.[0] || 5) : null, disabled: u.disabled, lastBad: b ? agoIso(b[0]) : null, lastBadDc: b?.[2] || 'DC01', count: b?.[1] || 0 }));
+  return { rows: rows.sort((a, b) => b.locked - a.locked || (a.lastBad < b.lastBad ? 1 : -1)), dcs: 3, silent: ['DC03'] };
+};
+handlers.lockout_log = async ({ days }) => {
+  await wait(900);
+  if (NO_LOG) return { pdc: 'dc01.corp.local', events: [], error: DENIED, complete: false };
+  return { pdc: 'dc01.corp.local', events: lockEvents().filter(e => now - new Date(e.at) < days * day), error: null, complete: true };
+};
+handlers.failures_on_seen = async ({ dn }) => {
+  await wait(600);
+  const seen = hist.filter(x => (x.userDn || '').toLowerCase() === dn.toLowerCase());
+  return seen.map((s, i) => ({ dn: s.computerDn, name: s.computer, error: i % 3 === 2 ? 'no responde (apagado o fuera de la red)' : null,
+    failures: i ? [] : [{ at: agoIso(6), from: '', ip: '', via: 'Tarea programada', reason: 'contraseña incorrecta', dc: s.computer }] }));
+};
 handlers.lockout_source = async ({ dn }) => {
   await wait(700);
-  const o = users.find(x => x.dn === dn);
-  const t = min => new Date(now - min * 60000).toISOString();
+  const i = users.findIndex(x => x.dn === dn), o = users[i], b = BAD[i];
   logAudit('buscar origen del bloqueo', dn);
+  const events = NO_LOG ? [] : lockEvents().filter(e => e.account === o?.sam);
+  const pc = b && (b[3] || 'PC-NOR-004');
+  const attempts = !b || NO_LOG ? [] : Array.from({ length: b[1] }, (_, k) => ({ at: agoIso(b[0] + k * 2), from: pc, ip: k % 2 ? '10.20.4.17' : '', via: k % 2 ? 'Kerberos' : 'NTLM', reason: 'contraseña incorrecta', dc: b[2] }));
   return {
-    account: o?.sam || 'usuario',
-    pdc: 'DC01.corp.local',
-    events: [
-      { at: t(4), caller: 'PC-NOR-007', dc: 'DC01' },
-      { at: t(3 * 24 * 60 + 12), caller: 'PC-NOR-007', dc: 'DC01' },
-    ],
-    eventsError: null,
+    account: o?.sam || 'usuario', pdc: 'dc01.corp.local', events, eventsError: NO_LOG ? DENIED : null, eventsComplete: true,
+    attempts, attemptsErrors: NO_LOG ? [DENIED] : [],
     failures: [
-      { dc: 'DC01.corp.local', badPwdCount: 5, lastBad: t(4), lockedAt: t(4), error: null },
-      { dc: 'DC02.corp.local', badPwdCount: 2, lastBad: t(9), lockedAt: t(4), error: null },
-      { dc: 'DC03.corp.local', badPwdCount: 0, lastBad: null, lockedAt: null, error: 'No responde (sede remota)' },
+      { dc: 'dc01.corp.local', badPwdCount: b?.[1] || 0, lastBad: b ? agoIso(b[0]) : null, lockedAt: o?.locked ? agoIso(b?.[0] || 5) : null, error: null },
+      { dc: 'dc02.corp.local', badPwdCount: b ? 1 : 0, lastBad: b ? agoIso(b[0] + 9) : null, lockedAt: o?.locked ? agoIso(b?.[0] || 5) : null, error: null },
+      { dc: 'dc03.corp.local', badPwdCount: null, lastBad: null, lockedAt: null, error: 'sin respuesta en 20 s' },
     ],
-    probable: 'PC-NOR-007',
+    probable: events[0]?.caller || attempts[0]?.from || null,
   };
 };
 handlers.effective_access = async ({ dn }) => {

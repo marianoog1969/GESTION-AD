@@ -12,6 +12,7 @@ import { groupMembers, unlockObj, resetModal, setEnabledObj, resetComputerModal 
 import { askConfirm } from './dom.js';
 import { timelineTab } from './timeline.js';
 import { lockoutSource, accessTab, handoverSheet } from './insight.js';
+import { originBanner } from './lockouts.js';
 
 /**
  * Abre la ficha de un objeto. Por defecto se abre en el panel lateral, sin salir de la lista;
@@ -97,7 +98,7 @@ function summaryStrip(o, d) {
   if (a && o.inManaged) {
     if (o.kind === 'user') {
       if (a.locked) acts.push(big('unlock', 'Desbloquear', () => unlockObj(o), { pri: true, disabled: !a.canUnlock, title: a.canUnlock ? null : 'Tus permisos no permiten desbloquear esta cuenta' }));
-      if (a.locked) acts.push(big('alert', '¿Desde dónde se bloquea?', () => lockoutSource(o)));
+      acts.push(big('alert', a.locked ? '¿Desde dónde se bloquea?' : 'Inicios erróneos', () => lockoutSource(o), { title: 'Intentos con contraseña incorrecta en todos los controladores y equipo desde el que se hicieron' }));
       acts.push(big('key', 'Restablecer contraseña', () => resetModal(o), { disabled: !a.canReset, title: a.canReset ? null : 'Tus permisos no permiten restablecer la contraseña' }));
       acts.push(big('download', 'Hoja de entrega', () => handoverSheet(o)));
     }
@@ -116,8 +117,10 @@ function summaryStrip(o, d) {
   }
   if (a?.canDelete) acts.push(big('trash', 'Borrar…', () => import('./admin.js').then(m => m.deleteObjects([me])), { danger: true }));
   if (o.kind === 'group' && o.inManaged) acts.push(big('plus', 'Añadir miembros…', () => import('./ctxmenu.js').then(m => m.addMembers({ dn: o.dn, name: o.name }))));
+  const locked = o.kind === 'user' && a?.locked ? originBanner(o, val('Cuenta') || '') : null;
   if (!tiles.length && !acts.length) return null;
   return h('div', { class: 'summary' },
+    locked,
     tiles.length ? h('div', { class: 'stiles' }, tiles) : null,
     acts.length ? h('div', { class: 'bigacts' }, acts) : null);
 }

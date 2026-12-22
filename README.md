@@ -88,6 +88,7 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   - **Comparar dos objetos**: selecciona dos filas y «Comparar los dos», o «Comparar con…». Muestra campos distintos
     y grupos de cada uno, con botón para igualar los grupos que faltan.
   - **Campana de avisos**: cada pocos minutos (configurable) busca cuentas bloqueadas nuevas en tu ámbito y avisa.
+- **1.6.0**: vista «Bloqueos y fallos» (inicios erróneos en todos los controladores y equipo de origen de cada bloqueo) y filtros guardados unificados.
 - **1.5.5**: quitada la Papelera (restaurar borrados).
 - **1.5.0**: Papelera: lista los usuarios y equipos borrados del ámbito que siguen en la papelera de reciclaje de AD y los restaura (a su OU o a otra) por LDAP.
 - **1.4.0**: cambios en AD de las últimas 24 h y contraseñas que caducan en 14 días (Inicio), origen de un bloqueo (eventos 4740 del PDC e intentos por controlador), acceso efectivo con grupos anidados y hoja de entrega de la cuenta en PDF.

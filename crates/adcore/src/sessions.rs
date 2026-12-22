@@ -94,7 +94,7 @@ pub fn query_host(_host: &str) -> std::result::Result<Vec<String>, String> {
 }
 
 /// ¿Responde el puerto 445?
-async fn reachable(host: &str) -> bool {
+pub(crate) async fn reachable(host: &str) -> bool {
     matches!(tokio::time::timeout(PROBE_TIMEOUT, tokio::net::TcpStream::connect((host, 445))).await, Ok(Ok(_)))
 }
 

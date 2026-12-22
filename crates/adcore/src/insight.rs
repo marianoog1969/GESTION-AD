@@ -137,9 +137,73 @@ pub fn change_of(e: &Entry, since: DateTime<Utc>) -> Option<Change> {
 #[serde(rename_all = "camelCase")]
 pub struct LockoutEvent {
     pub at: String,
+    /// Cuenta bloqueada (sAMAccountName).
+    pub account: String,
     /// «Equipo de origen» del evento 4740.
     pub caller: String,
     pub dc: String,
+}
+
+/// Un inicio de sesión erróneo leído del registro de seguridad.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LogonFailure {
+    pub at: String,
+    /// Nombre del equipo desde el que se intentó (vacío si el evento solo trae la IP y no se pudo traducir).
+    pub from: String,
+    pub ip: String,
+    /// Kerberos, NTLM o el tipo de inicio de sesión en el propio equipo.
+    pub via: String,
+    pub reason: String,
+    /// Equipo o controlador que anotó el evento.
+    pub dc: String,
+}
+
+/// Bloqueos recientes de todo el dominio leídos en el PDC.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LockoutLog {
+    pub pdc: Option<String>,
+    pub events: Vec<LockoutEvent>,
+    pub error: Option<String>,
+    /// `false`: el registro es muy grande y no se llegó hasta el final.
+    pub complete: bool,
+}
+
+/// Usuario del ámbito con inicios de sesión erróneos recientes o bloqueado.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BadLogon {
+    pub dn: String,
+    pub name: String,
+    pub sam: String,
+    pub locked: bool,
+    pub locked_at: Option<String>,
+    pub disabled: bool,
+    /// Último intento erróneo en cualquier controlador, y en cuál fue.
+    pub last_bad: Option<String>,
+    pub last_bad_dc: String,
+    /// Fallos seguidos (el contador más alto de todos los controladores; se pone a cero al acertar).
+    pub count: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BadLogons {
+    pub rows: Vec<BadLogon>,
+    pub dcs: usize,
+    /// Controladores que no respondieron.
+    pub silent: Vec<String>,
+}
+
+/// Resultado de buscar inicios erróneos en el registro de un equipo concreto.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostFailures {
+    pub dn: String,
+    pub name: String,
+    pub failures: Vec<LogonFailure>,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -159,18 +223,45 @@ pub struct LockoutSource {
     pub pdc: Option<String>,
     pub events: Vec<LockoutEvent>,
     pub events_error: Option<String>,
+    pub events_complete: bool,
     pub failures: Vec<DcFailures>,
-    /// Equipo que más se repite en los eventos.
+    /// Inicios de sesión erróneos anotados en los controladores, el más reciente primero.
+    pub attempts: Vec<LogonFailure>,
+    /// Controladores cuyo registro no se pudo leer.
+    pub attempts_errors: Vec<String>,
+    /// Equipo que más se repite en los bloqueos o, si no hay, en los inicios erróneos.
     pub probable: Option<String>,
 }
 
-/// El equipo de origen más repetido.
-pub fn most_common(events: &[LockoutEvent]) -> Option<String> {
+/// El nombre más repetido (sin distinguir mayúsculas; se ignoran los vacíos y «-»).
+pub fn most_common<'a>(names: impl Iterator<Item = &'a str>) -> Option<String> {
     let mut n: HashMap<String, usize> = HashMap::new();
-    for e in events.iter().filter(|e| !e.caller.is_empty() && e.caller != "-") {
-        *n.entry(e.caller.to_uppercase()).or_default() += 1;
+    for e in names.filter(|e| !e.is_empty() && *e != "-") {
+        *n.entry(e.to_uppercase()).or_default() += 1;
     }
     n.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(&a.0))).map(|(k, _)| k)
+}
+
+fn short_host(h: &str) -> String {
+    h.split('.').next().unwrap_or(h).to_uppercase()
+}
+
+/// Junta lo que dice cada controlador (badPasswordTime y badPwdCount no se replican).
+#[derive(Default)]
+struct BadAgg {
+    last: Option<DateTime<Utc>>,
+    dc: String,
+    count: i64,
+}
+
+impl BadAgg {
+    fn add(&mut self, dc: &str, last: Option<DateTime<Utc>>, count: i64) {
+        self.count = self.count.max(count);
+        if last > self.last {
+            self.last = last;
+            self.dc = short_host(dc);
+        }
+    }
 }
 
 // ---------------------------------------------------------------- acceso efectivo
@@ -218,6 +309,38 @@ pub fn days_left(expires: DateTime<Utc>, now: DateTime<Utc>) -> i64 {
         secs / 86_400
     } else {
         (secs + 86_399) / 86_400
+    }
+}
+
+/// Lee en segundo plano los inicios erróneos de una cuenta en un controlador o equipo.
+async fn logon_failures(server: String, sam: String, hours: u32) -> Result<Vec<LogonFailure>> {
+    let s = server.clone();
+    let run = tokio::task::spawn_blocking(move || crate::eventlog::failures(&s, &sam, hours));
+    match tokio::time::timeout(Duration::from_secs(45), run).await {
+        Ok(Ok(r)) => r.map(|p| p.items),
+        Ok(Err(e)) => Err(AdError::Query(e.to_string())),
+        Err(_) => Err(AdError::Query(format!("{server} no respondió en 45 s"))),
+    }
+}
+
+/// Los eventos de Kerberos solo traen la IP: se busca su nombre en el DNS.
+async fn name_ips(list: &mut [LogonFailure]) {
+    let mut ips: Vec<String> = list.iter().filter(|a| a.from.is_empty() && !a.ip.is_empty()).map(|a| a.ip.clone()).collect();
+    ips.sort();
+    ips.dedup();
+    ips.truncate(20);
+    let runs = ips.into_iter().map(|ip| async move {
+        let addr: std::net::IpAddr = ip.parse().ok()?;
+        let run = tokio::task::spawn_blocking(move || dns_lookup::lookup_addr(&addr).ok());
+        let name = tokio::time::timeout(Duration::from_secs(5), run).await.ok()?.ok()??;
+        // Sin registro inverso, el sistema devuelve la propia IP.
+        (name.parse::<std::net::IpAddr>().is_err()).then(|| (ip, short_host(&name)))
+    });
+    let names: HashMap<String, String> = futures::future::join_all(runs).await.into_iter().flatten().collect();
+    for a in list.iter_mut().filter(|a| a.from.is_empty()) {
+        if let Some(n) = names.get(&a.ip) {
+            a.from = n.clone();
+        }
     }
 }
 
@@ -296,22 +419,162 @@ impl AdClient {
             });
         }
         failures.sort_by(|a, b| b.bad_pwd_count.unwrap_or(-1).cmp(&a.bad_pwd_count.unwrap_or(-1)).then(a.dc.cmp(&b.dc)));
-        let (pdc, events, events_error) = match self.pdc().await {
-            Ok(pdc) => {
-                let (p, s) = (pdc.clone(), sam.clone());
-                let r = tokio::task::spawn_blocking(move || crate::eventlog::lockouts(&p, &s, 7))
-                    .await
-                    .map_err(|e| AdError::Query(e.to_string()))
-                    .and_then(|r| r);
-                match r {
-                    Ok(v) => (Some(pdc), v, None),
-                    Err(e) => (Some(pdc), Vec::new(), Some(e.friendly())),
+        let log = self.lockout_log(Some(sam.clone()), 7).await;
+
+        // Qué equipo falla: el registro de los controladores que han visto fallos esta semana y el del PDC.
+        let recent = Utc::now() - chrono::Duration::days(7);
+        let mut ask: Vec<String> = log.pdc.iter().cloned().collect();
+        let mut seen: Vec<(&DcFailures, DateTime<Utc>)> = failures.iter().filter_map(|f| Some((f, xml_time(f.last_bad.as_deref()?)?))).filter(|(_, t)| *t >= recent).collect();
+        seen.sort_by(|a, b| b.1.cmp(&a.1));
+        for (f, _) in seen {
+            if ask.len() < 6 && !ask.iter().any(|a| a.eq_ignore_ascii_case(&f.dc)) {
+                ask.push(f.dc.clone());
+            }
+        }
+        let mut attempts = Vec::new();
+        let mut attempts_errors = Vec::new();
+        let runs = ask.into_iter().map(|dc| logon_failures(dc, sam.clone(), 7 * 24));
+        for r in futures::future::join_all(runs).await {
+            match r {
+                Ok(v) => attempts.extend(v),
+                Err(e) => attempts_errors.push(e.friendly()),
+            }
+        }
+        attempts.sort_by(|a, b| b.at.cmp(&a.at));
+        name_ips(&mut attempts).await;
+        // Los demás controladores reenvían los fallos al PDC: no son el origen.
+        let dc_names: HashSet<String> = failures.iter().map(|f| short_host(&f.dc)).collect();
+        let probable = most_common(log.events.iter().map(|e| e.caller.as_str()))
+            .or_else(|| most_common(attempts.iter().map(|a| if a.from.is_empty() { a.ip.as_str() } else { a.from.as_str() }).filter(|n| !dc_names.contains(&n.to_uppercase()))));
+        Ok(LockoutSource { account: sam, pdc: log.pdc, events: log.events, events_error: log.error, events_complete: log.complete, failures, attempts, attempts_errors, probable })
+    }
+
+    /// Eventos 4740 del PDC en los últimos `days` días: los de una cuenta o los de todo el dominio.
+    pub async fn lockout_log(&self, sam: Option<String>, days: u32) -> LockoutLog {
+        let pdc = match self.pdc().await {
+            Ok(p) => p,
+            Err(e) => return LockoutLog { pdc: None, events: Vec::new(), error: Some(e.friendly()), complete: false },
+        };
+        let p = pdc.clone();
+        let run = tokio::task::spawn_blocking(move || crate::eventlog::lockouts(&p, sam.as_deref(), days));
+        let r = match tokio::time::timeout(Duration::from_secs(90), run).await {
+            Ok(Ok(r)) => r,
+            Ok(Err(e)) => Err(AdError::Query(e.to_string())),
+            Err(_) => Err(AdError::Query(format!("{pdc} no respondió en 90 s"))),
+        };
+        match r {
+            Ok(v) => LockoutLog { pdc: Some(pdc), events: v.items, error: None, complete: v.complete },
+            Err(e) => LockoutLog { pdc: Some(pdc), events: Vec::new(), error: Some(e.friendly()), complete: false },
+        }
+    }
+
+    /// Usuarios del ámbito con inicios de sesión erróneos en las últimas `hours` horas, y los bloqueados.
+    /// Ni la hora del último fallo ni el contador se replican: se pregunta a todos los controladores.
+    pub async fn bad_logons(&self, managed: &[String], hours: i64) -> Result<BadLogons> {
+        if managed.is_empty() {
+            return Err(AdError::Query("todavía no has elegido la OU que administras".into()));
+        }
+        const USERS: &str = "(objectCategory=person)(objectClass=user)";
+        let since = decode::utc_to_filetime(Utc::now() - chrono::Duration::hours(hours));
+        let f_bad = format!("(&{USERS}(badPasswordTime>={since}))");
+        let dcs = self.domain_controllers().await?;
+        let total = dcs.len();
+        let mut set = tokio::task::JoinSet::new();
+        for dc in dcs {
+            let (me, f, bases) = (self.clone(), f_bad.clone(), managed.to_vec());
+            set.spawn(async move {
+                let run = async {
+                    let c = me.connect_to(&dc).await?;
+                    let mut v = Vec::new();
+                    for b in &bases {
+                        v.extend(c.search_entries(b, LdapScope::Subtree, &f, &["badPasswordTime", "badPwdCount"], 20_000).await?.0);
+                    }
+                    Ok::<_, AdError>(v)
+                };
+                let r = tokio::time::timeout(Duration::from_secs(30), run).await;
+                (dc, r)
+            });
+        }
+        let mut agg: HashMap<String, BadAgg> = HashMap::new();
+        let mut silent = Vec::new();
+        while let Some(j) = set.join_next().await {
+            let Ok((dc, r)) = j else { continue };
+            let Ok(Ok(entries)) = r else {
+                silent.push(short_host(&dc));
+                continue;
+            };
+            for e in entries {
+                agg.entry(e.dn.to_lowercase()).or_default().add(&dc, e.first("badPasswordTime").and_then(decode::filetime_to_utc), e.int("badPwdCount").unwrap_or(0));
+            }
+        }
+        silent.sort();
+        if total > 0 && silent.len() == total {
+            return Err(AdError::Other("no se pudo consultar ningún controlador de dominio".into()));
+        }
+
+        // Nombre y estado de cada uno, y las cuentas bloqueadas aunque su último fallo sea anterior.
+        let attrs = ["cn", "displayName", "sAMAccountName", "userAccountControl", "msDS-User-Account-Control-Computed", "lockoutTime", "badPasswordTime", "badPwdCount"];
+        let mut entries = Vec::new();
+        let f_locked = format!("(&{USERS}(lockoutTime>=1))");
+        for r in futures::future::join_all(managed.iter().map(|b| self.search_entries(b, LdapScope::Subtree, &f_locked, &attrs, 20_000))).await {
+            entries.extend(r?.0);
+        }
+        let mut have: HashSet<String> = HashSet::new();
+        entries.retain(|e| have.insert(e.dn.to_lowercase()));
+        let missing: Vec<String> = agg.keys().filter(|k| !have.contains(*k)).cloned().collect();
+        for chunk in missing.chunks(50) {
+            let or: String = chunk.iter().map(|dn| format!("(distinguishedName={})", filter::escape(dn))).collect();
+            let (v, _) = self.search_entries(&self.info.default_nc, LdapScope::Subtree, &format!("(|{or})"), &attrs, 100).await?;
+            entries.extend(v);
+        }
+        let mut rows = Vec::new();
+        for e in entries {
+            let computed = e.int("msDS-User-Account-Control-Computed").unwrap_or(0) as u32;
+            let locked = computed & uac::LOCKOUT != 0;
+            let own = agg.get(&e.dn.to_lowercase());
+            if own.is_none() && !locked {
+                continue;
+            }
+            let fallback = e.first("badPasswordTime").and_then(decode::filetime_to_utc);
+            let last = own.and_then(|a| a.last).or(fallback);
+            rows.push(BadLogon {
+                name: e.first("displayName").or_else(|| e.first("cn")).unwrap_or(&e.dn).to_string(),
+                sam: e.first("sAMAccountName").unwrap_or_default().to_string(),
+                locked,
+                locked_at: if locked { e.first("lockoutTime").and_then(decode::filetime_to_utc).map(|d| d.to_rfc3339()) } else { None },
+                disabled: e.int("userAccountControl").unwrap_or(0) as u32 & uac::ACCOUNTDISABLE != 0,
+                last_bad: last.map(|d| d.to_rfc3339()),
+                last_bad_dc: own.map(|a| a.dc.clone()).filter(|d| !d.is_empty()).unwrap_or_else(|| short_host(&self.info.server)),
+                count: own.map(|a| a.count).unwrap_or(0).max(e.int("badPwdCount").unwrap_or(0)),
+                dn: e.dn,
+            });
+        }
+        rows.sort_by(|a, b| b.locked.cmp(&a.locked).then(b.last_bad.cmp(&a.last_bad)));
+        Ok(BadLogons { rows, dcs: total, silent })
+    }
+
+    /// Busca inicios erróneos de la cuenta en el registro de seguridad de esos equipos (últimos 7 días).
+    pub async fn failures_on_hosts(&self, dn: &str, computers: Vec<(String, String)>) -> Result<Vec<HostFailures>> {
+        let e = self.read(dn, &["sAMAccountName"]).await?.ok_or_else(|| AdError::Query("el objeto ya no existe".into()))?;
+        let sam = e.first("sAMAccountName").unwrap_or_default().to_string();
+        let runs = computers.into_iter().map(|(cdn, name)| {
+            let sam = sam.clone();
+            async move {
+                let run = async {
+                    let c = self.read(&cdn, &["dNSHostName"]).await?.ok_or_else(|| AdError::Query("el equipo ya no está en AD".into()))?;
+                    let host = c.first("dNSHostName").unwrap_or(&name).to_string();
+                    if !crate::sessions::reachable(&host).await {
+                        return Err(AdError::Query("no responde (apagado o fuera de la red)".into()));
+                    }
+                    logon_failures(host, sam, 7 * 24).await
+                };
+                match run.await {
+                    Ok(failures) => HostFailures { dn: cdn, name, failures, error: None },
+                    Err(e) => HostFailures { dn: cdn, name, failures: Vec::new(), error: Some(e.friendly()) },
                 }
             }
-            Err(e) => (None, Vec::new(), Some(e.friendly())),
-        };
-        let probable = most_common(&events);
-        Ok(LockoutSource { account: sam, pdc, events, events_error, failures, probable })
+        });
+        Ok(futures::future::join_all(runs).await)
     }
 
     /// Grupos de un objeto: directos, heredados por anidamiento (con su descripción) y el principal.
@@ -438,9 +701,20 @@ mod tests {
     }
 
     #[test]
+    fn ultimo_fallo_entre_controladores() {
+        let t = |s: &str| xml_time(s);
+        let mut a = BadAgg::default();
+        a.add("dc01.corp.local", t("2026-12-20T10:00:00Z"), 5);
+        a.add("dc02.corp.local", t("2026-12-20T11:00:00Z"), 1);
+        a.add("dc03.corp.local", None, 0);
+        assert_eq!((a.dc.as_str(), a.count), ("DC02", 5));
+        assert_eq!(a.last, t("2026-12-20T11:00:00Z"));
+    }
+
+    #[test]
     fn origen_y_dias() {
-        let ev = |c: &str| LockoutEvent { at: String::new(), caller: c.into(), dc: "DC01".into() };
-        assert_eq!(most_common(&[ev("pc-nor-007"), ev("PC-NOR-002"), ev("PC-NOR-007"), ev("-")]).as_deref(), Some("PC-NOR-007"));
+        assert_eq!(most_common(["pc-nor-007", "PC-NOR-002", "PC-NOR-007", "-", "-", "-"].into_iter()).as_deref(), Some("PC-NOR-007"));
+        assert_eq!(most_common(["", "-"].into_iter()), None);
         let now = xml_time("2026-12-20T12:00:00Z").unwrap();
         assert_eq!(days_left(xml_time("2026-12-21T08:00:00Z").unwrap(), now), 1);
         assert_eq!(days_left(xml_time("2026-12-20T13:00:00Z").unwrap(), now), 1);

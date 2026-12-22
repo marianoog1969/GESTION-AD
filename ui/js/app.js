@@ -12,7 +12,9 @@ import { renderCompare } from './compare.js';
 import { renderManual } from './manual.js';
 import { bellButton, startNotify, resetNotify, winNotify } from './notify.js';
 import { startSchedules } from './schedules.js';
-import { prefs, setPref, applyLook, views, deleteView, saveView, ACCENTS } from './prefs.js';
+import { prefs, setPref, applyLook, views, ACCENTS } from './prefs.js';
+import { renderFilters, togglePin, migrateSaved } from './filters.js';
+import { renderLockouts } from './lockouts.js';
 import { splash, splashVersion, hideSplash } from './splash.js';
 import { renderLaps } from './laps.js';
 import { renderBitlocker } from './bitlocker.js';
@@ -61,6 +63,7 @@ async function boot() {
   splash('Cargando consultas y columnas…', 30);
   S.predefined = await call('predefined');
   for (const k of Object.keys(KINDS)) S.catalogs[k] = await call('catalog', { kind: k });
+  await migrateSaved().catch(() => {}); // si falla, se reintenta en el próximo arranque
   if (!S.cfg.managedOu) {
     S.view = 'wizard';
     splash('Primera vez: vamos a elegir la OU que administras', 100);
@@ -296,10 +299,11 @@ function sidebar() {
       navItem('computer', 'Equipos', 'computer'),
       navItem('group', 'Grupos', 'group'),
       navItem('ou', 'Unidades org.', 'ou'),
-      navItem('saved', 'Mis consultas', 'query', { view: 'saved' }),
+      navItem('saved', 'Filtros guardados', 'query', { view: 'saved' }),
       navItem('dividida', 'Vista dividida', 'columns', { view: 'dividida' }),
       viewsNav(),
       h('div', { class: 'sep' }, 'SEGURIDAD Y EQUIPOS'),
+      navItem('bloqueos', 'Bloqueos y fallos', 'alert', { view: 'bloqueos' }),
       navItem('laps', 'LAPS', 'laps', { view: 'laps' }),
       navItem('bitlocker', 'BitLocker', 'lock', { view: 'bitlocker' }),
       navItem('sesiones', 'Sesiones abiertas', 'monitor', { view: 'sesiones' }),
@@ -320,21 +324,19 @@ function sidebar() {
   );
 }
 
-/** Vistas guardadas: a un clic desde la barra lateral. */
+/** Filtros guardados que se han fijado: a un clic desde la barra lateral. */
 function viewsNav() {
-  const list = views();
+  const list = views().filter(v => v.pinned !== false);
   if (!list.length) return null;
   const kindIcon = { user: 'user', computer: 'computer', group: 'group', ou: 'ou' };
-  return [h('div', { class: 'sep' }, 'VISTAS GUARDADAS'), ...list.map(v => {
+  return [h('div', { class: 'sep' }, 'FILTROS FIJADOS'), ...list.map(v => {
     const on = S.view === 'list' && S.kind === v.kind && listState(v.kind).view?.id === v.id;
     return h('div', { class: 'vitem' + (on ? ' on' : '') },
       h('button', { class: on ? 'on' : '', title: `${KINDS[v.kind]?.label || ''} · ${v.name}`, onclick: () => openView(v) }, icon(kindIcon[v.kind] || 'query', 18, 1.8), h('span', { class: 'lbl' }, v.name)),
-      h('button', { class: 'vdel', title: `Borrar la vista «${v.name}»`, 'aria-label': `Borrar la vista ${v.name}`, onclick: e => {
+      h('button', { class: 'vdel', title: `Quitar «${v.name}» de la barra (no se borra)`, 'aria-label': `Quitar ${v.name} de la barra lateral`, onclick: e => {
         e.stopPropagation();
-        const old = deleteView(v.id);
-        if (listState(v.kind).view?.id === v.id) listState(v.kind).view = null;
-        changed();
-        toast(`Vista «${v.name}» borrada`, { undo: () => { saveView(old); changed(); } });
+        togglePin(v);
+        toast(`«${v.name}» ya no está en la barra. Sigue en Filtros guardados.`, { action: { label: 'Volver a fijar', fn: () => togglePin(v) } });
       } }, icon('x', 13)));
   })];
 }
@@ -342,7 +344,7 @@ function viewsNav() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Mis consultas', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', programados: 'Informes programados' };
+  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Filtros guardados', bloqueos: 'Bloqueos y fallos', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', programados: 'Informes programados' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -384,7 +386,8 @@ function body() {
   else if (S.view === 'detail') wrap.append(renderDetail());
   else if (S.view === 'compare') wrap.append(renderCompare());
   else if (S.view === 'manual') wrap.append(renderManual());
-  else if (S.view === 'saved') wrap.append(renderSaved());
+  else if (S.view === 'saved') wrap.append(renderFilters());
+  else if (S.view === 'bloqueos') wrap.append(renderLockouts());
   else if (S.view === 'laps') wrap.append(renderLaps());
   else if (S.view === 'bitlocker') wrap.append(renderBitlocker());
   else if (S.view === 'sesiones') wrap.append(renderSessions());
@@ -413,6 +416,8 @@ const COMMANDS = [
   ['Ir a Grupos', 'group', 'grupos lista', nav('group')],
   ['Vista dividida', 'columns', 'dividida dos listas arrastrar', nav('dividida')],
   ['Salud del ámbito', 'health', 'salud problemas', nav('salud')],
+  ['Bloqueos e inicios erróneos', 'alert', 'bloqueos bloqueadas fallos login erroneos contraseña incorrecta origen ordenador', nav('bloqueos')],
+  ['Filtros guardados', 'query', 'filtros guardados vistas mis consultas', nav('saved')],
   ['LAPS', 'laps', 'laps contraseñas administrador local', nav('laps')],
   ['BitLocker', 'lock', 'bitlocker claves recuperacion', nav('bitlocker')],
   ['Acciones masivas desde CSV', 'bulk', 'masivas csv', nav('masivas')],
@@ -612,48 +617,6 @@ document.addEventListener('keydown', e => {
     if (tr) { e.preventDefault(); tr.focus(); }
   }
 });
-
-// ---------------------------------------------------------------- Mis consultas
-function renderSaved() {
-  const box = h('div', { class: 'card' }, h('div', { class: 'empty' }, spinner()));
-  call('saved_list').then(list => {
-    if (!list.length) { box.replaceChildren(h('div', { class: 'empty' }, 'Aún no has guardado consultas. En cualquier listado, ajusta el filtro y pulsa «Guardar consulta».')); return; }
-    const t = h('table', { class: 't' },
-      h('thead', null, h('tr', null, ['Nombre', 'Tipo', 'Condiciones', 'Guardada', ''].map(x => h('th', { scope: 'col', style: { cursor: 'default' } }, x)))),
-      h('tbody', null, list.map(q => h('tr', { onclick: () => runSaved(q) },
-        h('td', null, h('b', null, q.name)),
-        h('td', null, KINDS[q.spec.kind]?.label || q.spec.kind),
-        h('td', { class: 'muted' }, describeSpec(q.spec)),
-        h('td', { class: 'muted' }, fmtDate(new Date(q.created))),
-        h('td', { style: { textAlign: 'right' } },
-          h('button', { class: 'btn sm', onclick: e => { e.stopPropagation(); runSaved(q); } }, icon('play', 14), 'Ejecutar'), ' ',
-          h('button', { class: 'btn sm ghost', 'aria-label': `Eliminar ${q.name}`, onclick: async e => {
-            e.stopPropagation();
-            if (!(await askConfirm(`¿Eliminar la consulta «${q.name}»?`, 'Eliminar'))) return;
-            await call('saved_delete', { id: q.id });
-            toast(`Consulta «${q.name}» eliminada`, { undo: async () => { await call('saved_save', { name: q.name, spec: q.spec }); render(); } });
-            render();
-          } }, icon('trash', 14)))))));
-    box.replaceChildren(h('div', { style: { overflowX: 'auto' } }, t));
-  }).catch(e => box.replaceChildren(h('div', { class: 'err' }, errText(e))));
-  return box;
-}
-
-export function describeSpec(spec) {
-  const n = spec.conditions?.length || 0;
-  const scope = spec.scope?.type === 'domain' ? 'todo el dominio' : spec.scope?.type === 'custom' ? 'otra OU' : 'mi OU';
-  return `${n} condición${n === 1 ? '' : 'es'}${spec.rawFilter ? ' + filtro LDAP' : ''} · ${scope}`;
-}
-
-function runSaved(q) {
-  const k = q.spec.kind;
-  S.kind = k; S.view = 'list';
-  const ls = listState(k);
-  ls.spec = JSON.parse(JSON.stringify(q.spec));
-  ls.presetId = null; ls.savedName = q.name;
-  render();
-  import('./list.js').then(m => m.runQuery(k));
-}
 
 // ---------------------------------------------------------------- Registro
 const short = t => (t || '').replace(/,(OU|DC)=.*$/i, '').replace(/^(CN|OU)=/i, '');

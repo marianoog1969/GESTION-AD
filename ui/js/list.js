@@ -7,9 +7,11 @@ import { pickOu } from './oupicker.js';
 import { openDetail } from './detail.js';
 import { createButton } from './create.js';
 import { rowSelection, keepFocus } from './rowsel.js';
-import { colWidth, setColWidth, resetColWidths, saveView, views } from './prefs.js';
+import { colWidth, setColWidth, resetColWidths, patchView } from './prefs.js';
 import { setFieldInline } from './admin.js';
 import { showMenu } from './ctxmenu.js';
+import { saveBar, refreshSaveBar } from './filters.js';
+import { loadLockLog, originOf, originNode } from './lockouts.js';
 
 // Columnas que se pueden editar con doble clic (o F2) en la tabla: id de columna → atributo de AD.
 const EDIT = {
@@ -33,7 +35,7 @@ const NO_VALUE = new Set(['present', 'absent', 'isTrue', 'isFalse']);
 
 function fieldDef(kind, id) { return S.catalogs[kind]?.fields.find(f => f.id === id); }
 
-function condText(kind, c) {
+export function condText(kind, c) {
   const f = fieldDef(kind, c.field);
   const op = (OPS[f?.kind.type] || []).find(o => o[0] === c.op)?.[1] || c.op;
   let v = c.value;
@@ -57,32 +59,24 @@ export function runPreset(kind, preset) {
     ls.spec = { ...ls.spec, conditions: [], rawFilter: '', post: null };
     ls.presetId = null;
   }
-  ls.savedName = null; ls.view = null;
+  if (ls.view) closeView(kind);
   return runQuery(kind);
 }
 
-/** Guarda columnas, orden, filtros, consulta y ámbito con un nombre. Aparece en la barra lateral. */
-export async function saveCurrentView(kind) {
+/** Deja de usar el filtro guardado abierto, con sus columnas y los filtros de tabla que traía. */
+export function closeView(kind) {
   const ls = listState(kind);
-  const name = await askText('Guardar vista', 'Nombre de la vista (sale en la barra lateral)', ls.view?.name || '', 'Bajas pendientes');
-  if (!name?.trim()) return;
-  const colIds = ls.result ? ls.result.columns.map(c => c.id) : columnsFor(kind);
-  const sort = ls.sort && ls.result ? { col: ls.result.columns[ls.sort.i]?.id, dir: ls.sort.dir } : null;
-  const v = { id: views().find(x => x.name.toLowerCase() === name.trim().toLowerCase())?.id, name: name.trim(), kind,
-    spec: JSON.parse(JSON.stringify(ls.spec)), presetId: ls.presetId, columns: colIds, sort, colf: { ...(ls.colf || {}) }, quick: ls.quick || '' };
-  saveView(v);
-  ls.view = views().find(x => x.name === v.name);
-  toast(`Vista «${v.name}» guardada. La tienes en la barra lateral.`);
-  changed();
+  ls.view = null; ls.viewCols = null; ls.colf = {}; ls.showColf = false; ls.quick = '';
 }
 
-/** Abre una vista guardada: misma consulta, ámbito, columnas, orden y filtros. */
+/** Abre un filtro guardado: misma consulta, ámbito, columnas, orden y filtros. */
 export async function openView(v) {
   const ls = listState(v.kind);
   S.kind = v.kind; S.view = 'list';
   if (S.detail?.panel) S.detail = null;
   ls.spec = JSON.parse(JSON.stringify(v.spec));
-  ls.presetId = v.presetId || null; ls.savedName = null; ls.view = v;
+  ls.presetId = v.presetId || null; ls.view = v; ls.viewCols = null; ls.sort = null; ls.editing = false;
+  patchView(v.id, { usedAt: Date.now() });
   ls.colf = { ...(v.colf || {}) }; ls.showColf = Object.values(ls.colf).some(x => (x || '').trim());
   ls.quick = v.quick || '';
   await runQuery(v.kind);
@@ -95,10 +89,20 @@ export async function openView(v) {
 /** Columnas pedidas: las elegidas por el usuario, salvo que la consulta rápida traiga las suyas. */
 function columnsFor(kind) {
   const ls = listState(kind);
+  if (ls.viewCols?.length) return ls.viewCols;
   if (ls.view?.columns?.length) return ls.view.columns;
   const preset = S.predefined.find(p => p.id === ls.presetId);
   if (preset && preset.spec.columns.length && !(S.cfg.columns?.[kind]?.length)) return preset.spec.columns;
   return visibleColumns(kind);
+}
+
+export const currentColumns = kind => columnsFor(kind);
+
+/** Cambia las columnas: con un filtro guardado abierto, solo las suyas (queda «Modificado»); si no, las de la lista. */
+async function setColumns(kind, ids) {
+  const ls = listState(kind);
+  if (ls.view) ls.viewCols = ids;
+  else S.cfg = await call('update_settings', { s: { columns: [kind, ids] } });
 }
 
 export async function runQuery(kind, { silent = false } = {}) {
@@ -199,7 +203,7 @@ const PRESET_GROUPS = {
   ],
 };
 
-function presetLabel(p) {
+export function presetLabel(p) {
   return p.id.endsWith('inactivos') || p.id === 'u_pwd_antigua' ? `${p.label} +${S.cfg.inactiveDays} días` : p.label;
 }
 
@@ -246,12 +250,18 @@ export function renderList(kind) {
   wrap.append(h('div', { class: 'pills' },
     h('span', { class: 'small muted', style: { marginRight: '4px' } }, 'Consultas rápidas'),
     presetBar(kind),
-    ls.savedName ? chip(`Consulta guardada: ${ls.savedName}`, 'neu') : null,
     h('span', { class: 'grow' }), createButton(kind)));
   wrap.append(filterCard(kind));
   wrap.append(resultsBlock(kind));
   return wrap;
 }
+
+/** Comprobaciones que no son una condición normal: se muestran con este texto. */
+export const POST_LABELS = {
+  lockedNow: 'Bloqueada ahora', passwordExpired: 'Contraseña caducada ahora', accountExpiringSoon: 'Cuenta caduca en los próximos 30 días',
+  accountExpired: 'Cuenta ya caducada', mustChangePassword: 'Debe cambiar la contraseña al iniciar sesión',
+  privileged: 'Cuenta protegida (adminCount = 1)', onlyPrimaryGroup: 'Sin grupos aparte del principal',
+};
 
 function filterCard(kind) {
   const ls = listState(kind);
@@ -276,11 +286,7 @@ function filterCard(kind) {
 
   const conds = spec.conditions.map((c, i) => h('span', { class: 'cond' }, condText(kind, c),
     h('button', { 'aria-label': 'Quitar condición', onclick: () => { spec.conditions.splice(i, 1); ls.presetId = null; runQuery(kind); } }, '×')));
-  const postLabel = {
-    lockedNow: 'Bloqueada ahora', passwordExpired: 'Contraseña caducada ahora', accountExpiringSoon: 'Cuenta caduca en los próximos 30 días',
-    accountExpired: 'Cuenta ya caducada', mustChangePassword: 'Debe cambiar la contraseña al iniciar sesión',
-    privileged: 'Cuenta protegida (adminCount = 1)', onlyPrimaryGroup: 'Sin grupos aparte del principal',
-  }[spec.post] || null;
+  const postLabel = POST_LABELS[spec.post] || null;
 
   const card = h('div', { class: 'card filter' },
     h('div', { class: 'row' },
@@ -294,8 +300,7 @@ function filterCard(kind) {
       h('span', { class: 'small muted' }, 'Ámbito'), scopeSel,
       spec.scope.type === 'custom' ? h('label', { class: 'check small', title: 'Si no se marca, solo los objetos que están directamente en esa OU (como en la consola clásica)' },
         h('input', { type: 'checkbox', checked: spec.scope.subtree !== false, onchange: e => { spec.scope = { ...spec.scope, subtree: e.target.checked }; runQuery(kind); } }), 'Incluir subOU') : null,
-      h('button', { class: 'btn sm', onclick: () => saveQuery(kind) }, icon('save', 14), 'Guardar consulta'),
-      h('button', { class: 'btn sm', title: 'Guarda también las columnas, el orden y los filtros de la tabla, y la pone en la barra lateral', onclick: () => saveCurrentView(kind) }, icon('star', 14), ls.view ? `Vista: ${ls.view.name}` : 'Guardar vista')),
+      saveBar(kind)),
     ls.editing ? conditionEditor(kind) : null);
   return card;
 }
@@ -348,19 +353,6 @@ function conditionEditor(kind) {
       h('button', { class: 'btn sm', onclick: () => { ls.spec.rawFilter = raw.value.trim(); ls.presetId = null; ls.editing = false; runQuery(kind); } }, 'Aplicar')));
 }
 
-async function saveQuery(kind) {
-  const ls = listState(kind);
-  const name = await askText('Guardar consulta', 'Nombre de la consulta', ls.savedName || '', 'Bloqueados de Contabilidad');
-  if (!name) return;
-  try {
-    const spec = { ...ls.spec, columns: columnsFor(kind), rawFilter: ls.spec.rawFilter || null };
-    await call('saved_save', { name, spec });
-    ls.savedName = name.trim();
-    toast(`Consulta «${name.trim()}» guardada`);
-    changed();
-  } catch (e) { toast(errText(e), true); }
-}
-
 // ------------------------------------------------------------------ resultados
 function viewRows(ls) {
   const r = ls.result;
@@ -370,6 +362,15 @@ function viewRows(ls) {
   if (ls.realLL) {
     cols.push({ id: '__real', label: 'Último inicio real', mono: false, i: cols.length });
     rows.forEach(row => row.cells.push(ls.realLL[row.dn.toLowerCase()] || { t: 'Nunca', k: '0' }));
+  }
+  if (ls.presetId === 'u_bloqueados') {
+    // Lista de bloqueados: desde qué equipo se bloqueó cada cuenta (del registro del controlador principal).
+    const acc = cols.find(c => c.id === 'cuenta');
+    if (acc) {
+      const i = cols.length;
+      cols.push({ id: '__origen', label: 'Bloqueada desde', mono: false, i });
+      rows.forEach(row => { const sam = row.cells[acc.i]?.t || ''; row.cells[i] = { t: originOf(sam)?.caller || '', sam }; });
+    }
   }
   const q = ls.quick.trim().toLowerCase();
   if (q) rows = rows.filter(row => row.cells.some(c => c.t.toLowerCase().includes(q)));
@@ -406,6 +407,7 @@ function resultsBlock(kind) {
   if (!ls.result) { wrap.append(h('div', { class: 'card empty' }, S.domain ? 'Elige una consulta rápida o añade condiciones.' : 'Esperando la conexión con el dominio…')); return wrap; }
 
   const r = ls.result;
+  if (ls.presetId === 'u_bloqueados' && r.rows.length) loadLockLog();
   const tableBox = h('div', { class: 'card' });
   const pager = h('div', { class: 'pager' });
   const countLine = h('div', { class: 'small muted grow' });
@@ -473,6 +475,7 @@ function add(el, ...kids) { el.append(...kids.filter(Boolean)); }
 function drawTable(kind, box, pager, countLine, selBox) {
   const ls = listState(kind);
   keepFocus(ls, box, () => drawTableInner(kind, box, pager, countLine, selBox));
+  refreshSaveBar(kind);
 }
 
 function drawTableInner(kind, box, pager, countLine, selBox) {
@@ -526,7 +529,7 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
   const wOf = c => colWidth(kind, c.id);
   const sizeStyle = w => (w ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` } : null);
   const th = c => {
-    const real = c.id !== '__real';
+    const real = !c.id.startsWith('__');
     const el = h('th', { scope: 'col', style: sizeStyle(wOf(c)), draggable: real ? 'true' : null,
       title: real ? 'Pulsa para ordenar · arrastra para mover la columna · arrastra el borde para cambiar el ancho (doble clic: ancho automático)' : null,
       onclick: e => {
@@ -569,13 +572,14 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
       e.preventDefault();
       const ids = ls.result.columns.map(x => x.id).filter(x => x !== from);
       ids.splice(ids.indexOf(c.id) + (side(e) ? 1 : 0), 0, from);
-      try { S.cfg = await call('update_settings', { s: { columns: [kind, ids] } }); runQuery(kind); }
+      try { await setColumns(kind, ids); runQuery(kind); }
       catch (err) { toast(errText(err), true); }
     });
     return el;
   };
   const td = (c, cell, row, first) => {
     const w = sizeStyle(wOf(c));
+    if (c.id === '__origen') return h('td', { style: w }, originNode(cell?.sam));
     let content = cell?.tone ? chip(cell.t, cell.tone) : (cell?.t || '');
     if (cell?.tone && !first) {
       // Chip de estado: al pulsarlo se filtra la lista por ese valor.
@@ -650,7 +654,7 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
     keys: () => visible.map(r => r.dn),
     inView: dn => byDn.has(dn),
     rowOf: dn => { const r = allByDn.get(dn); return r && { dn, name: r.cells[0]?.t || dn, kind: ls.spec.kind, inManaged: r.inManaged }; },
-    rawOf: dn => { const x = allByDn.get(dn); return x && Object.fromEntries(cols.filter(c => c.id !== '__real').map(c => [c.id, x.cells[c.i]?.t || ''])); },
+    rawOf: dn => { const x = allByDn.get(dn); return x && Object.fromEntries(cols.filter(c => !c.id.startsWith('__')).map(c => [c.id, x.cells[c.i]?.t || ''])); },
     open: dn => openDetail(dn),
     redraw,
     edit: (dn, tr) => {
@@ -712,7 +716,7 @@ function selectionOnlyBar(kind, ls, r, cols, redraw) {
   return rowSelection(ls, {
     keys: () => [], inView: () => false,
     rowOf: dn => { const x = allByDn.get(dn); return x && { dn, name: x.cells[0]?.t || dn, kind: ls.spec.kind, inManaged: x.inManaged }; },
-    rawOf: dn => { const x = allByDn.get(dn); return x && Object.fromEntries(cols.filter(c => c.id !== '__real').map(c => [c.id, x.cells[c.i]?.t || ''])); },
+    rawOf: dn => { const x = allByDn.get(dn); return x && Object.fromEntries(cols.filter(c => !c.id.startsWith('__')).map(c => [c.id, x.cells[c.i]?.t || ''])); },
     open: dn => openDetail(dn), redraw,
     extraMenu: sel => [{ label: 'Exportar selección a Excel', icon: 'download', onclick: () => doExport(kind, 'xlsx', new Set(sel.map(x => x.dn))) },
       { label: 'Exportar selección a CSV', icon: 'download', onclick: () => doExport(kind, 'csv', new Set(sel.map(x => x.dn))) }],
@@ -769,12 +773,13 @@ function columnsPopover(kind) {
   const apply = async () => {
     const cols = boxes.filter(b => b.el.checked).map(b => b.c.id);
     if (!cols.length) return toast('Deja al menos una columna', true);
-    S.cfg = await call('update_settings', { s: { columns: [kind, cols] } });
-    listState(kind).showCols = false; listState(kind).view = null;
+    await setColumns(kind, cols);
+    listState(kind).showCols = false;
     runQuery(kind);
   };
   const reset = async () => {
-    S.cfg = await call('update_settings', { s: { columns: [kind, []] } });
+    if (listState(kind).view) listState(kind).viewCols = [...(S.catalogs[kind]?.defaults || [])];
+    else await setColumns(kind, []);
     listState(kind).showCols = false;
     runQuery(kind);
   };
@@ -813,7 +818,7 @@ async function doExport(kind, format, only = null) {
     })());
   }
   const preset = S.predefined.find(p => p.id === ls.presetId);
-  const title = `${KINDS[kind].label}${preset && preset.label !== 'Todos' ? ' · ' + preset.label : ''}${ls.savedName ? ' · ' + ls.savedName : ''}${only ? ' · selección' : ''}`;
+  const title = `${KINDS[kind].label}${preset && preset.label !== 'Todos' ? ' · ' + preset.label : ''}${ls.view ? ' · ' + ls.view.name : ''}${only ? ' · selección' : ''}`;
   const table = {
     title,
     meta: [
