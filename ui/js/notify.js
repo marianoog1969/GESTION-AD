@@ -6,6 +6,7 @@ import { prefs } from './prefs.js';
 import { openDetail } from './detail.js';
 import { unlockObj } from './admin.js';
 import { showMenu } from './ctxmenu.js';
+import { updateMenuItems } from './updates.js';
 import { loadLockLog, originOf } from './lockouts.js';
 
 const N = () => (S.notes ||= { list: [], seen: null, unread: 0, timer: null, last: null, error: null, running: false });
@@ -94,7 +95,7 @@ function openBell(anchor) {
   const n = N();
   anchor ||= document.querySelector('.bell');
   const r = anchor?.getBoundingClientRect() || { right: innerWidth - 20, bottom: 60 };
-  const items = [{ header: prefs().notify ? `Cada ${prefs().notifyMinutes} min se buscan cuentas bloqueadas nuevas en tu ámbito` : 'Los avisos están desactivados (Ajustes › Apariencia y avisos)' }];
+  const items = [...updateMenuItems(), { header: prefs().notify ? `Cada ${prefs().notifyMinutes} min se buscan cuentas bloqueadas nuevas en tu ámbito` : 'Los avisos están desactivados (Ajustes › Apariencia y avisos)' }];
   if (n.error) items.push({ header: `Última comprobación con error: ${n.error}` });
   if (!n.list.length) items.push({ header: n.current?.length ? `Ninguna nueva. Bloqueadas ahora: ${n.current.length}` : 'Ninguna cuenta bloqueada nueva.' });
   for (const x of n.list.slice(0, 12)) {

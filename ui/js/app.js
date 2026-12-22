@@ -10,8 +10,10 @@ import { closeMenu } from './ctxmenu.js';
 import { renderTabs, newTab, closeTab, cycleTab, resetAllTabs } from './tabs.js';
 import { renderCompare } from './compare.js';
 import { renderManual } from './manual.js';
+import { renderAbout } from './about.js';
 import { bellButton, startNotify, resetNotify, winNotify } from './notify.js';
 import { startSchedules } from './schedules.js';
+import { startUpdates, updateChip, updatesCard } from './updates.js';
 import { prefs, setPref, applyLook, views, ACCENTS } from './prefs.js';
 import { renderFilters, togglePin, migrateSaved } from './filters.js';
 import { renderLockouts } from './lockouts.js';
@@ -60,6 +62,7 @@ async function boot() {
   initHoverCards();
   startCacheRefresh();
   startSchedules();
+  startUpdates();
   splash('Cargando consultas y columnas…', 30);
   S.predefined = await call('predefined');
   for (const k of Object.keys(KINDS)) S.catalogs[k] = await call('catalog', { kind: k });
@@ -316,6 +319,7 @@ function sidebar() {
       navItem('audit', 'Registro', 'log', { view: 'audit' }),
       navItem('settings', 'Ajustes', 'settings', { view: 'settings' }),
       navItem('manual', 'Manual', 'book', { view: 'manual' }),
+      navItem('acerca', 'Acerca de', 'info', { view: 'acerca' }),
     ),
     renderOuTree({ onManage: switchOu }),
     h('div', { class: 'me' }, h('div', { class: 'avatar' }, initials((d?.identity || '').split('\\').pop())),
@@ -344,7 +348,7 @@ function viewsNav() {
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
 function topbar() {
-  const titles = { inicio: 'Inicio', manual: 'Manual', compare: 'Comparar', saved: 'Filtros guardados', bloqueos: 'Bloqueos y fallos', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', programados: 'Informes programados' };
+  const titles = { inicio: 'Inicio', manual: 'Manual', acerca: 'Acerca de', compare: 'Comparar', saved: 'Filtros guardados', bloqueos: 'Bloqueos y fallos', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', programados: 'Informes programados' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
   const d = S.domain;
   let conn;
@@ -361,6 +365,7 @@ function topbar() {
     h('div', { class: 'topr' },
       conn,
       isDemo() ? chip('Modo demostración', 'warn') : null,
+      updateChip(),
       bellButton(),
       h('button', { class: 'iconbtn', title: 'Atajos de teclado (?)', 'aria-label': 'Atajos de teclado', onclick: showKeys }, icon('keyboard', 18)),
       h('button', { class: 'btn', onclick: toggleTheme }, root.classList.contains('dk') ? 'Modo claro' : 'Modo oscuro')),
@@ -386,6 +391,7 @@ function body() {
   else if (S.view === 'detail') wrap.append(renderDetail());
   else if (S.view === 'compare') wrap.append(renderCompare());
   else if (S.view === 'manual') wrap.append(renderManual());
+  else if (S.view === 'acerca') wrap.append(renderAbout());
   else if (S.view === 'saved') wrap.append(renderFilters());
   else if (S.view === 'bloqueos') wrap.append(renderLockouts());
   else if (S.view === 'laps') wrap.append(renderLaps());
@@ -425,6 +431,7 @@ const COMMANDS = [
   ['Registro de actividad', 'clock', 'registro auditoria log', nav('audit')],
   ['Ajustes', 'settings', 'ajustes configuracion preferencias', nav('settings')],
   ['Manual', 'book', 'manual ayuda novedades f1', nav('manual')],
+  ['Acerca de Consola AD', 'info', 'acerca de version actualizacion actualizar releases github', nav('acerca')],
   ['Cambiar modo claro / oscuro', 'moon', 'oscuro claro tema modo noche', () => toggleTheme()],
 ].map(([name, ic, kw, run]) => ({ cmd: true, name, icon: ic, kw, run, kind: 'cmd' }));
 const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -774,6 +781,7 @@ function renderSettings() {
     appearanceCard(line),
     cacheCard(line),
     winNotifyCard(line),
+    updatesCard(line),
     h('div', { class: 'card' }, h('h3', null, 'Conexión'),
       line('Controlador de dominio', f.server, 'Déjalo vacío para usar el que asigna Windows.'),
       line('Usar LDAPS (636)', h('label', { class: 'check' }, f.ldaps, 'Cifrado TLS en lugar de LDAP sellado con Kerberos'), 'Actívalo si el DC rechaza LDAP sin TLS.'),

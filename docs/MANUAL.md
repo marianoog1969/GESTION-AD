@@ -1,7 +1,7 @@
 # Manual de Consola AD
 
 Consola AD sirve para consultar Active Directory y administrar la parte del dominio que tienes delegada. Usa tu
-sesión de Windows: no pide contraseña y no guarda credenciales. Todo lo que está fuera de tu ámbito se puede
+sesión de Windows: no pide contraseña ni guarda la tuya. Todo lo que está fuera de tu ámbito se puede
 consultar pero no modificar, y verás un candado 🔒 junto a esos objetos.
 
 Este manual también está dentro de la aplicación: pulsa **F1** o entra en **Manual** en la barra lateral.
@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 22/12/2026 | 1.7.0 | **Aviso de versiones nuevas**: al abrir la consola y cada 6 horas mira las versiones publicadas en GitHub y, si hay una más nueva, lo marca en la cabecera con sus novedades y el enlace. No descarga ni instala nada. Con el repositorio privado hay que guardar una vez un token de lectura en **Ajustes › Versiones nuevas**. **Acerca de**: pantalla nueva con la versión, **Buscar actualización** y los datos de la instalación. |
 | 22/12/2026 | 1.6.1 | Arreglado **Nuevo usuario**: el botón saltaba directamente a «Persona» sin dejar elegir plantilla; ahora empieza en el paso **Plantilla**. Además, «Guardar como plantilla» ya no deja el asistente bloqueado tras crear la cuenta. |
 | 22/12/2026 | 1.6.0 | **Bloqueos y fallos**: últimos inicios erróneos de tus usuarios sumando todos los controladores, y **desde qué ordenador se bloquea cada cuenta** (también en Inicio, en la ficha, en la lista de bloqueados y en los avisos). **Filtros guardados**: «Mis consultas» y «Vistas guardadas» se unen en una sola página, con aviso de cambios sin guardar, renombrar, duplicar y fijar en la barra. |
 | 21/12/2026 | 1.5.5 | Quitada la **Papelera** (restaurar borrados): sin permiso sobre Deleted Objects no se podía usar. |
@@ -422,6 +423,36 @@ contraseñas LAPS ni claves BitLocker.
   grupo tienen un botón **Deshacer** en el Registro, aunque haya pasado tiempo. Pide confirmación, hace lo
   contrario y deja la línea tachada como *Deshecho*.
 
+## Versiones nuevas
+
+Al abrir la consola, y después cada 6 horas, se mira cuál es la última versión publicada en GitHub (Releases). Si es
+más nueva que la instalada:
+
+- sale un aviso la primera vez y queda la marca **Nueva x.y.z** en la cabecera, y también en la campana 🔔;
+- al pulsarla se ven las notas de esa versión, y **Abrir en GitHub** abre su página en el navegador.
+
+La consola **no descarga ni instala nada**. No avisa de borradores ni de versiones preliminares. Si no hay red no
+molesta: el resultado de la última comprobación está en **Ajustes › Versiones nuevas**, donde también se desactiva.
+
+### Acerca de
+
+**Acerca de**, al final de la barra lateral (o en Ctrl+K), enseña la versión instalada, el botón **Buscar actualización**,
+el enlace a las versiones de GitHub y los datos de esta instalación (dominio, controlador, cuenta y OU), con **Copiar
+datos** para pegarlos en un correo.
+
+### Token de lectura
+
+El repositorio es privado y GitHub no enseña sus versiones sin permiso, así que hay que guardar un token una vez en
+cada equipo:
+
+1. En GitHub: **Settings › Developer settings › Personal access tokens › Fine-grained tokens › Generate new token**.
+2. En **Repository access** elige **Only select repositories** y marca solo `gestion-ad`.
+3. En **Permissions** añade **Contents** con acceso **Read-only**, y nada más. Elige cuándo caduca.
+4. Copia el token, pégalo en **Ajustes › Versiones nuevas** y pulsa **Guardar token**. Se comprueba antes de guardarlo.
+
+El token se guarda en el Administrador de credenciales de Windows de tu usuario, no en los archivos de la consola, y
+solo se envía a GitHub. Permite leer el código del repositorio: no lo compartas. Cuando caduque, la campana lo dirá.
+
 ## Ajustes
 
 - **Tu ámbito**: cambiar la OU y añadir o quitar OUs adicionales.
@@ -431,7 +462,7 @@ contraseñas LAPS ni claves BitLocker.
 - **Conexión**: controlador concreto y LDAPS (actívalo si el DC rechaza LDAP sin TLS o para cambiar
   contraseñas).
 - **Consultas**: días para considerar inactiva una cuenta, máximo de resultados y tamaño de página.
-- **Copia local** y **Avisos de Windows**: ver sus apartados.
+- **Copia local**, **Avisos de Windows** y **Versiones nuevas**: ver sus apartados.
 - **Exportación**: dónde se guardan los archivos (Descargas o preguntar), abrirlos al terminar y estilo del PDF:
   **Sencillo** o **Institucional** (portada azul con el nombre del centro, cabecera «centro — informe» en cada
   página, apartados numerados y cifras destacadas, como la memoria anual). Con el institucional aparecen

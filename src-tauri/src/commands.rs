@@ -570,6 +570,25 @@ pub async fn reveal_export(state: State<'_, AppState>, path: String) -> R<()> {
     launch(&p, true).map_err(|e| AdError::Export(format!("no se pudo abrir la carpeta: {e}")))
 }
 
+/// Token de lectura de GitHub para consultar las versiones publicadas (repositorio privado).
+#[tauri::command]
+pub async fn update_token() -> R<Option<String>> {
+    adcore::updates::load_token()
+}
+
+/// Guarda el token en el Administrador de credenciales de Windows; vacío lo borra.
+#[tauri::command]
+pub async fn update_token_save(token: String) -> R<()> {
+    adcore::updates::save_token(&token)
+}
+
+/// Abre en el navegador la página de una versión publicada (y ninguna otra dirección).
+#[tauri::command]
+pub async fn open_release(url: String) -> R<()> {
+    let url = adcore::updates::release_url(&url).ok_or_else(|| AdError::Other("esa dirección no es de las versiones de Consola AD".into()))?;
+    launch(std::path::Path::new(&url), false).map_err(|e| AdError::Other(format!("no se pudo abrir el navegador: {e}")))
+}
+
 #[cfg(windows)]
 fn launch(p: &std::path::Path, reveal: bool) -> std::io::Result<()> {
     use std::os::windows::process::CommandExt;
