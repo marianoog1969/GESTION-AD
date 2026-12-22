@@ -5,6 +5,7 @@ import { S, changed } from './state.js';
 import { openDetail } from './detail.js';
 import { prefs } from './prefs.js';
 import { afterExport } from './table.js';
+import { pcLink, logHelp } from './lockouts.js';
 
 const ago = d => {
   const m = Math.round((Date.now() - new Date(d)) / 60000);
@@ -93,33 +94,66 @@ export function expiringCard(list, refreshing, error) {
   return box;
 }
 
-// ---------------------------------------------------------------- Origen de un bloqueo
+// ---------------------------------------------------------------- Inicios erróneos y origen de un bloqueo
 export function lockoutSource(o) {
-  const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) ov.remove(); } });
-  const body = h('div', { class: 'empty' }, spinner(), ' Leyendo el registro de seguridad del controlador principal (PDC)…');
-  ov.append(h('div', { class: 'card modal', role: 'dialog', style: { width: '680px' } },
-    h('h3', null, `¿Desde dónde se bloquea ${o.name}?`), body,
-    h('div', { class: 'row', style: { justifyContent: 'flex-end', padding: '0 16px 16px' } }, h('button', { class: 'btn', onclick: () => ov.remove() }, 'Cerrar'))));
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = e => { if (e.key === 'Escape' && ov.isConnected) { e.preventDefault(); e.stopPropagation(); close(); } };
+  const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov || e.target.closest('.pclink')) close(); } });
+  const body = h('div', { class: 'empty' }, spinner(), ' Preguntando a los controladores y leyendo sus registros de seguridad…');
+  ov.append(h('div', { class: 'card modal', role: 'dialog', 'aria-label': `Inicios erróneos de ${o.name}`, style: { width: '760px' } },
+    h('h3', null, `Inicios erróneos y bloqueos de ${o.name}`), body,
+    h('div', { class: 'row', style: { justifyContent: 'flex-end', padding: '0 16px 16px' } }, h('button', { class: 'btn', onclick: close }, 'Cerrar'))));
+  document.addEventListener('keydown', onKey, true);
   document.getElementById('app').append(ov);
+  const th = l => h('th', { scope: 'col', style: { cursor: 'default' } }, l);
+  const when = d => `${fmtDate(new Date(d))} · ${ago(d)}`;
+  const from = a => a.from ? pcLink(a.from) : a.ip ? h('span', { class: 'mono' }, a.ip) : '—';
+  const block = (title, ...kids) => h('div', null, h('div', { class: 'small muted', style: { marginBottom: '6px' } }, title), ...kids);
+  const table = (heads, rows) => h('div', { style: { maxHeight: '210px', overflow: 'auto' } }, h('table', { class: 't' }, h('thead', null, h('tr', null, heads.map(th))), h('tbody', null, rows)));
+  const attemptRows = list => list.slice(0, 100).map(a => h('tr', { style: { cursor: 'default' } }, h('td', null, when(a.at)), h('td', null, from(a)), h('td', null, a.via), h('td', null, a.reason), h('td', null, a.dc)));
+  const ATT = ['Cuándo', 'Desde', 'Tipo', 'Motivo', 'Anotado en'];
+
+  /** Plan B sin acceso a los controladores: mirar en los equipos donde se ha visto al usuario. */
+  const hostSearch = () => {
+    const out = h('div');
+    const btn = h('button', { class: 'btn sm', onclick: async () => {
+      btn.disabled = true; out.replaceChildren(h('div', { class: 'small muted' }, spinner(), ' Leyendo el registro de cada equipo…'));
+      try {
+        const r = await call('failures_on_seen', { dn: o.dn });
+        const hits = r.flatMap(x => x.failures.map(f => ({ ...f, from: f.from || x.name })));
+        const bad = r.filter(x => x.error);
+        out.replaceChildren(...[
+          !r.length ? h('div', { class: 'small muted' }, 'El historial de sesiones no tiene ningún equipo de este usuario. Usa antes «Sesiones abiertas» para llenarlo.') : null,
+          hits.length ? table(ATT, attemptRows(hits.sort((a, b) => (a.at < b.at ? 1 : -1)))) : r.length > bad.length ? h('div', { class: 'small muted' }, `Sin inicios erróneos en ${r.filter(x => !x.error).map(x => x.name).join(', ')}.`) : null,
+          bad.length ? h('div', { class: 'small muted' }, `No se pudo leer: ${bad.map(x => `${x.name} (${x.error})`).join(' · ')}`) : null].filter(Boolean));
+      } catch (e) { out.replaceChildren(h('div', { class: 'err' }, errText(e))); }
+      btn.disabled = false;
+    } }, icon('search', 13), 'Buscar en sus equipos');
+    return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
+      h('div', { class: 'row' }, h('span', { class: 'small muted grow' }, 'También se puede mirar en los equipos donde la consola ha visto a este usuario. Hace falta ser administrador en ellos.'), btn), out);
+  };
+
   call('lockout_source', { dn: o.dn }).then(r => {
-    const th = l => h('th', { scope: 'col', style: { cursor: 'default' } }, l);
+    const denied = [r.eventsError, ...r.attemptsErrors].filter(Boolean);
+    const byLock = r.events.some(e => e.caller);
     const hint = r.probable
-      ? h('div', { class: 'lk-hint' }, icon('alert', 16), h('div', null, h('b', null, `Origen probable: ${r.probable}`),
-        h('div', { class: 'small' }, `Los bloqueos de ${r.account} salen de ${r.probable}. Suele ser una contraseña antigua guardada en ese equipo: una unidad de red, Outlook o el correo del móvil, una tarea programada, un servicio o una sesión que se quedó abierta.`)))
-      : h('div', { class: 'lk-hint' }, icon('alert', 16), h('div', null, h('b', null, 'No se ha encontrado el equipo de origen'),
-        h('div', { class: 'small' }, r.eventsError ? `No se pudo leer el registro de seguridad${r.pdc ? ` de ${r.pdc}` : ''}: ${r.eventsError}. Mira los intentos fallidos por controlador.` : 'No hay eventos 4740 de esta cuenta en los últimos 7 días en el PDC.')));
-    body.replaceWith(h('div', { style: { padding: '0 16px', display: 'flex', flexDirection: 'column', gap: '14px' } },
+      ? h('div', { class: 'lk-hint' }, icon('computer', 18), h('div', null, h('div', { class: 'row', style: { gap: '6px' } }, h('b', null, 'Origen probable:'), pcLink(r.probable)),
+        h('div', { class: 'small' }, `${byLock ? 'Los bloqueos' : 'Los inicios erróneos'} de ${r.account} salen de ahí. Suele ser una contraseña antigua guardada: una unidad de red, Outlook o el correo del móvil, una tarea programada, un servicio o una sesión que se quedó abierta.`)))
+      : denied.length ? logHelp(denied[0])
+        : h('div', { class: 'lk-hint' }, icon('alert', 16), h('div', null, h('b', null, 'No hay equipo de origen'), h('div', { class: 'small' }, 'Los controladores no guardan bloqueos ni inicios erróneos de esta cuenta en los últimos 7 días.')));
+    body.replaceWith(h('div', { style: { padding: '0 16px', display: 'flex', flexDirection: 'column', gap: '14px', maxHeight: '70vh', overflow: 'auto' } },
       hint,
-      r.events.length ? h('div', null, h('div', { class: 'small muted', style: { marginBottom: '6px' } }, `Eventos 4740 (cuenta bloqueada) en ${r.pdc}, últimos 7 días`),
-        h('div', { style: { maxHeight: '200px', overflow: 'auto' } }, h('table', { class: 't' }, h('thead', null, h('tr', null, th('Cuándo'), th('Equipo de origen'), th('Controlador'))),
-          h('tbody', null, r.events.slice(0, 50).map(e => h('tr', null, h('td', null, `${fmtDate(new Date(e.at))} · ${ago(e.at)}`), h('td', { class: 'mono' }, h('b', null, e.caller || '—')), h('td', null, e.dc))))))) : null,
-      h('div', null, h('div', { class: 'small muted', style: { marginBottom: '6px' } }, 'Intentos fallidos en cada controlador (no se replican: cada DC cuenta los suyos)'),
-        h('table', { class: 't' }, h('thead', null, h('tr', null, th('Controlador'), th('Fallos'), th('Último fallo'), th('Bloqueada en este DC'))),
-          h('tbody', null, r.failures.map(f => h('tr', null, h('td', null, f.dc),
-            f.error ? h('td', { colspan: 3, class: 'small muted' }, f.error) : null,
-            f.error ? null : h('td', null, f.badPwdCount ? chip(String(f.badPwdCount), f.badPwdCount >= 3 ? 'bad' : 'warn') : chip('0', 'ok')),
-            f.error ? null : h('td', null, f.lastBad ? `${fmtDate(new Date(f.lastBad))} · ${ago(f.lastBad)}` : '—'),
-            f.error ? null : h('td', null, f.lockedAt ? ago(f.lockedAt) : '—'))))))));
+      r.events.length ? block(`Bloqueos en los últimos 7 días${r.eventsComplete ? '' : ' (puede faltar alguno: el registro es muy grande)'}`,
+        table(['Cuándo', 'Equipo de origen', 'Controlador'], r.events.slice(0, 50).map(e => h('tr', { style: { cursor: 'default' } }, h('td', null, when(e.at)), h('td', null, e.caller ? pcLink(e.caller) : '—'), h('td', null, e.dc))))) : null,
+      r.attempts.length ? block('Inicios erróneos en los últimos 7 días, uno a uno', table(ATT, attemptRows(r.attempts))) : null,
+      r.probable && denied.length ? h('div', { class: 'small muted' }, `No se pudo leer todo: ${denied.join(' · ')}`) : null,
+      block('Contador de cada controlador (no se replica: cada uno cuenta los suyos)',
+        table(['Controlador', 'Fallos seguidos', 'Último inicio erróneo', 'Bloqueada'], r.failures.map(f => h('tr', { style: { cursor: 'default' } }, h('td', null, f.dc),
+          f.error ? h('td', { colspan: '3', class: 'muted' }, f.error) : [
+            h('td', null, f.badPwdCount ? chip(String(f.badPwdCount), f.badPwdCount >= 3 ? 'bad' : 'warn') : chip('0', 'ok')),
+            h('td', null, f.lastBad ? when(f.lastBad) : '—'),
+            h('td', null, f.lockedAt ? ago(f.lockedAt) : '—')])))),
+      hostSearch()));
   }).catch(e => body.replaceWith(h('div', { class: 'err', style: { margin: '0 16px' } }, errText(e))));
 }
 

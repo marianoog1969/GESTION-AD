@@ -852,3 +852,19 @@ html.mica .app.m2.dk .side:is(:hover,:focus-within){background:rgba(8,9,12,.94)}
 .hs-sign i{border-top:1px solid #9b9b9b;padding-top:4px;font-style:normal;color:#4a4a4a}
 .hs-foot{font-size:10.5px;color:#9b9b9b;border-top:1px solid #4a90d9;padding-top:6px}
 .hs-lab.wide{letter-spacing:3px}
+/* 1.6.0: filtros guardados, bloqueos e inicios erróneos */
+.cond.ro{padding:4px 12px;max-width:100%;overflow-wrap:anywhere}
+.fchips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.savebar{flex-wrap:nowrap}
+.savebar .btn.on{border-color:var(--acc);color:var(--acc);background:var(--accs)}
+.savebar .btn{max-width:280px}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:16px}
+.fcard{padding:16px;display:flex;flex-direction:column;gap:12px}
+.fcard .fname{border:0;background:none;padding:0;text-align:left;font-weight:600;font-size:calc(15px*var(--k,1));cursor:pointer;overflow-wrap:anywhere}
+.fcard .fname:hover{color:var(--acc)}
+.fcard .ffoot{margin-top:auto;padding-top:4px;flex-wrap:nowrap}
+.pinb.on{color:var(--acc)}
+.pinb.on svg{fill:currentColor}
+.pclink{display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:0;color:var(--acc);font-weight:600;cursor:pointer;white-space:nowrap}
+.pclink:hover{text-decoration:underline}
+.lk-hint .pclink svg{color:inherit;margin:0}

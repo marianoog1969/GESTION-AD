@@ -32,7 +32,7 @@ export function nextRun(s, from = new Date()) {
   return null;
 }
 
-/** Fuentes que se pueden programar: consultas rápidas, consultas guardadas, vistas guardadas y la salud del ámbito. */
+/** Fuentes que se pueden programar: consultas rápidas, filtros guardados y la salud del ámbito. */
 async function sources() {
   const out = [{ group: 'Informes', items: [{ type: 'health', id: 'salud', label: 'Informe de salud del ámbito' }] }];
   const KIND = { user: 'Usuarios', computer: 'Equipos', group: 'Grupos' };
@@ -40,12 +40,8 @@ async function sources() {
     const items = S.predefined.filter(p => p.kind === k).map(p => ({ type: 'preset', id: p.id, label: `${name} · ${p.label}` }));
     if (items.length) out.push({ group: `Consultas rápidas · ${name}`, items });
   }
-  try {
-    const saved = await call('saved_list');
-    if (saved.length) out.push({ group: 'Mis consultas', items: saved.map(q => ({ type: 'saved', id: String(q.id), label: q.name })) });
-  } catch { /* sin consultas guardadas */ }
   const v = views();
-  if (v.length) out.push({ group: 'Vistas guardadas', items: v.map(x => ({ type: 'view', id: x.id, label: `Vista: ${x.name}` })) });
+  if (v.length) out.push({ group: 'Filtros guardados', items: v.map(x => ({ type: 'view', id: x.id, label: `${KIND[x.kind] || 'Lista'} · ${x.name}` })) });
   return out;
 }
 
@@ -94,7 +90,7 @@ async function buildTable(s) {
     spec = q.spec;
   } else if (src.type === 'view') {
     const v = views().find(x => x.id === src.id);
-    if (!v) throw new Error('la vista guardada ya no existe');
+    if (!v) throw new Error('el filtro guardado ya no existe');
     spec = { ...structuredClone(v.spec), columns: v.columns?.length ? v.columns : v.spec.columns, rawFilter: v.spec.rawFilter || null };
   } else throw new Error('elige qué consulta se ejecuta');
   const r = await call('run_query', { spec });
@@ -129,7 +125,7 @@ export function renderSchedules() {
   const rows = list();
   const head = h('div', { class: 'card', style: { padding: '14px 16px', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' } },
     h('div', { style: { flex: '1 1 420px' } }, h('b', null, 'Informes programados'),
-      h('div', { class: 'small muted' }, 'Una consulta, una vista guardada o el informe de salud se ejecuta solo y el archivo se guarda en la carpeta que elijas (también de red). Se ejecutan mientras Consola AD está abierta, aunque esté minimizada; si estaba cerrada a la hora prevista, se genera al abrirla.')),
+      h('div', { class: 'small muted' }, 'Una consulta, un filtro guardado o el informe de salud se ejecuta solo y el archivo se guarda en la carpeta que elijas (también de red). Se ejecutan mientras Consola AD está abierta, aunque esté minimizada; si estaba cerrada a la hora prevista, se genera al abrirla.')),
     h('button', { class: 'btn pri', onclick: () => editSchedule() }, icon('plus', 14), 'Nuevo informe programado'));
   if (!rows.length) return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '14px' } }, head,
     h('div', { class: 'card empty' }, 'Aún no hay informes programados. Por ejemplo: las cuentas bloqueadas cada mañana, o el informe de salud cada lunes en PDF institucional.'));

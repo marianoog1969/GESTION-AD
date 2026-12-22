@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 22/12/2026 | 1.6.0 | **Bloqueos y fallos**: últimos inicios erróneos de tus usuarios sumando todos los controladores, y **desde qué ordenador se bloquea cada cuenta** (también en Inicio, en la ficha, en la lista de bloqueados y en los avisos). **Filtros guardados**: «Mis consultas» y «Vistas guardadas» se unen en una sola página, con aviso de cambios sin guardar, renombrar, duplicar y fijar en la barra. |
 | 21/12/2026 | 1.5.5 | Quitada la **Papelera** (restaurar borrados): sin permiso sobre Deleted Objects no se podía usar. |
 | 21/12/2026 | 1.5.4 | **La selección se mantiene al cambiar de filtro**: marca equipos o usuarios con un filtro, cambia a otro y sigue marcando; se suman. La barra flotante dice cuántos no se ven, **Ver** muestra la lista completa (quitar uno a uno o vaciar) y las acciones se aplican a todos. |
 | 21/12/2026 | 1.5.2 | **Inicio carga mucho más rápido**: cada indicador se calcula aparte, todos a la vez, y aparece en cuanto está listo. Al abrir se ven los valores de la última vez (en gris, «Actualizando…») hasta que llegan los nuevos. Las búsquedas en varias OUs del ámbito van en paralelo. |
@@ -119,10 +120,8 @@ pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis com
   además un filtro LDAP.
 - **Ámbito**: *Mi ámbito*, *Todo el dominio* (solo lectura fuera de tu OU) u *Otra OU*. Con «Otra OU» puedes
   marcar **Incluir subOU**.
-- **Guardar consulta**: guarda el filtro con un nombre. Después la encuentras en **Mis consultas**.
-- **Guardar vista**: guarda todo lo que ves (consulta, ámbito, columnas, orden y filtros por columna) con un
-  nombre, por ejemplo «Bajas pendientes». Aparece en la barra lateral, en **Vistas guardadas**, y se abre con un
-  clic. La ✕ junto al nombre la borra (con **Deshacer**).
+- **Guardar filtro**: guarda lo que ves (consulta, ámbito, columnas, orden y filtros de la tabla) con un nombre. Ver el
+  apartado **Filtros guardados**.
 - **Lista vacía**: si no sale nada, la consola explica el motivo (el ámbito, la consulta o los filtros de la
   tabla) y ofrece botones para quitar los filtros, buscar en todo el dominio o añadir una OU a tu ámbito.
 - **Columnas**: elige qué columnas ver. Arrastra el **borde** de una cabecera para cambiar el ancho (doble
@@ -135,6 +134,19 @@ pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis com
   carpeta **Descargas** sin preguntar (si el nombre ya existe se añade «(2)», «(3)»…). Sale un aviso con
   **Abrir** (lo abre con Excel o el visor de PDF) y **Abrir carpeta** (abre Descargas con el archivo
   marcado). En **Ajustes › Exportación** puedes hacer que pregunte dónde guardar o que lo abra solo.
+
+### Filtros guardados
+
+- **Guardar**: deja la lista como la quieres y pulsa **Guardar filtro**. La ventana enseña qué se guarda y deja elegir
+  si se fija en la barra lateral.
+- **Abrir**: con el botón **Filtros guardados** de cada lista, desde la barra lateral (los fijados) o en la página
+  **Filtros guardados**.
+- **Cambiar**: si tocas algo con un filtro abierto aparece **Modificado**. **Guardar cambios** lo actualiza (se puede
+  deshacer) y **Descartar** lo deja como estaba. Las columnas que cambies son solo de ese filtro.
+- **Administrar**: la página **Filtros guardados** enseña cada uno en una tarjeta con sus condiciones. Tiene buscador;
+  la estrella fija o quita de la barra lateral y **⋯** cambia el nombre, duplica o borra.
+- Lo que tenías en «Mis consultas» y en «Vistas guardadas» está ahora aquí, y los informes programados que lo usaban
+  siguen igual.
 
 ### Seleccionar varias filas
 
@@ -216,12 +228,19 @@ El buscador resalta un grupo o recurso («nóminas», «VPN»…). Si un grupo s
 
 ### ¿Desde dónde se bloquea?
 
-En un usuario bloqueado aparece el botón **¿Desde dónde se bloquea?**. Lee en el controlador principal (PDC) los
-eventos 4740 (cuenta bloqueada) de los últimos 7 días y dice el **equipo de origen probable**: suele ser una
-contraseña antigua guardada allí (unidad de red, Outlook o el móvil, una tarea programada, un servicio). Debajo,
-los intentos fallidos que cuenta cada controlador. Para leer los eventos tu cuenta necesita permiso de lectura
-del registro de Seguridad del PDC (grupo *Lectores del registro de eventos*); si no lo tiene, verás el motivo y
-solo los intentos por controlador.
+La ficha de un usuario bloqueado dice arriba **Bloqueada desde** y el equipo; pulsa su nombre para abrir su ficha. El
+botón **¿Desde dónde se bloquea?** (o **Inicios erróneos**, si no está bloqueado) enseña los últimos 7 días:
+
+- Los **bloqueos** (evento 4740 del controlador principal, PDC) con su equipo de origen.
+- Los **inicios erróneos uno a uno**: cuándo, desde qué equipo, tipo (Kerberos, NTLM, tarea programada, servicio…) y
+  motivo. Se leen en el PDC y en los controladores con fallos recientes, seis como mucho.
+- El **contador de cada controlador**.
+- **Buscar en sus equipos**: mira en el registro de los equipos donde el historial de sesiones ha visto a ese usuario
+  (hasta 10). Hace falta ser administrador en ellos.
+
+Para ver el equipo de origen, tu cuenta debe poder leer el registro de seguridad de los controladores: pide que la
+añadan al grupo **Lectores del registro de eventos** (Event Log Readers) del dominio. Si no puede, la consola lo dice y
+el resto funciona igual. El origen también puede ser un móvil o un servidor de correo que no esté en el dominio.
 
 ### Hoja de entrega
 
@@ -322,6 +341,17 @@ resaltados y los grupos que tiene cada uno. El botón **Añadir a … a estos N*
 
 ## Seguridad y equipos
 
+### Bloqueos y fallos
+
+Usuarios de tu ámbito que han fallado la contraseña en las últimas 24 horas, 7 días o 30 días, y los que están
+bloqueados. Se pregunta a **todos los controladores**, porque cada uno solo cuenta sus fallos; si alguno no responde se
+indica cuál.
+
+- **Por usuario**: último inicio erróneo, fallos seguidos (vuelve a cero al entrar bien), equipo desde el que se bloqueó
+  y **Detalle**.
+- **Por equipo de origen**: qué equipos bloquean cuentas, cuántas veces y a quién.
+- El equipo de origen sale también en Inicio, en la consulta rápida **Bloqueados** y en los avisos.
+
 - **LAPS**: contraseña del administrador local de cada equipo (Windows LAPS y LAPS antiguo). Está oculta
   hasta que pulsas el ojo y cada consulta queda registrada. Al copiarla, se borra del portapapeles a los
   30 segundos.
@@ -354,8 +384,8 @@ Las exportaciones con contraseñas o claves solo salen como Excel cifrado con un
 
 ## Informes programados
 
-**Informes programados** (barra lateral, en Herramienta) ejecuta solo una consulta rápida, una consulta guardada,
-una vista guardada o el **informe de salud**, cada día, cada semana o cada mes a la hora que elijas, y guarda el
+**Informes programados** (barra lateral, en Herramienta) ejecuta solo una consulta rápida, un filtro guardado
+o el **informe de salud**, cada día, cada semana o cada mes a la hora que elijas, y guarda el
 archivo (PDF institucional, PDF sencillo, Excel o CSV) en una carpeta, también de red (**Elegir…**). El archivo se
 llama como el informe más la fecha y la hora. Puedes pedir que no se genere archivo si la consulta sale vacía.
 

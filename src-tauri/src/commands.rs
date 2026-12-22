@@ -430,6 +430,29 @@ pub async fn lockout_source(state: State<'_, AppState>, dn: String) -> R<adcore:
     Ok(r)
 }
 
+/// Usuarios del ámbito con inicios de sesión erróneos en las últimas `hours` horas, y los bloqueados.
+#[tauri::command]
+pub async fn bad_logons(state: State<'_, AppState>, hours: Option<i64>) -> R<adcore::insight::BadLogons> {
+    client(&state).await?.bad_logons(&cfg(&state).managed_dns(), hours.unwrap_or(24).clamp(1, 24 * 90)).await
+}
+
+/// Bloqueos de los últimos `days` días en todo el dominio, con el equipo de origen (eventos 4740 del PDC).
+#[tauri::command]
+pub async fn lockout_log(state: State<'_, AppState>, days: Option<u32>) -> R<adcore::insight::LockoutLog> {
+    Ok(client(&state).await?.lockout_log(None, days.unwrap_or(7).clamp(1, 30)).await)
+}
+
+/// Busca los inicios erróneos de un usuario en los equipos donde el historial de sesiones lo ha visto.
+#[tauri::command]
+pub async fn failures_on_seen(state: State<'_, AppState>, dn: String) -> R<Vec<adcore::insight::HostFailures>> {
+    let c = client(&state).await?;
+    let seen: Vec<_> = state.store.session_history(None, Some(&dn), 10)?.into_iter().map(|s| (s.computer_dn, s.computer)).collect();
+    let r = c.failures_on_hosts(&dn, seen).await?;
+    let found: Vec<&str> = r.iter().filter(|h| !h.failures.is_empty()).map(|h| h.name.as_str()).collect();
+    let _ = state.store.audit(&who(&c), "buscar fallos en equipos", &dn, &format!("{} equipos, con fallos: {}", r.len(), if found.is_empty() { "ninguno".into() } else { found.join(", ") }));
+    Ok(r)
+}
+
 #[tauri::command]
 pub async fn effective_access(state: State<'_, AppState>, dn: String) -> R<adcore::insight::EffectiveAccess> {
     client(&state).await?.effective_access(&dn).await

@@ -19,6 +19,8 @@ rusqlite = { version = "0.37", features = ["bundled"] }
 directories = "6"
 tracing = "0.1"
 futures = "0.3"
+# Nombre de equipo a partir de la IP de un evento.
+dns-lookup = "3"
 # Excel cifrado para exportar secretos y generación de contraseñas.
 aes = "0.8"
 cbc = "0.1"

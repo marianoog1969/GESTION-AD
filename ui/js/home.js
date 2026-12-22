@@ -7,6 +7,7 @@ import { openDetail } from './detail.js';
 import { reload } from './admin.js';
 import { objectMenu } from './ctxmenu.js';
 import { prefs, setPref, recordTrend } from './prefs.js';
+import { loadLockLog, originNode, openLockouts } from './lockouts.js';
 import { changesCard, expiringCard, forgetInsight } from './insight.js';
 
 // El resumen se pide en partes pequeñas, todas a la vez, y cada indicador se pinta en cuanto llega su parte.
@@ -170,13 +171,16 @@ export function renderHome() {
 
   const lk = metricOf(v, 'u_locked');
   const locked = lk.m?.items || [];
+  if (locked.length && S.domain) loadLockLog();
   const lockedCard = h('div', { class: 'card' },
     h('h3', { class: 'row', style: { justifyContent: 'space-between' } }, lk.m ? `Bloqueadas ahora (${lk.m.count})` : 'Bloqueadas ahora',
-      locked.length > 1 ? h('button', { class: 'btn sm', onclick: () => unlockAll(locked) }, icon('unlock', 14), 'Desbloquear todas') : null),
+      h('span', { class: 'row' }, h('button', { class: 'btn sm ghost', onclick: () => openLockouts() }, 'Bloqueos y fallos'),
+        locked.length > 1 ? h('button', { class: 'btn sm', onclick: () => unlockAll(locked) }, icon('unlock', 14), 'Desbloquear todas') : null)),
     locked.length
       ? h('div', { class: 'mini' }, locked.slice(0, 8).map(x => h('div', { oncontextmenu: e => { e.preventDefault(); objectMenu(e.clientX, e.clientY, x.dn); } },
         h('a', { class: 'grow', tabindex: 0, onclick: () => openDetail(x.dn), onkeydown: e => { if (e.key === 'Enter') openDetail(x.dn); } }, x.name),
         h('span', { class: 'small muted mono' }, x.account),
+        originNode(x.account),
         h('button', { class: 'btn sm', onclick: () => unlockOne(x) }, icon('unlock', 13), 'Desbloquear'))),
         locked.length > 8 ? h('div', null, h('a', { onclick: () => goMetric('u_locked') }, `Ver las ${locked.length}…`)) : null)
       : h('div', { class: 'empty small', style: { padding: '22px' } }, lk.m ? 'Ninguna cuenta bloqueada. ✓' : lk.part?.error ? lk.part.error : [spinner(), ' Buscando cuentas bloqueadas…']));

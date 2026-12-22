@@ -76,7 +76,7 @@ export function resetAllTabs() {
   for (const t of T()) if (t.snap) { t.snap.lists = {}; t.snap.detail = null; if (t.snap.view === 'detail' || t.snap.view === 'compare') t.snap.view = 'inicio'; }
 }
 
-const TITLES = { inicio: 'Inicio', manual: 'Manual', saved: 'Mis consultas', audit: 'Registro', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones', salud: 'Salud del ámbito', masivas: 'Acciones masivas', compare: 'Comparar', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', programados: 'Informes programados' };
+const TITLES = { inicio: 'Inicio', manual: 'Manual', saved: 'Filtros guardados', bloqueos: 'Bloqueos y fallos', audit: 'Registro', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones', salud: 'Salud del ámbito', masivas: 'Acciones masivas', compare: 'Comparar', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', programados: 'Informes programados' };
 
 function titleOf(st) {
   if (st.view === 'detail') return st.detail?.data?.name || 'Ficha';
@@ -85,7 +85,7 @@ function titleOf(st) {
     const sc = ls?.spec?.scope;
     const where = sc?.type === 'custom' ? ` · ${sc.dn.split(/(?<!\\),/)[0].replace(/^\w+=/, '')}` : '';
     const preset = ls?.presetId && S.predefined.find(p => p.id === ls.presetId);
-    return `${KINDS[st.kind]?.label || 'Lista'}${preset && preset.label !== 'Todos' ? ' · ' + preset.label : ''}${ls?.savedName ? ' · ' + ls.savedName : ''}${where}`;
+    return `${KINDS[st.kind]?.label || 'Lista'}${preset && preset.label !== 'Todos' ? ' · ' + preset.label : ''}${ls?.view ? ' · ' + ls.view.name : ''}${where}`;
   }
   if (st.view === 'compare' && st.compare?.a?.name) return `${st.compare.a.name} ↔ ${st.compare.b?.name || '…'}`;
   return TITLES[st.view] || st.view;
