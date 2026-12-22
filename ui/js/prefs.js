@@ -6,7 +6,6 @@ const DEFAULTS = {
   density: 'normal',      // normal | compacta
   look: 'normal',
   accent: 'azul',         // color de acento (tema estándar)
-  sideMini: false,        // barra lateral plegada a iconos
   trend: {},              // recuentos de Inicio por día: { 'AAAA-MM-DD': { id: n } } (para los minigráficos)         // normal | cis (tema institucional)
   homeSnap: null,         // último resumen de Inicio (recuentos y listas cortas) para enseñarlo al abrir mientras se actualiza
   centre: '',             // nombre del centro en la banda del tema institucional
@@ -114,7 +113,7 @@ export function saveTemplate(t) {
 export function deleteTemplate(id) { setPref('templates', templates().filter(t => t.id !== id)); }
 
 /** Colores de acento que se pueden elegir en Ajustes. */
-export const ACCENTS = [['azul', 'Azul', '#2350c8'], ['indigo', 'Índigo', '#5b4bdb'], ['violeta', 'Violeta', '#8b3fd1'], ['rosa', 'Frambuesa', '#c2255c'], ['naranja', 'Naranja', '#d0541a'], ['verde', 'Verde', '#16804a'], ['turquesa', 'Turquesa', '#0b7f8a'], ['grafito', 'Grafito', '#475569']];
+export const ACCENTS = [['azul', 'Azul', '#1f5296'], ['indigo', 'Índigo', '#5b4bdb'], ['violeta', 'Violeta', '#8b3fd1'], ['rosa', 'Frambuesa', '#c2255c'], ['naranja', 'Naranja', '#d0541a'], ['verde', 'Verde', '#16804a'], ['turquesa', 'Turquesa', '#0b7f8a'], ['grafito', 'Grafito', '#475569']];
 
 /** Guarda los recuentos de hoy y devuelve los de los últimos `days` días por indicador. */
 export function recordTrend(counts, days = 14) {

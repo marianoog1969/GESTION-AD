@@ -315,7 +315,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '', undo = null) => audit.unshift({ id: Math.max(0, ...audit.map(a => a.id)) + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail, undo });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '1.7.1' }),
+  get_state: () => ({ config: cfg, domain: null, version: '1.8.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -774,7 +774,7 @@ handlers.win_notify = async ({ title, body }) => { (await import('./app.js')).wi
 // ---- Versiones nuevas
 handlers.demo_release = async () => {
   await wait(300);
-  return { version: '1.8.0', name: 'Consola AD 1.8.0', date: new Date().toISOString(), url: 'https://github.com/marianoog1969/gestion-ad/releases/tag/v1.8.0',
+  return { version: '1.9.0', name: 'Consola AD 1.9.0', date: new Date().toISOString(), url: 'https://github.com/marianoog1969/gestion-ad/releases/tag/v1.9.0',
     notes: 'Versión de ejemplo de la demostración.\n\nAquí se ven las notas que escribas al publicar la versión en GitHub.' };
 };
 let demoToken = null;

@@ -8,11 +8,12 @@ Este manual también está dentro de la aplicación: pulsa **F1** o entra en **M
 
 ## Novedades por fecha
 
-Cada versión nueva actualiza este manual. La versión instalada se ve abajo en la barra lateral. Numeración: cada 10
+Cada versión nueva actualiza este manual. La versión instalada se ve abajo a la derecha, en la barra de estado. Numeración: cada 10
 versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 22/12/2026 | 1.8.0 | **Aspecto profesional**: barra lateral fija con los nombres, buscador en la barra de título, **barra de estado** abajo (controlador, dónde puedes escribir, tu cuenta y la versión) y tablas con más filas a la vista. **Inicio** pasa a ser una lista, **Requiere atención**, con lo pendiente primero. La ficha se acopla a la derecha con las tres acciones más usadas y el resto en **Más**. En las listas, **Exportar** reúne Excel, CSV y PDF. |
 | 22/12/2026 | 1.7.1 | Los nombres del centro y del organismo ya no vienen escritos en el programa: se ponen en **Ajustes › Apariencia y avisos** (con el tema o el PDF institucional) y salen en los PDF y en la hoja de entrega. |
 | 22/12/2026 | 1.7.0 | **Aviso de versiones nuevas**: al abrir la consola y cada 6 horas mira las versiones publicadas en GitHub y, si hay una más nueva, lo marca en la cabecera con sus novedades y el enlace. No descarga ni instala nada. Funciona sin configurar nada. **Acerca de**: pantalla nueva con la versión, **Buscar actualización** y los datos de la instalación. |
 | 22/12/2026 | 1.6.1 | Arreglado **Nuevo usuario**: el botón saltaba directamente a «Persona» sin dejar elegir plantilla; ahora empieza en el paso **Plantilla**. Además, «Guardar como plantilla» ya no deja el asistente bloqueado tras crear la cuenta. |
@@ -64,15 +65,15 @@ y ciérralo con **Esc**. Para verlo otra vez: botón **Ver el tour guiado** en e
 
 ## La pantalla
 
-- **Barra de título** (arriba del todo): arrástrala para mover la ventana y haz doble clic para maximizarla.
-  A la derecha están minimizar, maximizar y cerrar. En Windows 11 deja ver el escritorio difuminado (Mica).
-- **Barra lateral** (izquierda): el recuadro «Administras» (pulsa para cambiar de OU), las secciones, el **árbol
-  de OUs** y, abajo, tu cuenta y el controlador al que estás conectado. Flota a la izquierda mostrando solo
-  iconos; al pasar el ratón (o al llegar con Tab) se despliega con los nombres, el ámbito y el árbol.
-- **Pestañas** (arriba): puedes tener varias vistas abiertas a la vez. **Ctrl+T** abre una nueva con la vista
+- **Barra de título** (arriba del todo): el buscador (**Ctrl+K**), la campana de avisos 🔔, los atajos de teclado, el
+  modo claro u oscuro y los botones de la ventana. Arrástrala para mover la ventana y haz doble clic para
+  maximizarla. En Windows 11 deja ver el escritorio difuminado (Mica).
+- **Barra lateral** (izquierda), siempre a la vista: el recuadro «Administras» (pulsa para cambiar de OU), las
+  secciones con su nombre y, debajo, el **árbol de OUs**.
+- **Pestañas** (sobre la lista): puedes tener varias vistas abiertas a la vez. **Ctrl+T** abre una nueva con la vista
   actual, **Ctrl+W** cierra la pestaña y **Ctrl+Tab** pasa a la siguiente.
-- **Cabecera**: la barra de búsqueda centrada (**Ctrl+K**), el estado de la conexión, la campana de avisos 🔔, los atajos de
-  teclado y el modo claro u oscuro.
+- **Barra de estado** (abajo): el controlador al que estás conectado (el punto verde indica que hay conexión), la OU
+  donde puedes escribir, tu cuenta y la versión instalada.
 - **Panel lateral** (derecha): al pulsar una fila se abre ahí su ficha, sin salir de la lista. **Esc** lo
   cierra y el botón ⤢ la abre a pantalla completa.
 
@@ -81,20 +82,20 @@ y ciérralo con **Esc**. Para verlo otra vez: botón **Ver el tour guiado** en e
 Resumen de tu ámbito: cuentas bloqueadas, contraseñas caducadas o a punto de caducar, usuarios y equipos
 inactivos y equipos sin LAPS. Pulsa un indicador para ver la lista.
 
-El indicador de cuentas bloqueadas va en grande y el resto en tarjetas más pequeñas. Cada indicador lleva un **minigráfico** con su evolución en las dos últimas semanas y cuánto ha subido o
-bajado en 7 días. Los recuentos se guardan en este equipo cada vez que abres Inicio, así que el gráfico se va
-completando con los días.
+**Requiere atención** pone primero lo que tiene algo pendiente y al final lo que está a cero. Cada línea dice cuántos
+hay ahora, cuántos había hace 7 días y una barra por cada uno de los últimos 14 días (la azul es hoy). Los recuentos
+se guardan en este equipo cada vez que abres Inicio, así que las barras se van completando con los días.
 
 **Carga rápida.** Inicio no analiza todo el ámbito de golpe: cada indicador hace su propia búsqueda pequeña
-(el controlador solo devuelve las cuentas que cuentan) y todas van a la vez, así que cada tarjeta aparece en
+(el controlador solo devuelve las cuentas que cuentan) y todas van a la vez, así que cada línea aparece en
 cuanto su dato está listo. Mientras tanto ves los valores de la última vez en gris con «Actualizando…»; arriba
-pone de qué hora son. Si una tarjeta no se puede calcular, lo dice al pasar el ratón y el resto sigue. Al
+pone de qué hora son. Si una línea no se puede calcular, lo dice al pasar el ratón y el resto sigue. Al
 pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis completo.
 
 - **Bloqueadas ahora** tiene un botón **Desbloquear** por cuenta y otro para desbloquearlas todas.
 - **Actividad reciente** muestra lo último del registro.
 - **Favoritos** y **Abiertos recientemente** dan acceso rápido a las fichas que usas a menudo.
-- **Cambios en AD · últimas 24 h**: qué objetos de tu ámbito han cambiado en el último día y qué atributos
+- **Cambios en AD en las últimas 24 horas**: qué objetos de tu ámbito han cambiado en el último día y qué atributos
   (bloqueo, contraseña, departamento, miembros de un grupo, LAPS…), en qué controlador se originó el cambio y si
   se hizo desde esta consola (con tu cuenta) o desde fuera (otra herramienta, el propio equipo o el sistema).
   Pulsa una línea para abrir la ficha.
@@ -114,12 +115,13 @@ pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis com
 
 - **Consultas rápidas**: arriba están **Todos** y un botón por tema (en usuarios: *Estado de la cuenta*,
   *Contraseña*, *Actividad*, *Datos* y *Grupos y privilegios*). Pulsa un tema y elige la consulta en el menú.
-  El botón del tema activo se pone azul y muestra el nombre de la consulta.
+  El botón del tema activo se resalta y muestra el nombre de la consulta.
 - **Filtros por columna**: el botón **Por columna** añade una fila de cuadros bajo las cabeceras. Escribe en
   el de cualquier columna para quedarte con las filas que lo contienen.
 - **Chips de estado**: pulsa un chip de la tabla (*Bloqueada*, *Deshabilitada*, *No caduca*…) para ver solo las
   filas con ese estado. El aviso trae **Quitar** para deshacerlo.
-- **Filtro**: con **+ Añadir condición** eliges el campo, el operador y el valor. En «Avanzado» puedes escribir
+- **Filtro**: con **+ Añadir condición** eliges el campo, el operador y el valor. Con dos condiciones o más puedes elegir si se
+  cumplen *todas* o *alguna*. En «Avanzado» puedes escribir
   además un filtro LDAP.
 - **Ámbito**: *Mi ámbito*, *Todo el dominio* (solo lectura fuera de tu OU) u *Otra OU*. Con «Otra OU» puedes
   marcar **Incluir subOU**.
@@ -133,7 +135,7 @@ pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis com
   14 días de retraso. Una ventana muestra cuántos controladores han respondido y permite **Cancelar**.
 - **Acciones de la fila**: al pasar el ratón por una fila aparecen a la derecha **Ver en el panel** y **⋯**
   (el mismo menú que el clic derecho). El estado se muestra como un punto de color.
-- **Exportar**: CSV, Excel o PDF de lo que ves, filtro incluido. El archivo se guarda directamente en tu
+- **Exportar**: abre un menú con Excel, CSV y PDF de lo que ves, filtro incluido. El archivo se guarda directamente en tu
   carpeta **Descargas** sin preguntar (si el nombre ya existe se añade «(2)», «(3)»…). Sale un aviso con
   **Abrir** (lo abre con Excel o el visor de PDF) y **Abrir carpeta** (abre Descargas con el archivo
   marcado). En **Ajustes › Exportación** puedes hacer que pregunte dónde guardar o que lo abra solo.
@@ -206,8 +208,7 @@ Las opciones que tus permisos no permiten salen en gris. Pasa el ratón por enci
 
 ## La ficha de un objeto
 
-Arriba, una franja de color con el avatar; el aro del avatar indica el estado (verde activa, ámbar aviso, rojo
-bloqueada o con problema).
+Arriba están el nombre, la OU y el estado (verde activa, ámbar aviso, rojo bloqueada o con problema).
 
 Pestañas: **Resumen**, **Miembro de**, **Miembros** (grupos), **LAPS**, **BitLocker**, **Sesiones** (equipos),
 **Equipos con sesión** (usuarios), **Acceso efectivo** (usuarios), **Último inicio real**, **Historia** (usuarios y equipos) y **Atributos** (todos, con buscador).
@@ -216,11 +217,11 @@ La pestaña **Historia** es una línea de tiempo, de lo más reciente a lo más 
 (creación, última modificación, contraseña cambiada, último inicio, bloqueo, último intento fallido) junto con
 los cambios hechos desde esta consola (grupos, campos, movimientos, habilitar o deshabilitar, deshacer).
 
-Arriba, bajo el nombre, está el **resumen**: estado, último inicio de sesión, contraseña (cuándo caduca o si no
-caduca), caducidad de la cuenta y número de grupos (en equipos: sistema y contraseña de equipo; en grupos:
-tipo, miembros y responsable). Debajo, las acciones más usadas como botones grandes: **Desbloquear** (solo si
-está bloqueada), **Restablecer contraseña**, **Habilitar / Deshabilitar**, **Añadir a un grupo…** y, en
-equipos, **Ver LAPS** y **BitLocker**. El recuadro **Administración** del resumen tiene **Editar campos** y
+Bajo el nombre están las tres acciones más usadas (en un usuario, **Restablecer contraseña**, **Inicios erróneos** y
+**Hoja de entrega**; si está bloqueado, **Desbloquear** va la primera). El resto está en **Más**: habilitar o
+deshabilitar, añadir a un grupo, crear otro usuario como este, borrar… Debajo va el **resumen**: último inicio de
+sesión, contraseña (cuándo caduca o si no caduca), caducidad de la cuenta y número de grupos (en equipos: sistema y
+contraseña de equipo; en grupos: tipo, miembros y responsable). El recuadro **Administración** del resumen tiene **Editar campos** y
 **Mover a otra OU…**. La estrella ☆ junto al nombre lo añade a
 favoritos.
 
@@ -429,7 +430,7 @@ contraseñas LAPS ni claves BitLocker.
 Al abrir la consola, y después cada 6 horas, se mira cuál es la última versión publicada en GitHub (Releases). Si es
 más nueva que la instalada:
 
-- sale un aviso la primera vez y queda la marca **Nueva x.y.z** en la cabecera, y también en la campana 🔔;
+- sale un aviso la primera vez y queda la marca **Nueva x.y.z** en la barra de título, y también en la campana 🔔;
 - al pulsarla se ven las notas de esa versión, y **Abrir en GitHub** abre su página en el navegador.
 
 La consola **no descarga ni instala nada**. No avisa de borradores ni de versiones preliminares. Si no hay red no
@@ -496,7 +497,7 @@ BitLocker y cada modificación, con su resultado. Los cambios que se pueden reve
 
 ## Problemas frecuentes
 
-- **«Sin conexión»**: pulsa el aviso rojo de la cabecera para reintentar. Si el DC rechaza LDAP sin cifrar,
+- **«Sin conexión»**: pulsa el aviso de la barra de estado, abajo a la izquierda, para reintentar. Si el DC rechaza LDAP sin cifrar,
   activa **Usar LDAPS** en Ajustes.
 - **No aparecen mis equipos**: probablemente estén en otra OU o en el contenedor *Computers*. Añádela a tu
   ámbito.

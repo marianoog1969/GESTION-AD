@@ -257,7 +257,6 @@ function navItem(id, label, ic, opts = {}) {
       if (!ls.result && !ls.loading && S.domain) runPreset(id, firstPreset(id));
     },
   }, icon(ic, 18, 1.6), h('span', { class: 'lbl' }, label), opts.soon ? h('span', { class: 'badge' }, 'fase 2') : null);
-  if (prefs().sideMini) { b.title = label; b.setAttribute('aria-label', label); }
   return b;
 }
 
@@ -287,17 +286,8 @@ function titlebar() {
     btn('close', 'Cerrar', line('M0 0l10 10M10 0L0 10'), () => w?.close()));
 }
 
-/** Pliega o despliega la barra lateral (Ctrl+B). */
-function toggleSide() { setPref('sideMini', !prefs().sideMini); render(); }
-
 function sidebar() {
-  const d = S.domain;
-  const mini = !!prefs().sideMini;
-  return h('aside', { class: 'side' + (mini ? ' mini' : '') },
-    h('div', { class: 'brand' }, h('div', { class: 'logo' }, iconWhite('cube', 18)),
-      h('div', { class: 'bt' }, h('b', null, 'Consola AD'), h('span', null, `${d?.locator?.dnsDomain || '…'} · v${S.version}`)),
-      h('button', { class: 'fold', title: mini ? 'Desplegar la barra (Ctrl+B)' : 'Plegar a solo iconos (Ctrl+B)', 'aria-label': mini ? 'Desplegar la barra lateral' : 'Plegar la barra lateral', onclick: toggleSide },
-        icon(mini ? 'chev' : 'back', 15, 1.8))),
+  return h('aside', { class: 'side' },
     h('button', { class: 'scope', title: `${S.cfg.managedOu || ''}\nPulsa para cambiar de OU`, 'aria-haspopup': 'menu', onclick: e => openOuMenu(e.currentTarget) },
       h('div', { class: 'k row', style: { justifyContent: 'space-between' } }, 'Administras', h('span', { class: 'chg' }, 'Cambiar ▾')),
       h('div', { class: 'v' }, S.cfg.managedOuLabel || S.cfg.managedOu || '—'),
@@ -329,9 +319,6 @@ function sidebar() {
       navItem('acerca', 'Acerca de', 'info', { view: 'acerca' }),
     ),
     renderOuTree({ onManage: switchOu }),
-    h('div', { class: 'me' }, h('div', { class: 'avatar' }, initials((d?.identity || '').split('\\').pop())),
-      h('div', { class: 'who' }, h('b', null, d?.identity || 'Sin conectar'),
-        h('span', null, d ? `${d.channel.split(' · ')[0]} · ${(d.server || '').split('.')[0].toUpperCase()}` : '')))
   );
 }
 

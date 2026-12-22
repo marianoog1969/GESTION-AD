@@ -5,9 +5,9 @@ import { prefs, setPref } from './prefs.js';
 
 const STEPS = [
   { sel: '.scope', title: 'Tu ámbito', text: 'Aquí ves la OU que administras. Lo que está dentro lo puedes cambiar; el resto del dominio se puede consultar pero es de solo lectura. Pulsa «Cambiar» para administrar otra OU o añadir más a tu ámbito.' },
-  { sel: '.nav', title: 'Secciones', text: 'Usuarios, equipos y grupos, y debajo las herramientas: LAPS, BitLocker, sesiones, salud del ámbito, limpieza de equipos y acciones masivas. Las vistas que guardes también aparecen aquí.' },
+  { sel: '.nav', title: 'Secciones', text: 'Usuarios, equipos y grupos, y debajo las herramientas: LAPS, BitLocker, sesiones, salud del ámbito, limpieza de equipos y acciones masivas. Los filtros que fijes también aparecen aquí.' },
   { sel: '.searchbtn', title: 'Buscar en todo el dominio', text: 'Pulsa aquí o Ctrl+K y escribe parte de un nombre, cuenta, correo o equipo. Sin escribir nada te enseña tus favoritos y lo último que has abierto.' },
-  { sel: 'main .pills', go: 'user', title: 'Consultas rápidas y filtros', text: 'Cada botón agrupa consultas de un tema (estado de la cuenta, contraseña, actividad…). Debajo puedes añadir condiciones, elegir el ámbito y guardar la consulta o la vista entera.' },
+  { sel: 'main .pills', go: 'user', title: 'Consultas rápidas y filtros', text: 'Cada botón agrupa consultas de un tema (estado de la cuenta, contraseña, actividad…). Debajo puedes añadir condiciones, elegir el ámbito y guardar el filtro.' },
   { sel: 'main .tbl-wrap', go: 'user', title: 'La lista', text: 'Un clic abre la ficha en el panel de la derecha. Clic derecho: acciones (desbloquear, mover, añadir a un grupo…). Ctrl+clic o Mayús+clic para elegir varias filas. Doble clic en una celda para editarla.' },
   { sel: '[data-nav="manual"]', title: 'Ayuda', text: 'El manual completo está aquí o con F1, con buscador. Desde el manual puedes repetir este tour cuando quieras.' },
 ];
