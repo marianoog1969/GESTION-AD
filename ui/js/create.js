@@ -304,7 +304,7 @@ function refresh(kind) {
 }
 
 export function createButton(kind) {
-  if (kind === 'user') return h('button', { class: 'btn pri', onclick: newUser }, icon('user', 14), 'Nuevo usuario');
+  if (kind === 'user') return h('button', { class: 'btn pri', onclick: () => newUser() }, icon('user', 14), 'Nuevo usuario');
   if (kind === 'computer') return h('button', { class: 'btn pri', onclick: newComputer }, icon('computer', 14), 'Nuevo equipo');
   return null;
 }
