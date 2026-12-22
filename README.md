@@ -88,7 +88,7 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   - **Comparar dos objetos**: selecciona dos filas y «Comparar los dos», o «Comparar con…». Muestra campos distintos
     y grupos de cada uno, con botón para igualar los grupos que faltan.
   - **Campana de avisos**: cada pocos minutos (configurable) busca cuentas bloqueadas nuevas en tu ámbito y avisa.
-- **1.7.0**: aviso de versiones nuevas publicadas en GitHub Releases (marca en la cabecera, notas y enlace; no descarga nada). Con el repositorio privado necesita un token de solo lectura, guardado en el Administrador de credenciales de Windows. Pantalla «Acerca de» con la versión y «Buscar actualización».
+- **1.7.0**: aviso de versiones nuevas publicadas en GitHub Releases (marca en la cabecera, notas y enlace; no descarga nada). Si el repositorio fuera privado, admite un token de solo lectura guardado en el Administrador de credenciales de Windows. Pantalla «Acerca de» con la versión y «Buscar actualización».
 - **1.6.1**: el botón «Nuevo usuario» vuelve a empezar por la elección de plantilla, y «Guardar como plantilla» ya no deja el asistente abierto.
 - **1.6.0**: vista «Bloqueos y fallos» (inicios erróneos en todos los controladores y equipo de origen de cada bloqueo) y filtros guardados unificados.
 - **1.5.5**: quitada la Papelera (restaurar borrados).

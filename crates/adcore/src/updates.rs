@@ -1,7 +1,7 @@
 //! Aviso de versiones nuevas publicadas en GitHub Releases.
 //!
 //! La consulta a la API la hace la interfaz (WebView2 ya usa el proxy y los certificados de Windows).
-//! Aquí solo se guarda el token de lectura del repositorio privado, en el Administrador de
+//! Aquí solo se guarda el token de lectura opcional (por si el repositorio es privado), en el Administrador de
 //! credenciales de Windows (nunca en `config.json`), y se valida la página que se abre.
 
 /// Página de versiones publicadas. Es la única dirección que la consola abre en el navegador.

@@ -9,7 +9,7 @@ const API = `https://api.github.com/repos/${REPO}/releases/latest`;
 const RELEASES = `https://github.com/${REPO}/releases`;
 const EVERY = 6 * 3600000;
 
-// state: null | 'ok' | 'offline' | 'noaccess' | 'badtoken' | 'none' | 'error'
+// state: null | 'ok' | 'offline' | 'noaccess' | 'badtoken' | 'none' | 'limit' | 'error'
 const U = () => (S.updates ||= { latest: null, state: null, at: null, hasToken: false, running: null, timer: null });
 
 /** Compara «1.10.0» con «v1.9.2». Devuelve >0 si a es más nueva, 0 si son iguales. */
@@ -28,8 +28,17 @@ export function newVersion() {
   return l && cmpVersion(l.version, S.version) > 0 ? l : null;
 }
 
-/** Pregunta a GitHub por la última versión publicada (sin borradores ni versiones preliminares). */
+/**
+ * El repositorio es público: se pregunta sin token. El token guardado, si lo hay, solo se usa cuando GitHub
+ * no deja verlo así (repositorio privado o límite de consultas de la red).
+ */
 async function fetchLatest(token) {
+  const r = await ask(null);
+  return token && ['noaccess', 'limit'].includes(r.state) ? ask(token) : r;
+}
+
+/** Pregunta a GitHub por la última versión publicada (sin borradores ni versiones preliminares). */
+async function ask(token) {
   if (isDemo()) return { state: 'ok', latest: await call('demo_release') };
   let r;
   try {
@@ -39,6 +48,7 @@ async function fetchLatest(token) {
   if (r.status === 401) return { state: 'badtoken' };
   // GitHub responde 404 tanto si no hay permiso sobre un repositorio privado como si no hay versiones.
   if (r.status === 404) return { state: token ? 'none' : 'noaccess' };
+  if (r.status === 403 || r.status === 429) return { state: 'limit' };
   if (!r.ok) return { state: 'error' };
   let j;
   try { j = await r.json(); } catch { return { state: 'error' }; }
@@ -101,7 +111,7 @@ export function showUpdate() {
       h('h2', { style: { fontSize: '17px' } }, `Versión ${n.version} disponible`),
       h('div', { class: 'small muted' }, `Tienes la ${S.version}.${n.date ? ` Publicada el ${day(n.date)}.` : ''}`),
       h('div', { class: 'updnotes', tabindex: 0 }, n.notes.trim() || 'Esta versión se publicó sin notas.'),
-      h('div', { class: 'small muted' }, 'La consola no descarga ni instala nada. En GitHub tienes que haber iniciado sesión para ver la página.'),
+      h('div', { class: 'small muted' }, 'La consola no descarga ni instala nada.'),
       h('div', { class: 'row', style: { justifyContent: 'flex-end' } }, h('button', { class: 'btn ghost', onclick: close }, 'Ahora no'), go)));
   document.addEventListener('keydown', esc, true);
   document.getElementById('app').append(ov);
@@ -114,7 +124,7 @@ export function updateMenuItems() {
   const n = newVersion();
   if (n) return [{ label: `Versión ${n.version} disponible`, icon: 'download', onclick: showUpdate }, 'sep'];
   if (['noaccess', 'badtoken'].includes(S.updates?.state)) {
-    return [{ label: S.updates.state === 'badtoken' ? 'Versiones nuevas: el token ha caducado' : 'Versiones nuevas: falta el token', icon: 'download', onclick: () => { S.view = 'settings'; S.detail = null; changed(); } }, 'sep'];
+    return [{ label: S.updates.state === 'badtoken' ? 'Versiones nuevas: el token ha caducado' : 'Versiones nuevas: GitHub no las enseña', icon: 'download', onclick: () => { S.view = 'settings'; S.detail = null; changed(); } }, 'sep'];
   }
   return [];
 }
@@ -128,9 +138,10 @@ export function updateStatus() {
   return ({
     ok: n ? `Hay una versión nueva: ${n.version}${at}` : `Tienes la última versión publicada${at}`,
     offline: `No se pudo contactar con GitHub${at}. Se volverá a intentar.`,
-    noaccess: `GitHub no deja ver las versiones sin token: el repositorio es privado${at}`,
+    noaccess: `GitHub no enseña versiones publicadas${at}. Si el repositorio es privado, hace falta un token.`,
     badtoken: `GitHub rechaza el token: ha caducado o se ha revocado${at}`,
     none: `El token no da acceso al repositorio, o no hay versiones publicadas${at}`,
+    limit: `GitHub ha limitado las consultas desde esta red${at}. Se volverá a intentar.`,
     error: `GitHub no respondió bien${at}. Se volverá a intentar.`,
   })[u.state] || 'Todavía no se ha comprobado';
 }
@@ -145,7 +156,7 @@ export function updatesCard(line) {
     const token = box.value.trim();
     if (!token) { toast('Pega primero el token.', true); return; }
     // Solo se guarda si GitHub lo acepta para este repositorio.
-    const r = await fetchLatest(token);
+    const r = await ask(token);
     if (r.state !== 'ok') {
       toast({ badtoken: 'GitHub rechaza ese token.', none: 'Ese token no da acceso a las versiones del repositorio.', offline: 'No se pudo contactar con GitHub: el token no se ha guardado.' }[r.state] || 'GitHub no respondió bien: el token no se ha guardado.', true);
       return;
@@ -163,7 +174,7 @@ export function updatesCard(line) {
     line('Estado', h('div', { class: 'row' }, h('span', { class: 'small' }, updateStatus()),
       h('button', { class: 'btn sm', disabled: !!u.running, onclick: () => { checkUpdates(); changed(); } }, icon('refresh', 13), 'Comprobar ahora'),
       newVersion() ? h('button', { class: 'btn sm', onclick: showUpdate }, 'Ver novedades') : null)),
-    line('Token de GitHub', h('div', { class: 'row' }, box, h('button', { class: 'btn sm', onclick: save }, 'Guardar token'),
+    line('Token de GitHub (opcional)', h('div', { class: 'row' }, box, h('button', { class: 'btn sm', onclick: save }, 'Guardar token'),
       u.hasToken ? h('button', { class: 'btn sm ghost', onclick: remove }, 'Borrar') : null),
-      'Hace falta mientras el repositorio sea privado. Se guarda en el Administrador de credenciales de Windows. Cómo crearlo: Manual › Versiones nuevas.'));
+      'No hace falta: el repositorio es público. Solo sirve si vuelve a ser privado. Cómo crearlo: Manual › Versiones nuevas.'));
 }

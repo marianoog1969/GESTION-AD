@@ -13,7 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
-| 22/12/2026 | 1.7.0 | **Aviso de versiones nuevas**: al abrir la consola y cada 6 horas mira las versiones publicadas en GitHub y, si hay una más nueva, lo marca en la cabecera con sus novedades y el enlace. No descarga ni instala nada. Con el repositorio privado hay que guardar una vez un token de lectura en **Ajustes › Versiones nuevas**. **Acerca de**: pantalla nueva con la versión, **Buscar actualización** y los datos de la instalación. |
+| 22/12/2026 | 1.7.0 | **Aviso de versiones nuevas**: al abrir la consola y cada 6 horas mira las versiones publicadas en GitHub y, si hay una más nueva, lo marca en la cabecera con sus novedades y el enlace. No descarga ni instala nada. Funciona sin configurar nada. **Acerca de**: pantalla nueva con la versión, **Buscar actualización** y los datos de la instalación. |
 | 22/12/2026 | 1.6.1 | Arreglado **Nuevo usuario**: el botón saltaba directamente a «Persona» sin dejar elegir plantilla; ahora empieza en el paso **Plantilla**. Además, «Guardar como plantilla» ya no deja el asistente bloqueado tras crear la cuenta. |
 | 22/12/2026 | 1.6.0 | **Bloqueos y fallos**: últimos inicios erróneos de tus usuarios sumando todos los controladores, y **desde qué ordenador se bloquea cada cuenta** (también en Inicio, en la ficha, en la lista de bloqueados y en los avisos). **Filtros guardados**: «Mis consultas» y «Vistas guardadas» se unen en una sola página, con aviso de cambios sin guardar, renombrar, duplicar y fijar en la barra. |
 | 21/12/2026 | 1.5.5 | Quitada la **Papelera** (restaurar borrados): sin permiso sobre Deleted Objects no se podía usar. |
@@ -440,10 +440,10 @@ molesta: el resultado de la última comprobación está en **Ajustes › Version
 el enlace a las versiones de GitHub y los datos de esta instalación (dominio, controlador, cuenta y OU), con **Copiar
 datos** para pegarlos en un correo.
 
-### Token de lectura
+### Token de lectura (opcional)
 
-El repositorio es privado y GitHub no enseña sus versiones sin permiso, así que hay que guardar un token una vez en
-cada equipo:
+El repositorio es público, así que **no hace falta nada**: el aviso funciona sin configurar. Solo si vuelve a ser
+privado hay que guardar un token una vez en cada equipo:
 
 1. En GitHub: **Settings › Developer settings › Personal access tokens › Fine-grained tokens › Generate new token**.
 2. En **Repository access** elige **Only select repositories** y marca solo `gestion-ad`.
@@ -451,7 +451,7 @@ cada equipo:
 4. Copia el token, pégalo en **Ajustes › Versiones nuevas** y pulsa **Guardar token**. Se comprueba antes de guardarlo.
 
 El token se guarda en el Administrador de credenciales de Windows de tu usuario, no en los archivos de la consola, y
-solo se envía a GitHub. Permite leer el código del repositorio: no lo compartas. Cuando caduque, la campana lo dirá.
+solo se envía a GitHub, y únicamente cuando sin él no se pueden ver las versiones. No lo compartas.
 
 ## Ajustes
 

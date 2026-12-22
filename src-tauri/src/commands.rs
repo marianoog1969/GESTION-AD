@@ -570,7 +570,7 @@ pub async fn reveal_export(state: State<'_, AppState>, path: String) -> R<()> {
     launch(&p, true).map_err(|e| AdError::Export(format!("no se pudo abrir la carpeta: {e}")))
 }
 
-/// Token de lectura de GitHub para consultar las versiones publicadas (repositorio privado).
+/// Token de lectura de GitHub para consultar las versiones publicadas (solo si el repositorio es privado).
 #[tauri::command]
 pub async fn update_token() -> R<Option<String>> {
     adcore::updates::load_token()
