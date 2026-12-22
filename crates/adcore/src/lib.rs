@@ -24,6 +24,7 @@ pub mod predefined;
 pub mod query;
 pub mod sessions;
 pub mod store;
+pub mod updates;
 
 pub use client::AdClient;
 

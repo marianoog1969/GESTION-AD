@@ -868,3 +868,23 @@ html.mica .app.m2.dk .side:is(:hover,:focus-within){background:rgba(8,9,12,.94)}
 .pclink{display:inline-flex;align-items:center;gap:6px;border:0;background:none;padding:0;color:var(--acc);font-weight:600;cursor:pointer;white-space:nowrap}
 .pclink:hover{text-decoration:underline}
 .lk-hint .pclink svg{color:inherit;margin:0}
+
+/* 1.7.0: versión nueva disponible */
+.updchip{border:0;cursor:pointer;background:var(--accs);color:var(--acc);font-weight:600}
+.updchip:hover{filter:brightness(.96)}
+.updnotes{white-space:pre-wrap;overflow-wrap:anywhere;max-height:min(45vh,420px);overflow:auto;background:var(--accs);border-radius:10px;padding:12px 14px;font-size:calc(13px*var(--k,1));line-height:1.5}
+.app .modal.upd{width:min(600px,92vw);max-width:none}
+
+/* 1.7.0: Acerca de */
+.about{display:flex;flex-direction:column;gap:16px;max-width:900px}
+.abouthead{display:flex;align-items:center;gap:16px;padding:20px}
+.aboutlogo{width:60px;height:60px;border-radius:16px;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;flex:none}
+.app.dk .aboutlogo{color:#0b1020}
+.aboutver{font-size:calc(22px*var(--k,1));font-weight:650}
+.aboutbody{padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px}
+.aboutbody .row{flex-wrap:wrap}
+.aboutdl{display:grid;grid-template-columns:200px 1fr;margin:0;padding:6px 16px 12px}
+.aboutdl dt,.aboutdl dd{margin:0;padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.aboutdl dt{color:var(--muted)}
+.aboutdl dt:last-of-type,.aboutdl dd:last-of-type{border-bottom:0}
+@media (max-width:1250px){.updchip span{display:none}}

@@ -18,6 +18,8 @@ const DEFAULTS = {
   notify: true,           // avisar de cuentas bloqueadas nuevas
   notifyMinutes: 5,
   winNotify: { locked: true, laps: true, failed: true }, // avisos en el escritorio de Windows
+  updates: true,          // avisar de versiones nuevas publicadas en GitHub
+  updateSeen: '',         // última versión de la que ya se avisó con un mensaje
   schedules: [],          // informes programados: [{ id, name, source, format, freq, day, at, folder, skipEmpty, on, last }]
   views: [],              // filtros guardados: [{ id, name, kind, spec, presetId, columns, sort, colf, quick, pinned, usedAt }]
   savedMigrated: false,   // las consultas de «Mis consultas» (hasta la 1.5) ya se pasaron a filtros
