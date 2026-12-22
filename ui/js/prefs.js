@@ -44,7 +44,7 @@ export function applyLook(root) {
   root.classList.toggle('compact', P.density === 'compacta');
   root.classList.toggle('cis', P.look === 'cis');
   root.dataset.acc = P.accent || 'azul';
-  root.classList.add('m2');
+  root.classList.add('pro');
   root.style.setProperty('--k', String(P.fontSize / 14));
 }
 

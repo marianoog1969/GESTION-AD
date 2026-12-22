@@ -13,6 +13,7 @@ import { askConfirm } from './dom.js';
 import { timelineTab } from './timeline.js';
 import { lockoutSource, accessTab, handoverSheet } from './insight.js';
 import { originBanner } from './lockouts.js';
+import { showMenu } from './ctxmenu.js';
 
 /**
  * Abre la ficha de un objeto. Por defecto se abre en el panel lateral, sin salir de la lista;
@@ -74,7 +75,6 @@ function summaryStrip(o, d) {
   const tile = (label, value, tone = null, hint = null) => value && tiles.push(h('div', { class: 'stile' + (tone ? ' ' + tone : ''), title: hint || null },
     h('div', { class: 'small muted' }, label), h('div', { class: 'sv' }, value)));
   if (o.kind === 'user') {
-    tile('Estado', o.status?.t, o.status?.tone);
     tile('Último inicio', val('Último inicio (replicado)') || 'Nunca', null, 'Dato replicado: puede llevar hasta 14 días de retraso. Mira «Último inicio real».');
     const never = val('Contraseña no caduca') === 'Sí';
     tile('Contraseña', never ? 'No caduca' : (val('Caducidad contraseña') ? `Caduca ${val('Caducidad contraseña')}` : `Cambiada ${val('Contraseña cambiada') || '—'}`), never ? 'warn' : null);
@@ -93,13 +93,18 @@ function summaryStrip(o, d) {
   }
   const a = o.admin;
   const me = { dn: o.dn, name: o.name, kind: o.kind, inManaged: o.inManaged };
-  const big = (ic, label, onclick, opts = {}) => h('button', { class: 'bigbtn' + (opts.pri ? ' pri' : '') + (opts.danger ? ' danger' : ''), disabled: !!opts.disabled, title: opts.title || null, onclick }, icon(ic, 18), h('span', null, label));
+  const big = (ic, label, onclick, opts = {}) => ({ ic, label, onclick, opts, el: h('button', { class: 'bigbtn' + (opts.pri ? ' pri' : '') + (opts.danger ? ' danger' : ''), disabled: !!opts.disabled, title: opts.title || null, onclick }, icon(ic, 15), h('span', null, label)) });
+  // Las tres acciones más usadas a la vista; el resto, en «Más».
+  const moreBtn = rest => h('button', { class: 'bigbtn', 'aria-haspopup': 'menu', onclick: e => {
+    const r = e.currentTarget.getBoundingClientRect();
+    showMenu(r.left, r.bottom + 4, rest.map(x => ({ label: x.label, icon: x.ic, danger: x.opts.danger, disabled: x.opts.disabled, title: x.opts.title, onclick: x.onclick })));
+  } }, 'Más', icon('chevd', 13));
   const acts = [];
   if (a && o.inManaged) {
     if (o.kind === 'user') {
       if (a.locked) acts.push(big('unlock', 'Desbloquear', () => unlockObj(o), { pri: true, disabled: !a.canUnlock, title: a.canUnlock ? null : 'Tus permisos no permiten desbloquear esta cuenta' }));
-      acts.push(big('alert', a.locked ? '¿Desde dónde se bloquea?' : 'Inicios erróneos', () => lockoutSource(o), { title: 'Intentos con contraseña incorrecta en todos los controladores y equipo desde el que se hicieron' }));
       acts.push(big('key', 'Restablecer contraseña', () => resetModal(o), { disabled: !a.canReset, title: a.canReset ? null : 'Tus permisos no permiten restablecer la contraseña' }));
+      acts.push(big('alert', a.locked ? '¿Desde dónde se bloquea?' : 'Inicios erróneos', () => lockoutSource(o), { title: 'Intentos con contraseña incorrecta en todos los controladores y equipo desde el que se hicieron' }));
       acts.push(big('download', 'Hoja de entrega', () => handoverSheet(o)));
     }
     if (o.kind === 'user' || o.kind === 'computer')
@@ -122,7 +127,7 @@ function summaryStrip(o, d) {
   return h('div', { class: 'summary' },
     locked,
     tiles.length ? h('div', { class: 'stiles' }, tiles) : null,
-    acts.length ? h('div', { class: 'bigacts' }, acts) : null);
+    acts.length ? h('div', { class: 'bigacts' }, acts.slice(0, 3).map(x => x.el), acts.length > 3 ? moreBtn(acts.slice(3)) : null) : null);
 }
 
 export function renderDetail() {

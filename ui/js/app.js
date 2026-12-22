@@ -13,6 +13,7 @@ import { renderManual } from './manual.js';
 import { renderAbout } from './about.js';
 import { bellButton, startNotify, resetNotify, winNotify } from './notify.js';
 import { startSchedules } from './schedules.js';
+import { createButton } from './create.js';
 import { startUpdates, updateChip, updatesCard } from './updates.js';
 import { prefs, setPref, applyLook, views, ACCENTS } from './prefs.js';
 import { renderFilters, togglePin, migrateSaved } from './filters.js';
@@ -116,7 +117,7 @@ export function render() {
   const shape = `${S.view}|${S.kind}`;
   const sameView = shape === lastShape;
   const panelDn = S.detail?.panel ? S.detail.dn : null;
-  const scrolls = [...root.querySelectorAll('.side, .otree, .tbl-wrap, .dpanel')].map(el => [el.className.split(' ')[0], el.scrollTop, el.scrollLeft, el.dataset.dn || null]);
+  const scrolls = [...root.querySelectorAll('.side, .content, .otree, .tbl-wrap, .dpanel')].map(el => [el.className.split(' ')[0], el.scrollTop, el.scrollLeft, el.dataset.dn || null]);
   const winY = scrollY;
   const act = document.activeElement;
   const caret = act?.selectionStart ?? null;
@@ -126,15 +127,14 @@ export function render() {
   const panel = S.view !== 'detail' && S.detail?.panel ? h('aside', { class: 'dpanel', 'aria-label': 'Ficha', 'data-dn': S.detail.dn }, renderDetail()) : null;
   const content = body();
   if (!sameView) content.classList.add('enter');
-  root.replaceChildren(titlebar(), h('div', { class: 'shell withtabs' + (panel ? ' withpanel' : '') }, sidebar(), h('main', null, renderTabs(), topbar(), content), panel), ...keep);
+  root.replaceChildren(titlebar(), h('div', { class: 'shell withtabs' + (panel ? ' withpanel' : '') }, sidebar(), h('main', null, renderTabs(), topbar(), content), panel), statusbar(), ...keep);
   const seen = {};
-  for (const el of root.querySelectorAll('.side, .otree, .tbl-wrap, .dpanel')) {
+  for (const el of root.querySelectorAll('.side, .content, .otree, .tbl-wrap, .dpanel')) {
     const cls = el.className.split(' ')[0];
     const i = seen[cls] = (seen[cls] ?? -1) + 1;
     const prev = scrolls.filter(x => x[0] === cls)[i];
     if (!prev) continue;
-    if (cls === 'tbl-wrap' && !sameView) continue;
-    if (cls === 'side' && root.classList.contains('m2') && !el.matches(':hover')) continue;
+    if ((cls === 'tbl-wrap' || cls === 'content') && !sameView) continue;
     if (cls === 'dpanel' && prev[3] !== panelDn) continue;
     el.scrollTop = prev[1]; el.scrollLeft = prev[2];
   }
@@ -275,6 +275,13 @@ function titlebar() {
     h('span', { class: 'ttl', 'data-tauri-drag-region': '' }, 'Consola AD'),
     h('span', { class: 'tsub', 'data-tauri-drag-region': '' }, [d?.locator?.dnsDomain, S.cfg?.managedOuLabel].filter(Boolean).join(' · ')),
     h('span', { class: 'grow', 'data-tauri-drag-region': '' }),
+    S.view === 'wizard' ? null : [
+      h('button', { class: 'searchbtn', title: 'Buscar en todo el dominio (Ctrl+K)', onclick: () => openPalette() },
+        icon('search', 14), h('span', { class: 'grow' }, 'Buscar usuarios, equipos, grupos o acciones'), h('span', { class: 'kbd' }, 'Ctrl K')),
+      h('span', { class: 'grow', 'data-tauri-drag-region': '' }),
+      h('span', { class: 'ttools' }, updateChip(), bellButton(),
+        h('button', { class: 'iconbtn', title: 'Atajos de teclado (?)', 'aria-label': 'Atajos de teclado', onclick: showKeys }, icon('keyboard', 16)),
+        h('button', { class: 'iconbtn', title: root.classList.contains('dk') ? 'Modo claro' : 'Modo oscuro', 'aria-label': root.classList.contains('dk') ? 'Modo claro' : 'Modo oscuro', onclick: toggleTheme }, icon('moon', 15)))],
     btn('min', 'Minimizar', line('M0 5.5h10'), () => w?.minimize()),
     btn('max', 'Maximizar', line('M.5.5h9v9h-9z'), () => w?.toggleMaximize()),
     btn('close', 'Cerrar', line('M0 0l10 10M10 0L0 10'), () => w?.close()));
@@ -286,7 +293,7 @@ function toggleSide() { setPref('sideMini', !prefs().sideMini); render(); }
 function sidebar() {
   const d = S.domain;
   const mini = !!prefs().sideMini;
-  return h('aside', { class: 'side' + (mini ? ' mini' : ''), onmouseleave: e => { if (root.classList.contains('m2') && !e.currentTarget.contains(document.activeElement)) e.currentTarget.scrollTop = 0; } },
+  return h('aside', { class: 'side' + (mini ? ' mini' : '') },
     h('div', { class: 'brand' }, h('div', { class: 'logo' }, iconWhite('cube', 18)),
       h('div', { class: 'bt' }, h('b', null, 'Consola AD'), h('span', null, `${d?.locator?.dnsDomain || '…'} · v${S.version}`)),
       h('button', { class: 'fold', title: mini ? 'Desplegar la barra (Ctrl+B)' : 'Plegar a solo iconos (Ctrl+B)', 'aria-label': mini ? 'Desplegar la barra lateral' : 'Plegar la barra lateral', onclick: toggleSide },
@@ -301,11 +308,11 @@ function sidebar() {
       navItem('user', 'Usuarios', 'user'),
       navItem('computer', 'Equipos', 'computer'),
       navItem('group', 'Grupos', 'group'),
-      navItem('ou', 'Unidades org.', 'ou'),
+      navItem('ou', 'Unidades organizativas', 'ou'),
       navItem('saved', 'Filtros guardados', 'query', { view: 'saved' }),
       navItem('dividida', 'Vista dividida', 'columns', { view: 'dividida' }),
       viewsNav(),
-      h('div', { class: 'sep' }, 'SEGURIDAD Y EQUIPOS'),
+      h('div', { class: 'sep' }, 'Seguridad y equipos'),
       navItem('bloqueos', 'Bloqueos y fallos', 'alert', { view: 'bloqueos' }),
       navItem('laps', 'LAPS', 'laps', { view: 'laps' }),
       navItem('bitlocker', 'BitLocker', 'lock', { view: 'bitlocker' }),
@@ -314,7 +321,7 @@ function sidebar() {
       navItem('salud', 'Salud del ámbito', 'health', { view: 'salud' }),
       navItem('limpieza', 'Limpieza de equipos', 'trash', { view: 'limpieza' }),
       navItem('masivas', 'Acciones masivas', 'bulk', { view: 'masivas' }),
-      h('div', { class: 'sep' }, 'HERRAMIENTA'),
+      h('div', { class: 'sep' }, 'Herramienta'),
       navItem('programados', 'Informes programados', 'clock', { view: 'programados' }),
       navItem('audit', 'Registro', 'log', { view: 'audit' }),
       navItem('settings', 'Ajustes', 'settings', { view: 'settings' }),
@@ -333,7 +340,7 @@ function viewsNav() {
   const list = views().filter(v => v.pinned !== false);
   if (!list.length) return null;
   const kindIcon = { user: 'user', computer: 'computer', group: 'group', ou: 'ou' };
-  return [h('div', { class: 'sep' }, 'FILTROS FIJADOS'), ...list.map(v => {
+  return [h('div', { class: 'sep' }, 'Filtros fijados'), ...list.map(v => {
     const on = S.view === 'list' && S.kind === v.kind && listState(v.kind).view?.id === v.id;
     return h('div', { class: 'vitem' + (on ? ' on' : '') },
       h('button', { class: on ? 'on' : '', title: `${KINDS[v.kind]?.label || ''} · ${v.name}`, onclick: () => openView(v) }, icon(kindIcon[v.kind] || 'query', 18, 1.8), h('span', { class: 'lbl' }, v.name)),
@@ -350,26 +357,28 @@ function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('str
 function topbar() {
   const titles = { inicio: 'Inicio', manual: 'Manual', acerca: 'Acerca de', compare: 'Comparar', saved: 'Filtros guardados', bloqueos: 'Bloqueos y fallos', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', programados: 'Informes programados' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
-  const d = S.domain;
-  let conn;
-  if (d) conn = h('span', { class: 'chip ok', title: d.channel }, h('span', { class: 'dot' }), `${(d.server || '').split('.')[0].toUpperCase()} · ${d.channel.includes('LDAPS') ? 'LDAPS' : 'Kerberos'}`);
-  else if (S.connError) conn = h('button', { class: 'chip bad', style: { border: 0, cursor: 'pointer' }, title: S.connError, onclick: () => { S.connError = null; changed(); connectQuiet(); } }, 'Sin conexión · reintentar');
-  else conn = h('span', { class: 'chip neu' }, spinner(), 'Conectando…');
   return h('header', { class: 'top' },
     prefs().look === 'cis' ? cisBand() : null,
-    h('div', { class: 'grow', style: { minWidth: '200px' } },
-      h('div', { class: 'small muted' }, [d?.locator?.dnsDomain, scopeName()].filter(Boolean).join(' › ')),
-      h('h1', null, title)),
-    h('button', { class: 'btn searchbtn', onclick: openPalette },
-      h('span', { class: 'row' }, icon('search'), 'Buscar usuarios, equipos, grupos…'), h('span', { class: 'kbd' }, 'Ctrl K')),
-    h('div', { class: 'topr' },
-      conn,
-      isDemo() ? chip('Modo demostración', 'warn') : null,
-      updateChip(),
-      bellButton(),
-      h('button', { class: 'iconbtn', title: 'Atajos de teclado (?)', 'aria-label': 'Atajos de teclado', onclick: showKeys }, icon('keyboard', 18)),
-      h('button', { class: 'btn', onclick: toggleTheme }, root.classList.contains('dk') ? 'Modo claro' : 'Modo oscuro')),
-  );
+    h('h1', null, title),
+    h('span', { class: 'crumb' }, S.view === 'list' || S.view === 'inicio' ? scopeName() : null),
+    h('span', { class: 'grow' }),
+    S.view === 'list' ? createButton(S.kind) : null);
+}
+
+/** Barra de estado (abajo): con qué controlador se trabaja, dónde se puede escribir y con qué cuenta. */
+function statusbar() {
+  const d = S.domain;
+  let conn;
+  if (d) conn = h('span', { class: 'sbi', title: `${d.server} · ${d.channel}` }, h('i', { class: 'sbd ok' }), `Conectado a ${(d.server || '').split('.')[0].toUpperCase()} por ${d.channel.includes('LDAPS') ? 'LDAPS' : 'Kerberos'}`);
+  else if (S.connError) conn = h('button', { class: 'sbi', title: S.connError, onclick: () => { S.connError = null; changed(); connectQuiet(); } }, h('i', { class: 'sbd bad' }), 'Sin conexión. Reintentar');
+  else conn = h('span', { class: 'sbi' }, spinner(), 'Conectando…');
+  return h('footer', { class: 'statusbar', 'aria-label': 'Estado' }, conn,
+    h('span', { class: 'sbi' }, icon('edit', 12), `Escritura en ${scopeName()}`),
+    h('span', { class: 'sbi' }, icon('lock', 12), 'Resto del dominio en solo lectura'),
+    h('span', { class: 'grow' }),
+    isDemo() ? h('span', { class: 'sbi' }, 'Modo demostración') : null,
+    d ? h('span', { class: 'sbi' }, d.identity) : null,
+    h('span', { class: 'sbi' }, `Versión ${S.version}`));
 }
 
 /** Banda del tema institucional: nombre del centro a la izquierda, nombre de la herramienta a la derecha. */

@@ -60,7 +60,7 @@ export function renderOuTree({ onManage }) {
   const box = h('div', { class: 'stree', role: 'region', 'aria-label': 'Árbol de OUs' });
   box.append(h('div', { class: 'sh' },
     h('button', { 'aria-label': t.collapsed ? 'Mostrar árbol' : 'Ocultar árbol', 'aria-expanded': t.collapsed ? 'false' : 'true', onclick: () => { t.collapsed = !t.collapsed; changed(); } }, icon(t.collapsed ? 'chev' : 'chevd', 13)),
-    h('span', { class: 'grow' }, 'ÁRBOL DE OUS'),
+    h('span', { class: 'grow' }, 'Árbol de OUs'),
     h('button', { title: 'Volver a leer las OUs', 'aria-label': 'Volver a leer las OUs', onclick: () => loadTree(true) }, icon('refresh', 12))));
   if (t.collapsed) return box;
   if (t.error) { box.append(h('div', { class: 'small', style: { color: '#ff8f86', padding: '0 12px' } }, t.error)); return box; }

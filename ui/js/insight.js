@@ -38,7 +38,7 @@ const ready = (cmd, args = {}) => { const m = memo[cmd + JSON.stringify(args)]; 
 /** `initial`: la lista de la última vez, para enseñarla mientras llega la nueva; `onData` recibe la nueva. */
 export function changesCard(initial, onData) {
   const box = h('div', { class: 'card' },
-    h('h3', { class: 'row', style: { justifyContent: 'space-between' } }, h('span', null, 'Cambios en AD · últimas 24 h'),
+    h('h3', { class: 'row', style: { justifyContent: 'space-between' } }, h('span', null, 'Cambios en AD en las últimas 24 horas'),
       h('span', { class: 'small muted', style: { fontWeight: 400 } }, 'en tu ámbito, desde esta consola o desde fuera')),
     h('div', { class: 'empty small' }, spinner()));
   const fill = list => {

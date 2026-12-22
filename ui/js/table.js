@@ -170,7 +170,7 @@ export async function pool(items, n, fn, onProgress) {
 
 /** Cabecera de una vista: título, explicación y controles a la derecha. */
 export function viewHead(title, text, controls = []) {
-  return h('div', { class: 'card', style: { padding: '14px 16px', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' } },
+  return h('div', { class: 'card vhead', style: { padding: '14px 16px', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' } },
     h('div', { style: { flex: '1 1 420px' } }, h('b', null, title), h('div', { class: 'small muted' }, text)),
     h('div', { class: 'row' }, ...controls));
 }

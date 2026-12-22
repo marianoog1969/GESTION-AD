@@ -5,7 +5,6 @@ import { h, icon, chip, toast, errText, spinner, fmtDate, askText, progressDialo
 import { S, KINDS, listState, visibleColumns, changed, extraOus, scopeName } from './state.js';
 import { pickOu } from './oupicker.js';
 import { openDetail } from './detail.js';
-import { createButton } from './create.js';
 import { rowSelection, keepFocus } from './rowsel.js';
 import { colWidth, setColWidth, resetColWidths, patchView } from './prefs.js';
 import { setFieldInline } from './admin.js';
@@ -246,14 +245,7 @@ function presetBar(kind) {
 export function renderList(kind) {
   const ls = listState(kind);
   if (ls.stale && !ls.loading) { ls.stale = false; setTimeout(() => runQuery(kind)); }
-  const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px' } });
-  wrap.append(h('div', { class: 'pills' },
-    h('span', { class: 'small muted', style: { marginRight: '4px' } }, 'Consultas rápidas'),
-    presetBar(kind),
-    h('span', { class: 'grow' }), createButton(kind)));
-  wrap.append(filterCard(kind));
-  wrap.append(resultsBlock(kind));
-  return wrap;
+  return h('div', { class: 'listview' }, filterCard(kind), resultsBlock(kind));
 }
 
 /** Comprobaciones que no son una condición normal: se muestran con este texto. */
@@ -288,16 +280,18 @@ function filterCard(kind) {
     h('button', { 'aria-label': 'Quitar condición', onclick: () => { spec.conditions.splice(i, 1); ls.presetId = null; runQuery(kind); } }, '×')));
   const postLabel = POST_LABELS[spec.post] || null;
 
-  const card = h('div', { class: 'card filter' },
-    h('div', { class: 'row' },
-      h('span', { style: { fontWeight: 600, fontSize: '13px', marginRight: '4px' } }, 'Filtro'),
-      h('span', { class: 'small muted' }, 'Coincidir'), matchSel,
+  const raw = spec.rawFilter ? h('span', { class: 'cond' }, 'LDAP ', h('b', { class: 'mono' }, spec.rawFilter), h('button', { 'aria-label': 'Quitar filtro LDAP', onclick: () => { spec.rawFilter = ''; runQuery(kind); } }, '×')) : null;
+  const card = h('div', { class: 'filter' },
+    h('div', { class: 'qbar' },
+      h('div', { class: 'pills' }, presetBar(kind))),
+    h('div', { class: 'cbar' },
+      // «Todas / alguna» solo importa cuando hay varias condiciones.
+      spec.conditions.length > 1 ? [h('span', { class: 'small muted' }, 'Cumplen'), matchSel] : null,
       conds,
       postLabel ? h('span', { class: 'cond', style: { paddingRight: '12px' } }, h('b', null, postLabel)) : null,
-      spec.rawFilter ? h('span', { class: 'cond' }, 'LDAP ', h('b', { class: 'mono' }, spec.rawFilter), h('button', { 'aria-label': 'Quitar filtro LDAP', onclick: () => { spec.rawFilter = ''; runQuery(kind); } }, '×')) : null,
-      h('button', { class: 'btn sm dashed', onclick: () => { ls.editing = !ls.editing; changed(); } }, '+ Añadir condición'),
-      h('span', { class: 'grow' }),
-      h('span', { class: 'small muted' }, 'Ámbito'), scopeSel,
+      raw,
+      h('button', { class: 'btn sm ghost', onclick: () => { ls.editing = !ls.editing; changed(); } }, icon('plus', 13), 'Añadir condición'),
+      h('span', { class: 'grow' }), scopeSel,
       spec.scope.type === 'custom' ? h('label', { class: 'check small', title: 'Si no se marca, solo los objetos que están directamente en esa OU (como en la consola clásica)' },
         h('input', { type: 'checkbox', checked: spec.scope.subtree !== false, onchange: e => { spec.scope = { ...spec.scope, subtree: e.target.checked }; runQuery(kind); } }), 'Incluir subOU') : null,
       saveBar(kind)),
@@ -401,20 +395,20 @@ function activeColf(ls) { return Object.entries(ls.colf || {}).filter(([, v]) =>
 
 function resultsBlock(kind) {
   const ls = listState(kind);
-  const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
+  const wrap = h('div', { class: 'results' });
   if (ls.loading) { wrap.append(skeleton()); return wrap; }
   if (ls.error) { wrap.append(h('div', { class: 'err' }, ls.error)); return wrap; }
   if (!ls.result) { wrap.append(h('div', { class: 'card empty' }, S.domain ? 'Elige una consulta rápida o añade condiciones.' : 'Esperando la conexión con el dominio…')); return wrap; }
 
   const r = ls.result;
   if (ls.presetId === 'u_bloqueados' && r.rows.length) loadLockLog();
-  const tableBox = h('div', { class: 'card' });
+  const tableBox = h('div', { class: 'tablebox' });
   const pager = h('div', { class: 'pager' });
-  const countLine = h('div', { class: 'small muted grow' });
+  const countLine = h('span', { class: 'count' });
   const selBox = h('div');
   const draw = () => drawTable(kind, tableBox, pager, countLine, selBox);
 
-  const quick = h('input', { class: 'input quickf', placeholder: 'Filtrar en los resultados…', value: ls.quick, 'aria-label': 'Filtrar en los resultados', style: { width: '190px' } });
+  const quick = h('input', { class: 'input quickf', placeholder: 'Filtrar en los resultados…', value: ls.quick, 'aria-label': 'Filtrar en los resultados' });
   quick.addEventListener('input', () => { ls.quick = quick.value; ls.page = 0; draw(); });
 
   const nColf = activeColf(ls).length;
@@ -431,9 +425,12 @@ function resultsBlock(kind) {
     h('button', { class: 'btn', onclick: () => { ls.showCols = !ls.showCols; changed(); } }, icon('columns', 15), 'Columnas'),
     ls.showCols ? columnsPopover(kind) : null);
 
-  const exp = fmt => h('button', { class: 'btn', onclick: () => doExport(kind, fmt) }, icon('download', 15), { csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' }[fmt]);
+  const expBtn = h('button', { class: 'btn', 'aria-haspopup': 'menu', onclick: e => {
+    const b = e.currentTarget.getBoundingClientRect();
+    showMenu(b.left, b.bottom + 4, [['xlsx', 'Excel'], ['csv', 'CSV'], ['pdf', 'PDF']].map(([f, l]) => ({ label: `Exportar a ${l}`, icon: 'download', onclick: () => doExport(kind, f) })));
+  } }, icon('download', 15), 'Exportar', icon('chevd', 13));
 
-  const groupSel = h('select', { class: 'select', 'aria-label': 'Agrupar por', title: 'Agrupar las filas por una columna', style: { width: '150px' },
+  const groupSel = h('select', { class: 'select', 'aria-label': 'Agrupar por', title: 'Agrupar las filas por una columna', 
     onchange: e => { ls.groupBy = e.target.value || null; ls.collapsed = new Set(); ls.page = 0; draw(); } },
     h('option', { value: '' }, 'Sin agrupar'), r.columns.map(c => h('option', { value: c.id }, `Agrupar por ${c.label.toLowerCase()}`)));
   groupSel.value = ls.groupBy || '';
@@ -447,10 +444,9 @@ function resultsBlock(kind) {
       cs.changes == null ? `Al día · ${agoText(cs.at)}` : cs.changes ? `Al día · ${cs.changes} ${cs.changes === 1 ? 'cambio aplicado' : 'cambios aplicados'}` : 'Al día · sin cambios');
 
   add(wrap,
-    h('div', { class: 'row', style: { gap: '10px' } }, h('div', { class: 'grow', style: { display: 'flex', flexDirection: 'column', gap: '3px' } }, countLine, cacheChip), quick, groupSel, colfBtn, realBtn, colsBtn,
-      h('span', { style: { width: '1px', height: '24px', background: 'var(--line)' } }), exp('csv'), exp('xlsx'), exp('pdf')),
+    h('div', { class: 'cmdbar' }, quick, groupSel, colfBtn, colsBtn, realBtn, h('span', { class: 'grow' }), expBtn),
     r.truncated ? h('div', { class: 'note' }, `Se han traído los primeros ${r.rows.length} resultados (límite de Ajustes). Afina el filtro para ver el resto.`) : null,
-    selBox, tableBox, pager);
+    selBox, tableBox, h('div', { class: 'tfoot' }, countLine, cacheChip, h('span', { class: 'grow' }), pager));
   draw();
   return wrap;
 }
@@ -702,12 +698,11 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
   }
   selBox.replaceChildren(sel.bar() || '');
   pager.replaceChildren(
-    h('span', null, 'Clic: vista rápida · Ctrl/Mayús+clic: seleccionar varias · clic derecho: acciones. El candado marca objetos de solo lectura.'),
     pages > 1 ? h('span', { class: 'row' },
       h('button', { class: 'btn sm', disabled: ls.page === 0, onclick: () => { ls.page--; drawTable(kind, box, pager, countLine, selBox); } }, 'Anterior'),
       `Mostrando ${ls.page * PAGE + 1}–${Math.min((ls.page + 1) * PAGE, rows.length)} de ${rows.length}`,
       h('button', { class: 'btn sm', disabled: ls.page >= pages - 1, onclick: () => { ls.page++; drawTable(kind, box, pager, countLine, selBox); } }, 'Siguiente'))
-      : h('span', null, `Mostrando ${rows.length}`));
+      : '');
 }
 
 /** Barra de selección cuando el filtro actual no muestra ninguna fila. */
