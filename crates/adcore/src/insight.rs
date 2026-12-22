@@ -676,7 +676,7 @@ pub fn expiring_from(entries: &[Entry], days: i64, now: DateTime<Utc>) -> Vec<Ex
 mod tests {
     use super::*;
 
-    const ATTR: &str = "<DS_REPL_ATTR_META_DATA>\n\t<pszAttributeName>department</pszAttributeName>\n\t<dwVersion>3</dwVersion>\n\t<ftimeLastOriginatingChange>2026-12-20T14:05:10Z</ftimeLastOriginatingChange>\n\t<uuidLastOriginatingDsaInvocationID>4a5b</uuidLastOriginatingDsaInvocationID>\n\t<usnOriginatingChange>81234</usnOriginatingChange>\n\t<usnLocalChange>81234</usnLocalChange>\n\t<pszLastOriginatingDsaDN>CN=NTDS Settings,CN=DC01,CN=Servers,CN=Murcia,CN=Sites,CN=Configuration,DC=corp,DC=local</pszLastOriginatingDsaDN>\n</DS_REPL_ATTR_META_DATA>\n\0";
+    const ATTR: &str = "<DS_REPL_ATTR_META_DATA>\n\t<pszAttributeName>department</pszAttributeName>\n\t<dwVersion>3</dwVersion>\n\t<ftimeLastOriginatingChange>2026-12-20T14:05:10Z</ftimeLastOriginatingChange>\n\t<uuidLastOriginatingDsaInvocationID>4a5b</uuidLastOriginatingDsaInvocationID>\n\t<usnOriginatingChange>81234</usnOriginatingChange>\n\t<usnLocalChange>81234</usnLocalChange>\n\t<pszLastOriginatingDsaDN>CN=NTDS Settings,CN=DC01,CN=Servers,CN=Sede,CN=Sites,CN=Configuration,DC=corp,DC=local</pszLastOriginatingDsaDN>\n</DS_REPL_ATTR_META_DATA>\n\0";
 
     #[test]
     fn metadatos() {

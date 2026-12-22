@@ -34,7 +34,7 @@ pub struct ExportTable {
     /// Apartados adicionales (solo PDF), cada uno en su página: el informe de salud completo los usa.
     #[serde(default)]
     pub sections: Vec<Section>,
-    /// Nombre del centro y organismo para el PDF institucional («CIS «Guillermo Miranda» — Murcia»).
+    /// Nombre del centro y organismo para el PDF institucional («CIS «Nombre» — Ciudad»).
     #[serde(default)]
     pub centre: Option<String>,
     #[serde(default)]
@@ -138,7 +138,7 @@ mod tests {
         let dir = std::env::temp_dir().join("adcore-export-test");
         std::fs::create_dir_all(&dir).unwrap();
         let mut t = sample(60);
-        t.centre = Some("CIS «Guillermo Miranda» — Murcia".into());
+        t.centre = Some("CIS «Nombre» — Ciudad".into());
         t.kpis = vec![
             Kpi { label: "Usuarios".into(), value: "60".into(), note: "en el ámbito".into(), tone: String::new() },
             Kpi { label: "Bloqueadas".into(), value: "1".into(), note: "revisar hoy".into(), tone: "bad".into() },

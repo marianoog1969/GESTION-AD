@@ -710,7 +710,7 @@ function appearanceCard(line) {
   const look = h('select', { class: 'select', 'aria-label': 'Tema', onchange: e => { setPref('look', e.target.value); applyLook(root); render(); } },
     h('option', { value: 'normal' }, 'Estándar (azul Consola AD)'), h('option', { value: 'cis' }, 'Institucional (colores del CIS)'));
   look.value = P.look || 'normal';
-  const centre = h('input', { class: 'input', style: { width: '320px' }, value: P.centre || '', placeholder: 'CIS «Guillermo Miranda» — Murcia', 'aria-label': 'Nombre del centro',
+  const centre = h('input', { class: 'input', style: { width: '320px' }, value: P.centre || '', placeholder: 'CIS «Nombre» — Ciudad', 'aria-label': 'Nombre del centro',
     onchange: e => { setPref('centre', e.target.value.trim()); render(); } });
   const mode = h('select', { class: 'select', 'aria-label': 'Modo claro u oscuro', onchange: async e => { S.cfg = await call('update_settings', { s: { theme: e.target.value } }); applyTheme(); render(); } },
     h('option', { value: 'system' }, 'Como Windows (cambia solo)'), h('option', { value: 'light' }, 'Claro'), h('option', { value: 'dark' }, 'Oscuro'));
@@ -723,8 +723,8 @@ function appearanceCard(line) {
     line('Color de acento', acc, P.look === 'cis' ? 'El tema institucional usa sus propios colores.' : 'Botones, selección y enlaces.'),
     line('Tema', look, 'Institucional usa los colores de los informes del centro y muestra su nombre arriba.'),
     P.look === 'cis' || S.cfg?.pdfStyle === 'cis' ? line('Nombre del centro', centre, 'Sale en la banda superior de las pantallas (tema institucional) y en la portada y cabecera de los PDF institucionales.') : null,
-    S.cfg?.pdfStyle === 'cis' ? line('Organismo', h('input', { class: 'input', style: { width: '320px' }, value: P.centreOrg || '', placeholder: 'Secretaría General de Instituciones Penitenciarias', 'aria-label': 'Organismo',
-      onchange: e => setPref('centreOrg', e.target.value.trim()) }), 'Banda inferior de la portada del PDF. Vacío: Gobierno de España · Ministerio del Interior · SGIP.') : null,
+    S.cfg?.pdfStyle === 'cis' ? line('Organismo', h('input', { class: 'input', style: { width: '320px' }, value: P.centreOrg || '', placeholder: 'Nombre del organismo', 'aria-label': 'Organismo',
+      onchange: e => setPref('centreOrg', e.target.value.trim()) }), 'Banda inferior de la portada del PDF. Vacío: solo el nombre del centro.') : null,
     line('Densidad', dens, 'Compacta reduce el espacio entre filas y controles.'),
     line('Tamaño de letra', size),
     line('Avisar de cuentas bloqueadas nuevas', h('div', { class: 'row' }, h('label', { class: 'check' }, on, 'Activado'), mins), 'Aparecen en la campana de la barra superior.'),

@@ -229,7 +229,7 @@ impl PdfStyle for SimpleStyle {
     }
 }
 
-// Colores del estilo institucional (Memoria anual del CIS «Guillermo Miranda»).
+// Colores del estilo institucional (memoria anual del centro).
 const AZUL_FONDO: u32 = 0x1b3a6b;
 const AZUL_PRIMARIO: u32 = 0x2563a8;
 const AZUL_CLARO: u32 = 0x4a90d9;
@@ -257,7 +257,7 @@ fn meta<'a>(t: &'a ExportTable, k: &str) -> Option<&'a str> {
     t.meta.iter().find(|(a, _)| a == k).map(|(_, v)| v.as_str()).filter(|v| !v.is_empty())
 }
 
-/// Partes del nombre del centro: «CIS «Guillermo Miranda» — Murcia» → (tipo, nombre, ciudad).
+/// Partes del nombre del centro: «CIS «Nombre» — Ciudad» → (tipo, nombre, ciudad).
 fn centre_parts(c: &str) -> (Option<String>, String, Option<String>) {
     let (main, city) = match c.split_once('—').or_else(|| c.split_once(" - ")) {
         Some((a, b)) => (a.trim(), Some(b.trim().to_uppercase())),
@@ -342,8 +342,7 @@ impl PdfStyle for CisStyle {
                 cv.text(bx + 18.0, by + 43.0, 8.5, false, hex(0xdbe4f3), &fit(&Self::centre(t), bw - 36.0, 8.5, false));
             }
             None => {
-                cv.text(bx + 18.0, by + 27.0, 9.0, true, white, "GOBIERNO DE ESPAÑA · MINISTERIO DEL INTERIOR");
-                cv.text(bx + 18.0, by + 43.0, 8.5, false, hex(0xdbe4f3), "Secretaría General de Instituciones Penitenciarias");
+                cv.text(bx + 18.0, by + 35.0, 9.0, true, white, &fit(&Self::centre(t), bw - 36.0, 9.0, true));
             }
         }
     }

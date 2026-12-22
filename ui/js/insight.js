@@ -191,7 +191,7 @@ export function handoverSheet(o, password = '') {
   const v = (label) => { for (const s of o.sections || []) for (const it of s.items) if (it.label === label) return it.value; return ''; };
   const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) ov.remove(); } });
   const sheet = h('div', { class: 'hs' },
-    h('div', { class: 'hs-top' }, h('span', null, P.centre || 'CIS «Guillermo Miranda» — Murcia'), h('b', null, 'ENTREGA DE CREDENCIALES')),
+    h('div', { class: 'hs-top' }, h('span', null, P.centre || 'Consola AD'), h('b', null, 'ENTREGA DE CREDENCIALES')),
     h('div', { class: 'hs-tit' }, h('span', { class: 'hs-bar' }), h('div', null, h('div', { class: 'hs-lab wide' }, 'CUENTA DE USUARIO'), h('h2', null, o.name))),
     h('div', { class: 'hs-grid' },
       ...[['Usuario', `CORP\\${v('Cuenta') || 'usuario'}`], ['Correo', v('Correo')], ['Departamento', v('Departamento')], ['Cargo', v('Cargo')]].flatMap(([k, x]) => [h('span', null, k), h('b', { class: 'mono' }, x || '—')])),

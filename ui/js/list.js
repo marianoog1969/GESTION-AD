@@ -346,7 +346,7 @@ function conditionEditor(kind) {
     runQuery(kind);
   };
   val.addEventListener('keydown', e => { if (e.key === 'Enter') add(); });
-  const raw = h('input', { class: 'input mono', placeholder: '(&(title=Jefe*)(l=Murcia))', value: ls.spec.rawFilter || '', style: { width: '360px' }, 'aria-label': 'Filtro LDAP avanzado' });
+  const raw = h('input', { class: 'input mono', placeholder: '(&(title=Jefe*)(l=Ciudad))', value: ls.spec.rawFilter || '', style: { width: '360px' }, 'aria-label': 'Filtro LDAP avanzado' });
   return h('div', { style: { display: 'flex', flexDirection: 'column', gap: '8px' } },
     h('div', { class: 'editor' }, fSel, oSel, val, groupPick, h('button', { class: 'btn sm pri', onclick: add }, 'Añadir'), h('button', { class: 'btn sm ghost', onclick: () => { ls.editing = false; changed(); } }, 'Cancelar')),
     h('div', { class: 'editor' }, h('span', { class: 'small muted' }, 'Avanzado: filtro LDAP adicional'), raw,
