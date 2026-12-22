@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 22/12/2026 | 1.6.1 | Arreglado **Nuevo usuario**: el botón saltaba directamente a «Persona» sin dejar elegir plantilla; ahora empieza en el paso **Plantilla**. Además, «Guardar como plantilla» ya no deja el asistente bloqueado tras crear la cuenta. |
 | 22/12/2026 | 1.6.0 | **Bloqueos y fallos**: últimos inicios erróneos de tus usuarios sumando todos los controladores, y **desde qué ordenador se bloquea cada cuenta** (también en Inicio, en la ficha, en la lista de bloqueados y en los avisos). **Filtros guardados**: «Mis consultas» y «Vistas guardadas» se unen en una sola página, con aviso de cambios sin guardar, renombrar, duplicar y fijar en la barra. |
 | 21/12/2026 | 1.5.5 | Quitada la **Papelera** (restaurar borrados): sin permiso sobre Deleted Objects no se podía usar. |
 | 21/12/2026 | 1.5.4 | **La selección se mantiene al cambiar de filtro**: marca equipos o usuarios con un filtro, cambia a otro y sigue marcando; se suman. La barra flotante dice cuántos no se ven, **Ver** muestra la lista completa (quitar uno a uno o vaciar) y las acciones se aplican a todos. |
@@ -287,7 +288,8 @@ Las plantillas se guardan en este equipo. La ✕ de una plantilla la borra.
 
 - **Crear plantilla desde este usuario…**: guarda como plantilla su OU, departamento, cargo, descripción, empresa,
   oficina y grupos directos. Propone como nombre el departamento. Si ya hay una plantilla con ese nombre, la sustituye.
-- **Nuevo usuario como este…**: abre el asistente ya relleno con esos mismos datos, sin guardar plantilla.
+- **Nuevo usuario como este…**: abre el asistente ya relleno con esos mismos datos, directamente en el paso
+  **Persona**, sin guardar plantilla.
 
 En los dos casos no se copia nada personal: nombre, cuenta, correo, teléfono ni contraseña.
 
