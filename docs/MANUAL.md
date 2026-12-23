@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 23/12/2026 | 1.8.1 | **Acerca de** enseña el autor de la herramienta. |
 | 22/12/2026 | 1.8.0 | **Aspecto profesional**: barra lateral fija con los nombres, buscador en la barra de título, **barra de estado** abajo (controlador, dónde puedes escribir, tu cuenta y la versión) y tablas con más filas a la vista. **Inicio** pasa a ser una lista, **Requiere atención**, con lo pendiente primero. La ficha se acopla a la derecha con las tres acciones más usadas y el resto en **Más**. En las listas, **Exportar** reúne Excel, CSV y PDF. |
 | 22/12/2026 | 1.7.1 | Los nombres del centro y del organismo ya no vienen escritos en el programa: se ponen en **Ajustes › Apariencia y avisos** (con el tema o el PDF institucional) y salen en los PDF y en la hoja de entrega. |
 | 22/12/2026 | 1.7.0 | **Aviso de versiones nuevas**: al abrir la consola y cada 6 horas mira las versiones publicadas en GitHub y, si hay una más nueva, lo marca en la cabecera con sus novedades y el enlace. No descarga ni instala nada. Funciona sin configurar nada. **Acerca de**: pantalla nueva con la versión, **Buscar actualización** y los datos de la instalación. |
@@ -438,7 +439,7 @@ molesta: el resultado de la última comprobación está en **Ajustes › Version
 
 ### Acerca de
 
-**Acerca de**, al final de la barra lateral (o en Ctrl+K), enseña la versión instalada, el botón **Buscar actualización**,
+**Acerca de**, al final de la barra lateral (o en Ctrl+K), enseña el autor de la herramienta, la versión instalada, el botón **Buscar actualización**,
 el enlace a las versiones de GitHub y los datos de esta instalación (dominio, controlador, cuenta y OU), con **Copiar
 datos** para pegarlos en un correo.
 

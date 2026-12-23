@@ -4,6 +4,9 @@ import { h, icon, toast } from './dom.js';
 import { S, changed } from './state.js';
 import { updateStatus, checkUpdates, newVersion, showUpdate, openReleases } from './updates.js';
 
+/** Autoría de la herramienta: fija, no depende de Ajustes ni se usa en los PDF. */
+const AUTHOR = ['Servicio de Informática', 'CIS Guillermo Miranda - Murcia'];
+
 export function renderAbout() {
   const d = S.domain;
   const n = newVersion();
@@ -23,7 +26,8 @@ export function renderAbout() {
     h('div', { class: 'card abouthead' },
       h('div', { class: 'aboutlogo' }, icon('cube', 34)),
       h('div', { class: 'grow' }, h('h2', null, 'Consola AD'),
-        h('div', { class: 'muted' }, 'Consultas y administración delegada de Active Directory, con tu sesión de Windows.')),
+        h('div', { class: 'muted' }, 'Consultas y administración delegada de Active Directory, con tu sesión de Windows.'),
+        h('div', { class: 'aboutorg' }, h('span', { class: 'muted' }, 'Autor'), AUTHOR.map(t => h('div', null, t)))),
       h('span', { class: 'aboutver' }, `v${S.version}`)),
     h('div', { class: 'card' }, h('h3', null, 'Actualizaciones'),
       h('div', { class: 'aboutbody' },

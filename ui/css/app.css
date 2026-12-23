@@ -750,6 +750,8 @@ html.mica-sim .titlebar,html.mica-sim .side{backdrop-filter:blur(40px) saturate(
 .abouthead{display:flex;align-items:center;gap:16px;padding:20px}
 .aboutlogo{width:60px;height:60px;border-radius:16px;background:var(--acc);color:#fff;display:flex;align-items:center;justify-content:center;flex:none}
 .app.dk .aboutlogo{color:#0b1020}
+.aboutorg{margin-top:12px;line-height:1.5}
+.aboutorg div{font-weight:600}
 .aboutver{font-size:calc(22px*var(--k,1));font-weight:650}
 .aboutbody{padding:14px 16px 16px;display:flex;flex-direction:column;gap:12px}
 .aboutbody .row{flex-wrap:wrap}
