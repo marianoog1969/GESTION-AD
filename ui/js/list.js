@@ -425,10 +425,10 @@ function resultsBlock(kind) {
     h('button', { class: 'btn', title: 'Elegir las columnas', 'aria-label': 'Columnas', 'aria-expanded': String(!!ls.showCols), onclick: () => { ls.showCols = !ls.showCols; changed(); } }, icon('columns', 15), h('span', { class: 'lb' }, 'Columnas')),
     ls.showCols ? columnsPopover(kind) : null);
 
-  const expBtn = h('button', { class: 'btn', 'aria-haspopup': 'menu', onclick: e => {
+  const expBtn = h('button', { class: 'btn', title: 'Exportar', 'aria-label': 'Exportar', 'aria-haspopup': 'menu', onclick: e => {
     const b = e.currentTarget.getBoundingClientRect();
     showMenu(b.left, b.bottom + 4, [['xlsx', 'Excel'], ['csv', 'CSV'], ['pdf', 'PDF']].map(([f, l]) => ({ label: `Exportar a ${l}`, icon: 'download', onclick: () => doExport(kind, f) })));
-  } }, icon('download', 15), 'Exportar', icon('chevd', 13));
+  } }, icon('download', 15), h('span', { class: 'lx' }, 'Exportar'), icon('chevd', 13));
 
   const groupSel = h('select', { class: 'select', 'aria-label': 'Agrupar por', title: 'Agrupar las filas por una columna', 
     onchange: e => { ls.groupBy = e.target.value || null; ls.collapsed = new Set(); ls.page = 0; draw(); } },

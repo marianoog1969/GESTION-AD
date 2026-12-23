@@ -1069,3 +1069,5 @@ html.mica .app.pro .wizard{background:var(--bg)}
 .app.pro .cmdbar .pop{max-height:min(560px,calc(100vh - 330px))}
 .app.pro{--sw:calc(228px*max(1,var(--k,1)))}
 @media (max-width:1250px){.app.pro{--sw:calc(216px*max(1,var(--k,1)))}.app.pro .selbar.float .ft{display:none}.app.pro .selbar.float .fb{padding:0 9px}}
+/* Hasta el tamaño mínimo de la ventana (1024 × 640) */
+@media (max-width:1150px){.app.pro .withpanel .cmdbar .btn .lx{display:none}.app.pro .withpanel .cbar>.select{margin-left:9px}.app.pro:has(.withpanel) .selbar.float{gap:2px}.app.pro:has(.withpanel) .selbar.float .fb{padding:0 7px}.app.pro:has(.withpanel) .selbar.float .fsep{margin:0 2px}}
