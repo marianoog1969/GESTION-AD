@@ -122,6 +122,8 @@ export function render() {
   const act = document.activeElement;
   const caret = act?.selectionStart ?? null;
   const focusSel = act?.dataset?.colf ? `input[data-colf="${CSS.escape(act.dataset.colf)}"]` : act?.dataset?.dn ? `tr[data-dn="${CSS.escape(act.dataset.dn)}"]` : act?.dataset?.key ? `.ol[data-key="${CSS.escape(act.dataset.key)}"]` : null;
+  // Con teclado, un botón o casilla que se repinta conserva el foco (con ratón no hace falta).
+  const ctl = act && !focusSel && root.contains(act) && !act.closest('.overlay') && act.matches(CTL) && act.matches(':focus-visible') ? controlRef(act) : null;
   // Las ventanas abiertas (diálogos, contraseñas generadas…) sobreviven al repintado.
   const keep = [...root.querySelectorAll(':scope > .overlay, :scope > .tourlay')];
   const panel = S.view !== 'detail' && S.detail?.panel ? h('aside', { class: 'dpanel', 'aria-label': 'Ficha', 'data-dn': S.detail.dn }, renderDetail()) : null;
@@ -145,13 +147,29 @@ export function render() {
     const el = root.querySelector(focusSel);
     el?.focus({ preventScroll: true });
     if (el && caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret);
-  }
+  } else if (ctl) findControl(ctl)?.focus({ preventScroll: true });
   lastShape = shape;
   // Primera vez (ya conectado y sin el splash delante): tour guiado.
   if (!tourAsked && S.domain && tourPending() && !document.getElementById('splash')) {
     tourAsked = true;
     setTimeout(() => { if (S.view !== 'wizard') runTour(); else tourAsked = false; }, 900);
   }
+}
+
+const CTL = 'button, input, select, a[tabindex]';
+const REGIONS = ['.dpanel', '.side', '.titlebar', '.wtabs', 'main', '.statusbar'];
+// Lo que identifica un control entre dos repintados: su zona, su nombre y, si se repite, su posición.
+const ctlName = el => el.dataset.nav || el.getAttribute('aria-label') || el.closest('label')?.textContent || el.textContent || el.title;
+function controlRef(el) {
+  const region = REGIONS.find(r => el.closest(r));
+  if (!region) return null;
+  const name = ctlName(el);
+  const same = [...el.closest(region).querySelectorAll(CTL)].filter(x => x.tagName === el.tagName && ctlName(x) === name);
+  return { region, tag: el.tagName, name, i: same.indexOf(el) };
+}
+function findControl({ region, tag, name, i }) {
+  const same = [...(root.querySelector(region)?.querySelectorAll(CTL) || [])].filter(x => x.tagName === tag && ctlName(x) === name);
+  return same[i] || same[0] || null;
 }
 
 let tourAsked = false;
@@ -248,7 +266,7 @@ function navItem(id, label, ic, opts = {}) {
   const on = (S.view === 'list' || S.view === 'detail') ? (S.kind === id && !opts.view) : S.view === opts.view;
   const b = h('button', {
     class: on ? 'on' : '', disabled: opts.soon, 'data-nav': id,
-    title: opts.soon ? 'Llega en la siguiente fase' : null,
+    title: opts.soon ? 'Llega en la siguiente fase' : label,
     onclick: () => {
       if (S.detail?.panel || S.view === 'detail') S.detail = null;
       if (opts.view) { S.view = opts.view; render(); return; }
@@ -445,7 +463,7 @@ function openPalette(pick = null) {
   paletteOpen = true;
   let hits = [], sel = 0, seq = 0;
   const kinds = pick?.kinds ? new Set(pick.kinds) : null;
-  const input = h('input', { 'aria-label': pick ? pick.title : 'Buscar en el directorio', placeholder: pick ? pick.title : 'Busca personas y equipos, o escribe una acción: «nuevo usuario», «oscuro»…', autocomplete: 'off' });
+  const input = h('input', { 'aria-label': pick ? pick.title : 'Buscar en el directorio', placeholder: pick ? pick.title : 'Persona, equipo, grupo o acción («nuevo usuario»)…', autocomplete: 'off' });
   const res = h('div', { class: 'res', role: 'listbox' });
   let resolved = false;
   const close = () => { paletteOpen = false; ov.remove(); document.removeEventListener('keydown', onKey, true); if (pick && !resolved) pick.resolve(null); };
@@ -582,7 +600,7 @@ function showKeys() {
         h('button', { class: 'btn pri', onclick: close }, 'Entendido'))));
   document.addEventListener('keydown', onKey, true);
   root.append(ov);
-  ov.querySelector('.btn').focus();
+  ov.querySelector('.btn').focus({ preventScroll: true });
 }
 
 const typing = el => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
@@ -599,6 +617,16 @@ document.addEventListener('keydown', e => {
   // F5 / Ctrl+R recargarían la ventana entera: aquí repiten la consulta.
   if (k === 'F1') { e.preventDefault(); if (!overlay) goSection('manual'); return; }
   if (k === 'F5' || (mod && k.toLowerCase() === 'r')) { e.preventDefault(); if (!overlay) refreshView(); return; }
+  // Con una ventana abierta, el tabulador da la vuelta dentro de ella y no pasa a lo que hay detrás.
+  if (k === 'Tab' && !mod && !e.altKey && !document.querySelector('.ctx')) {
+    const ov = [...root.querySelectorAll(':scope > .overlay')].at(-1);
+    if (ov) {
+      const f = [...ov.querySelectorAll('button, input, select, textarea, a[href], [tabindex]')].filter(x => !x.disabled && x.tabIndex >= 0 && x.getClientRects().length);
+      const edge = e.shiftKey ? f[0] : f.at(-1);
+      if (f.length && (!ov.contains(document.activeElement) || document.activeElement === edge)) { e.preventDefault(); (e.shiftKey ? f.at(-1) : f[0]).focus(); }
+      return;
+    }
+  }
   if (overlay) return;
   if (mod && k.toLowerCase() === 'f') { const q = document.querySelector('main .quickf'); if (q) { e.preventDefault(); q.focus(); q.select(); } return; }
   if (e.altKey && !mod && /^[1-9]$/.test(k)) { e.preventDefault(); goSection(SECTIONS.find(x => x[0] === k)[1]); return; }
@@ -615,7 +643,7 @@ document.addEventListener('keydown', e => {
     return;
   }
   // Flechas sin foco en la tabla: entran en la primera fila.
-  if ((k === 'ArrowDown' || k === 'j') && !e.target.closest?.('tr,.dpanel,.side')) {
+  if ((k === 'ArrowDown' || k === 'j') && !e.target.closest?.('tbody tr,.dpanel,.side')) {
     const tr = document.querySelector('main tbody tr[tabindex]');
     if (tr) { e.preventDefault(); tr.focus(); }
   }
@@ -744,8 +772,11 @@ function renderSettings() {
   };
   f.pdf.value = c.pdfStyle;
   f.save.value = c.exportSave || 'descargas';
-  const line = (label, ctl, help) => h('div', { style: { display: 'grid', gridTemplateColumns: '240px 1fr', gap: '12px', padding: '12px 16px', borderBottom: '1px solid var(--line)', alignItems: 'center' } },
+  const line = (label, ctl, help) => {
+    if (ctl?.matches?.('input,select') && !ctl.getAttribute('aria-label')) ctl.setAttribute('aria-label', label);
+    return h('div', { style: { display: 'grid', gridTemplateColumns: '240px 1fr', gap: '12px', padding: '12px 16px', borderBottom: '1px solid var(--line)', alignItems: 'center' } },
     h('div', null, h('div', { style: { fontWeight: 500 } }, label), help ? h('div', { class: 'small muted' }, help) : null), h('div', null, ctl));
+  };
   const save = async () => {
     try {
       S.cfg = await call('update_settings', { s: {
@@ -789,7 +820,7 @@ function renderSettings() {
     h('div', { class: 'card' }, h('h3', null, 'Exportación'),
       line('Dónde se guardan', f.save, 'En Descargas no se pregunta nada; si el nombre ya existe se añade (2), (3)…'),
       line('Al terminar', h('label', { class: 'check' }, f.open, 'Abrir el archivo automáticamente'), 'Siempre sale un aviso con «Abrir» y «Abrir carpeta».'),
-      line('Estilo del PDF', f.pdf, 'El estilo institucional se podrá elegir aquí cuando esté listo.')),
+      line('Estilo del PDF', f.pdf, 'Institucional lleva portada con el nombre del centro, cabecera y pie.')),
     h('div', null, h('button', { class: 'btn pri', onclick: save }, 'Guardar ajustes')),
     h('div', { class: 'small muted' }, `Consola AD ${S.version}${isDemo() ? ' · modo demostración con datos ficticios' : ''}`));
 }

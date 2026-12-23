@@ -5,7 +5,7 @@ import { h, icon, chip, toast, errText, spinner, fmtDate, askText, progressDialo
 import { S, KINDS, listState, visibleColumns, changed, extraOus, scopeName } from './state.js';
 import { pickOu } from './oupicker.js';
 import { openDetail } from './detail.js';
-import { rowSelection, keepFocus } from './rowsel.js';
+import { rowSelection, keepFocus, sortAttrs } from './rowsel.js';
 import { colWidth, setColWidth, resetColWidths, patchView } from './prefs.js';
 import { setFieldInline } from './admin.js';
 import { showMenu } from './ctxmenu.js';
@@ -412,17 +412,17 @@ function resultsBlock(kind) {
   quick.addEventListener('input', () => { ls.quick = quick.value; ls.page = 0; draw(); });
 
   const nColf = activeColf(ls).length;
-  const colfBtn = h('button', { class: 'btn' + (ls.showColf ? ' on' : ''), 'aria-pressed': String(!!ls.showColf), title: 'Mostrar u ocultar una fila para filtrar bajo cada cabecera',
+  const colfBtn = h('button', { class: 'btn' + (ls.showColf ? ' on' : ''), 'aria-pressed': String(!!ls.showColf), title: 'Por columna: mostrar u ocultar una fila para filtrar bajo cada cabecera', 'aria-label': 'Filtrar por columna',
     onclick: () => { ls.showColf = !ls.showColf; if (!ls.showColf) ls.colf = {}; draw(); colfBtn.classList.toggle('on', !!ls.showColf); colfBtn.setAttribute('aria-pressed', String(!!ls.showColf)); } },
-    icon('query', 15), nColf ? `Por columna (${nColf})` : 'Por columna');
+    icon('query', 15), h('span', { class: 'lb' }, 'Por columna'), nColf ? ` (${nColf})` : null);
 
   const realBtn = ['user', 'computer'].includes(kind)
-    ? h('button', { class: 'btn', disabled: ls.realLoading, title: 'lastLogon no se replica: se pregunta a cada controlador de dominio', onclick: () => realLastLogon(kind) },
-      ls.realLoading ? spinner() : icon('clock', 15), ls.realLL ? 'Último inicio real ✓' : 'Último inicio real')
+    ? h('button', { class: 'btn', 'aria-label': 'Último inicio real', disabled: ls.realLoading, title: 'Último inicio real: lastLogon no se replica, se pregunta a cada controlador de dominio', onclick: () => realLastLogon(kind) },
+      ls.realLoading ? spinner() : icon('clock', 15), h('span', { class: 'lb' }, 'Último inicio real'), ls.realLL ? ' ✓' : null)
     : null;
 
   const colsBtn = h('div', { style: { position: 'relative' } },
-    h('button', { class: 'btn', onclick: () => { ls.showCols = !ls.showCols; changed(); } }, icon('columns', 15), 'Columnas'),
+    h('button', { class: 'btn', title: 'Elegir las columnas', 'aria-label': 'Columnas', 'aria-expanded': String(!!ls.showCols), onclick: () => { ls.showCols = !ls.showCols; changed(); } }, icon('columns', 15), h('span', { class: 'lb' }, 'Columnas')),
     ls.showCols ? columnsPopover(kind) : null);
 
   const expBtn = h('button', { class: 'btn', 'aria-haspopup': 'menu', onclick: e => {
@@ -526,7 +526,7 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
   const sizeStyle = w => (w ? { width: `${w}px`, minWidth: `${w}px`, maxWidth: `${w}px` } : null);
   const th = c => {
     const real = !c.id.startsWith('__');
-    const el = h('th', { scope: 'col', style: sizeStyle(wOf(c)), draggable: real ? 'true' : null,
+    const el = h('th', { scope: 'col', ...sortAttrs(c.id, ls.sort?.i === c.i ? ls.sort.dir : 0), style: sizeStyle(wOf(c)), draggable: real ? 'true' : null,
       title: real ? 'Pulsa para ordenar · arrastra para mover la columna · arrastra el borde para cambiar el ancho (doble clic: ancho automático)' : null,
       onclick: e => {
         if (e.target.closest('.rz') || ls.colBusy) return;

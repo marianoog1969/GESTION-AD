@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "adcore"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -615,7 +615,7 @@ dependencies = [
 
 [[package]]
 name = "consola-ad"
-version = "1.8.1"
+version = "1.8.2"
 dependencies = [
  "adcore",
  "chrono",

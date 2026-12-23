@@ -262,5 +262,5 @@ function rawTab(o) {
   q.addEventListener('input', draw);
   draw();
   return h('div', { class: 'card' }, h('div', { style: { padding: '12px 16px' } }, q),
-    h('div', { class: 'tbl-wrap' }, h('table', { class: 't' }, h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Atributo'), h('th', { scope: 'col' }, 'Valor'))), tb)));
+    h('div', { class: 'tbl-wrap' }, h('table', { class: 't raw' }, h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Atributo'), h('th', { scope: 'col' }, 'Valor'))), tb)));
 }

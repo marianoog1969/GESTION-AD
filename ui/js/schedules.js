@@ -175,8 +175,8 @@ async function editSchedule(s = null) {
     dayBox.replaceChildren(day.el || h('span'));
   };
   freq.addEventListener('change', drawDay); drawDay();
-  const at = inp(v.at, { type: 'time', style: { width: '130px' } });
-  const folder = inp(v.folder, { class: 'input mono', placeholder: '\\\\servidor\\informes\\AD' });
+  const at = inp(v.at, { type: 'time', 'aria-label': 'Hora', style: { width: '130px' } });
+  const folder = inp(v.folder, { class: 'input mono', 'aria-label': 'Carpeta de destino', placeholder: '\\\\servidor\\informes\\AD' });
   const pick = h('button', { class: 'btn sm', type: 'button', onclick: async () => { try { const f = await call('pick_folder'); if (f) folder.value = f; } catch (e) { toast(errText(e), true); } } }, icon('ou', 13), 'Elegir…');
   const skipEmpty = h('input', { type: 'checkbox', checked: v.skipEmpty !== false });
   const grid = h('div', { style: { display: 'grid', gridTemplateColumns: '150px 1fr', gap: '10px 14px', alignItems: 'center' } },

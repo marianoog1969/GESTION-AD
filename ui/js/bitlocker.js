@@ -44,7 +44,7 @@ function keyCell(k) {
 }
 
 const keyCols = [
-  { id: 'id', label: 'ID de clave', mono: true, get: k => k.keyId },
+  { id: 'id', label: 'ID de clave', mono: 'code', get: k => k.keyId },
   { id: 'pc', label: 'Equipo', get: k => k.computer },
   { id: 'created', label: 'Creada', get: k => k.created },
   { id: 'pw', label: 'Clave de recuperación', noExport: true, get: () => '', node: keyCell },
@@ -136,7 +136,7 @@ export function bitlockerTab(det) {
   if (!st.keys.length) return h('div', { class: 'card empty' }, 'Este equipo no tiene ninguna clave de recuperación de BitLocker guardada en AD.');
   const v = V();
   return h('div', { class: 'card' }, h('h3', null, `Claves de recuperación (${st.keys.length})`),
-    h('div', { class: 'kv' }, st.keys.map(k => {
+    h('div', { class: 'kv blkeys' }, st.keys.map(k => {
       const r = v.pw[k.dn.toLowerCase()];
       return h('div', { style: { alignItems: 'center' } },
         h('span', null, h('span', { class: 'mono', style: { color: 'var(--text)', display: 'block' } }, k.keyId), h('span', { class: 'small', style: { display: 'block' } }, `Creada ${k.created.t || '—'}`)),

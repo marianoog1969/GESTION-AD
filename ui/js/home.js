@@ -155,7 +155,7 @@ export function renderHome() {
         h('span', { class: 'small muted mono' }, x.account),
         originNode(x.account),
         h('button', { class: 'btn sm', onclick: () => unlockOne(x) }, icon('unlock', 13), 'Desbloquear'))),
-        locked.length > 8 ? h('div', null, h('a', { onclick: () => goMetric('u_locked') }, `Ver las ${locked.length}…`)) : null)
+        locked.length > 8 ? h('div', null, h('a', { tabindex: 0, onclick: () => goMetric('u_locked'), onkeydown: e => { if (e.key === 'Enter') goMetric('u_locked'); } }, `Ver las ${locked.length}…`)) : null)
       : h('div', { class: 'empty small', style: { padding: '22px' } }, lk.m ? 'Ninguna cuenta bloqueada. ✓' : lk.part?.error ? lk.part.error : [spinner(), ' Buscando cuentas bloqueadas…']));
 
   const actCard = h('div', { class: 'card' },

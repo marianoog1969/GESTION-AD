@@ -136,7 +136,6 @@ export function renderWizard({ onDone, onCancel, toggleTheme }) {
       can(c.canEnableDisable, 'Habilitar / deshabilitar'),
       line(creates.length ? 'ok' : 'neu', creates.length ? 'Sí' : 'No', 'Crear objetos', creates.join(', ')),
       line(c.domainControllers.length ? 'ok' : 'warn', c.domainControllers.length ? 'OK' : 'Aviso', 'Controladores para último inicio real', `${c.domainControllers.length} encontrados`)),
-      h('div', { class: 'small muted' }, 'LAPS y BitLocker se comprobarán aquí cuando lleguen en la siguiente fase.'),
       h('div', { class: 'row' },
         h('button', { class: 'btn', onclick: runCheck }, 'Probar de nuevo'),
         useBtn(changing ? 'Cambiar a esta OU' : 'Abrir la consola')));

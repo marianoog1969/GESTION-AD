@@ -4,7 +4,7 @@ import { call } from './api.js';
 import { h, icon, chip, toast, errText, fmtDate, askPassword } from './dom.js';
 import { S } from './state.js';
 import { prefs } from './prefs.js';
-import { rowSelection, keepFocus } from './rowsel.js';
+import { rowSelection, keepFocus, sortAttrs } from './rowsel.js';
 
 const PAGE = 200;
 
@@ -40,7 +40,7 @@ export function filteredRows(st, columns, rows) {
  * objects: { kind(row), name(row) } activa la selección múltiple y el menú contextual (filas con `dn`).
  */
 export function dataTable(st, columns, rows, opts = {}) {
-  const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
+  const wrap = h('div', { class: 'dtable', style: { display: 'flex', flexDirection: 'column', gap: '10px' } });
   const box = h('div', { class: 'card' });
   const pager = h('div', { class: 'pager' });
   const count = h('div', { class: 'small muted grow' });
@@ -52,12 +52,13 @@ export function dataTable(st, columns, rows, opts = {}) {
     const pages = Math.max(1, Math.ceil(list.length / PAGE));
     st.page = Math.min(st.page, pages - 1);
     const slice = list.slice(st.page * PAGE, (st.page + 1) * PAGE);
-    const th = c => h('th', { scope: 'col', onclick: () => { st.sort = st.sort?.id === c.id ? { id: c.id, dir: -st.sort.dir } : { id: c.id, dir: 1 }; draw(); } },
+    const th = c => h('th', { scope: 'col', ...sortAttrs(c.id, st.sort?.id === c.id ? st.sort.dir : 0), onclick: () => { st.sort = st.sort?.id === c.id ? { id: c.id, dir: -st.sort.dir } : { id: c.id, dir: 1 }; draw(); } },
       c.label, st.sort?.id === c.id ? h('span', { class: 'arr' }, st.sort.dir > 0 ? '▲' : '▼') : null);
     const td = (c, r) => {
-      if (c.node) return h('td', { class: c.mono ? 'mono' : null }, c.node(r));
+      const cls = c.mono ? (c.mono === 'code' ? 'mono code' : 'mono') : null;
+      if (c.node) return h('td', { class: cls }, c.node(r));
       const v = cellOf(c, r);
-      return h('td', { class: c.mono ? 'mono' : null, title: v.t || null }, v.tone ? chip(v.t, v.tone) : v.t);
+      return h('td', { class: cls, title: v.t || null }, v.tone ? chip(v.t, v.tone) : v.t);
     };
     const ob = opts.objects;
     let sel = null;
@@ -76,7 +77,7 @@ export function dataTable(st, columns, rows, opts = {}) {
     }
     if (!list.length) {
       box.replaceChildren(h('div', { class: 'empty' }, rows.length ? 'Ningún resultado con ese filtro.' : (opts.emptyText || 'Sin resultados.')));
-      pager.replaceChildren(); selBox.replaceChildren(sel?.bar() || ''); return;
+      pager.replaceChildren(); pager.hidden = true; selBox.replaceChildren(sel?.bar() || ''); return;
     }
     if (st.multi?.size) {
       const n = st.multi.size, shown = list.filter(r => st.multi.has(r.dn)).length;
@@ -96,7 +97,8 @@ export function dataTable(st, columns, rows, opts = {}) {
       pages > 1 ? h('span', { class: 'row' },
         h('button', { class: 'btn sm', disabled: st.page === 0, onclick: () => { st.page--; draw(); } }, 'Anterior'),
         `Mostrando ${st.page * PAGE + 1}–${Math.min((st.page + 1) * PAGE, list.length)} de ${list.length}`,
-        h('button', { class: 'btn sm', disabled: st.page >= pages - 1, onclick: () => { st.page++; draw(); } }, 'Siguiente')) : h('span', null, `Mostrando ${list.length}`));
+        h('button', { class: 'btn sm', disabled: st.page >= pages - 1, onclick: () => { st.page++; draw(); } }, 'Siguiente')) : '');
+    pager.hidden = !opts.footer && pages < 2;
   };
   const quick = h('input', { class: 'input quickf', placeholder: 'Filtrar en los resultados…', value: st.quick, 'aria-label': 'Filtrar en los resultados', style: { width: '220px' } });
   quick.addEventListener('input', () => { st.quick = quick.value; st.page = 0; draw(); });

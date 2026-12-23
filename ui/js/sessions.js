@@ -22,7 +22,7 @@ const userLink = u => u.dn
   ? h('a', { href: '#', onclick: e => { e.preventDefault(); e.stopPropagation(); openDetail(u.dn); } }, u.name || u.account)
   : h('span', { class: 'mono' }, u.account);
 
-const stateCell = r => r.error ? { t: 'Sin respuesta', tone: 'neu' } : r.users.length ? { t: `${r.users.length} sesión${r.users.length === 1 ? '' : 'es'}`, tone: 'ok' } : { t: 'Sin sesiones', tone: 'neu' };
+const stateCell = r => r.error ? { t: 'Sin respuesta', tone: 'neu' } : r.users.length ? { t: `${r.users.length} ${r.users.length === 1 ? 'sesión' : 'sesiones'}`, tone: 'ok' } : { t: 'Sin sesiones', tone: 'neu' };
 
 function progressBox(v) {
   const p = v.progress || { done: 0, total: 0 };

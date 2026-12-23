@@ -160,11 +160,11 @@ export function rowSelection(st, ctx) {
     } }, 'Más', icon('chevd', 14));
     return h('div', { class: 'selbar float', role: 'region', 'aria-label': 'Selección' },
       h('span', { class: 'fcount' }, String(rows.length)),
-      h('span', { class: 'flabel' }, `seleccionado${rows.length === 1 ? '' : 's'}`),
+      h('span', { class: 'flabel ft' }, `seleccionado${rows.length === 1 ? '' : 's'}`),
       hidden ? h('span', { class: 'fhid', title: 'Elegidos con otro filtro o consulta: siguen en la selección y las acciones también se les aplican' }, `${hidden} no visible${hidden === 1 ? '' : 's'}`) : null,
-      h('button', { class: 'fb', title: 'Ver todos los elementos seleccionados', onclick: () => showSelection() }, icon('eye', 15), 'Ver'),
+      h('button', { class: 'fb', title: 'Ver todos los elementos seleccionados', onclick: () => showSelection() }, icon('eye', 15), h('span', { class: 'ft' }, 'Ver')),
       h('span', { class: 'fsep' }),
-      quick.map(i => h('button', { class: 'fb' + (i.danger ? ' danger' : ''), disabled: i.disabled, title: i.label, onclick: () => i.onclick() }, icon(i.icon, 15), i.quick)),
+      quick.map(i => h('button', { class: 'fb' + (i.danger ? ' danger' : ''), disabled: i.disabled, title: i.label, onclick: () => i.onclick() }, icon(i.icon, 15), h('span', { class: 'ft' }, i.quick))),
       more,
       h('button', { class: 'fb x', title: 'Quitar selección (Esc)', 'aria-label': 'Quitar selección', onclick: () => clearAll() }, icon('x', 15)));
   };
@@ -206,8 +206,17 @@ export function rowSelection(st, ctx) {
 
 /** Tras repintar: devuelve el foco a la fila que lo tenía (o a la pedida en st.focusKey). */
 export function keepFocus(st, box, fn) {
+  const act = document.activeElement;
+  const col = box.contains(act) ? act?.dataset?.sort : null;
   const had = st.focusKey || (box.contains(document.activeElement) ? document.activeElement?.dataset?.dn : null);
   fn();
   st.focusKey = null;
-  if (had) box.querySelector(`tr[data-dn="${CSS.escape(had)}"]`)?.focus({ preventScroll: false });
+  if (col) box.querySelector(`th[data-sort="${CSS.escape(col)}"]`)?.focus({ preventScroll: true });
+  else if (had) box.querySelector(`tr[data-dn="${CSS.escape(had)}"]`)?.focus({ preventScroll: false });
 }
+
+/** Atributos de una cabecera que ordena: también con el teclado (Intro o espacio) y con el sentido anunciado. */
+export const sortAttrs = (id, dir) => ({
+  tabindex: 0, 'data-sort': id, 'aria-sort': dir ? (dir > 0 ? 'ascending' : 'descending') : 'none',
+  onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); e.currentTarget.click(); } },
+});

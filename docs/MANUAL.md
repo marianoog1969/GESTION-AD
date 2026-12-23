@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 23/12/2026 | 1.8.2 | **Repaso de la interfaz**: la barra de selección ya no tapa las ventanas, la ficha ni los avisos; todas las **pestañas de la ficha** se ven sin desplazar; el botón **Aplicar** de **Columnas** vuelve a verse; mejor contraste en modo oscuro y en el tema institucional (también las filas marcadas); en ventanas pequeñas nada se sale de la pantalla. **Teclado**: las cabeceras se ordenan con **Intro**, el tabulador no sale de la ventana abierta y el foco no se pierde al cambiar de sección o pestaña. |
 | 23/12/2026 | 1.8.1 | **Acerca de** enseña el autor de la herramienta. |
 | 22/12/2026 | 1.8.0 | **Aspecto profesional**: barra lateral fija con los nombres, buscador en la barra de título, **barra de estado** abajo (controlador, dónde puedes escribir, tu cuenta y la versión) y tablas con más filas a la vista. **Inicio** pasa a ser una lista, **Requiere atención**, con lo pendiente primero. La ficha se acopla a la derecha con las tres acciones más usadas y el resto en **Más**. En las listas, **Exportar** reúne Excel, CSV y PDF. |
 | 22/12/2026 | 1.7.1 | Los nombres del centro y del organismo ya no vienen escritos en el programa: se ponen en **Ajustes › Apariencia y avisos** (con el tema o el PDF institucional) y salen en los PDF y en la hoja de entrega. |
@@ -131,7 +132,8 @@ pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis com
 - **Lista vacía**: si no sale nada, la consola explica el motivo (el ámbito, la consulta o los filtros de la
   tabla) y ofrece botones para quitar los filtros, buscar en todo el dominio o añadir una OU a tu ámbito.
 - **Columnas**: elige qué columnas ver. Arrastra el **borde** de una cabecera para cambiar el ancho (doble
-  clic: ancho automático) y la **cabecera** entera para cambiar el orden. Pulsa la cabecera para ordenar.
+  clic: ancho automático) y la **cabecera** entera para cambiar el orden. Pulsa la cabecera para ordenar
+  (con teclado: **Tab** hasta la cabecera e **Intro**; otra vez, orden inverso).
 - **Último inicio real**: pregunta a todos los controladores, porque el dato replicado puede llevar hasta
   14 días de retraso. Una ventana muestra cuántos controladores han respondido y permite **Cancelar**.
 - **Acciones de la fila**: al pasar el ratón por una fila aparecen a la derecha **Ver en el panel** y **⋯**
@@ -165,7 +167,9 @@ pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis com
 - Con varias filas marcadas aparece abajo una **barra flotante** con botones directos: **Desbloquear**,
   **Deshabilitar**, **Mover**, **A un grupo** y **Borrar**. **Más** (o el clic derecho) tiene el resto: habilitar,
   quitar de un grupo, comparar dos, copiar y exportar la selección. La ✕ o **Esc** quitan la selección (si había
-  elementos ocultos por el filtro, el aviso trae **Deshacer**).
+  elementos ocultos por el filtro, el aviso trae **Deshacer**). Con la ficha abierta o en una ventana pequeña los
+  botones se quedan en iconos: deja el ratón encima para ver qué hace cada uno. Lo mismo pasa con **Por columna**,
+  **Columnas** y **Último inicio real** cuando la ficha está abierta.
 - **La selección se mantiene al cambiar de filtro.** Puedes filtrar (texto, filtros por columna, chips de estado o
   otra consulta rápida), marcar unos equipos, cambiar el filtro y marcar otros: se van sumando. La barra flotante
   dice cuántos hay en total y cuántos **no se ven** con el filtro actual, y la línea de resultados también

@@ -874,8 +874,8 @@ html.mica-sim .titlebar,html.mica-sim .side{backdrop-filter:blur(40px) saturate(
 .app.pro .pill:hover{background:var(--soft)}
 .app.pro .pill.on{background:var(--accs);color:var(--acc);font-weight:600;border-color:var(--line)}
 .app.pro .cmdbar{padding:7px 20px;border-top:1px solid var(--line)}
-.app.pro .cmdbar .btn,.app.pro .cmdbar .select{border-color:transparent;background:transparent}
-.app.pro .cmdbar .btn:hover,.app.pro .cmdbar .select:hover{background:var(--soft)}
+.app.pro .cmdbar .btn:not(.pri),.app.pro .cmdbar .select{border-color:transparent;background:transparent}
+.app.pro .cmdbar .btn:not(.pri):hover,.app.pro .cmdbar .select:hover{background:var(--soft)}
 .app.pro .cmdbar .btn.on{background:var(--accs)}
 .app.pro .results{flex:1;min-height:0;display:flex;flex-direction:column}
 .app.pro .results>.note,.app.pro .results>.err,.app.pro .results>.card{margin:0 20px 10px}
@@ -995,3 +995,77 @@ html.mica .app.pro .titlebar,html.mica .app.pro .side,html.mica .app.pro .status
 .app.pro .shell:not(.withpanel) .t tbody tr.sel:not(.msel) td{background:var(--soft)}
 html.mica .app.pro .wizard{background:var(--bg)}
 .app.pro .manual .t td{height:auto;padding:7px 12px;vertical-align:top}
+
+/* 1.8.2: repaso del aspecto profesional */
+/* Barra de selección: centrada en la lista (sin tapar la ficha) y por debajo de las ventanas */
+.app.pro{--pw:0px}
+.app.pro:has(.withpanel){--pw:min(440px,38vw)}
+.app.pro .selbar.float{z-index:39;left:calc((100vw + var(--sw) - var(--pw))/2);max-width:calc(100vw - var(--sw) - var(--pw) - 24px);overflow-x:auto;scrollbar-width:none}
+.app.pro .selbar.float>*{flex:none}
+.app.pro .sppane .selbar.float{left:auto;max-width:100%}
+.app.pro .listview:has(.selbar) .tbl-wrap{padding-bottom:56px}
+.app.pro .content:not(:has(>.listview)):has(.selbar.float){padding-bottom:96px}
+#app.pro:has(.selbar.float)~#toasts{bottom:128px}
+@media (max-width:1600px){.app.pro:has(.withpanel) .selbar.float .ft{display:none}.app.pro .withpanel .cmdbar .btn .lb{display:none}}
+.app.pro .withpanel .cmdbar .quickf{flex:1 1 150px;max-width:210px}
+.app.pro .withpanel .cmdbar .select{flex:0 1 132px;min-width:90px}
+
+/* Ficha: todas las pestañas a la vista y las tres acciones con «Más» en una línea si caben */
+.app.pro .dpanel .tabs{flex-wrap:wrap;overflow:visible}
+.app.pro .dpanel .tabs button{padding:7px 9px;margin-bottom:0}
+.app.pro .dpanel .bigbtn{padding:0 9px}
+.app.pro .dpanel .kv .chip{justify-self:start}
+.app.pro .dpanel .kv.blkeys div{grid-template-columns:minmax(0,1fr);gap:4px;padding:8px 16px}
+.app.pro .kv.blkeys span .mono{font-family:"JetBrains Mono","Cascadia Mono",Consolas,monospace}
+.app.pro.dk:not(.cis)[data-acc] .bigbtn.pri{background:color-mix(in srgb,var(--accbase) 80%,#fff);color:#fff}
+.app.pro.cis .bigbtn.pri{background:#2563a8;color:#fff}
+.app.pro .shell.withpanel .t tbody tr.sel td:first-child{box-shadow:inset 3px 0 0 var(--acc)}
+
+/* Tablas pequeñas sin hueco debajo; misma letra para las cuentas en todas (claves y atributos siguen en monoespaciada) */
+.app.pro .dtable .tbl-wrap{min-height:0}
+.app.pro .dtable .card{overflow:hidden}
+.pager[hidden]{display:none}
+.app.pro .t:not(.raw) td.mono:not(.code),.app.pro .kv .mono:not(.secret),.app.pro .list .mono,.app.pro .t td .small.mono{font-family:inherit;font-size:inherit}
+.app.pro .t tbody tr{scroll-margin:72px 0 8px}
+.app.pro .listview:has(.selbar) .t tbody tr{scroll-margin-bottom:64px}
+.app.pro .tfoot>*{white-space:nowrap}
+.app.pro .tfoot .count{overflow:hidden;text-overflow:ellipsis;min-width:0}
+.app.pro .kpi{border-color:var(--line)}
+.app.pro .kpi.on{border-color:var(--acc)}
+.app.pro :is(.note,.err){border-radius:5px}
+.app.pro .card.emptyx{max-width:none;margin:0}
+.app.pro .pill{box-shadow:0 1px 0 var(--line)}
+
+/* Ventanas: nunca más altas que la pantalla */
+.app.pro .modal{max-height:calc(100vh - 110px);overflow:auto}
+@media (max-height:800px){.app.pro .overlay:not(.clear):not(:has(.palette)){padding-top:48px}.app.pro .modal{max-height:calc(100vh - 80px)}}
+.app.pro .palette .hit{align-items:center}
+
+/* Foco de teclado visible también dentro de zonas que recortan y sobre el marco */
+.app.pro :is(.side,.pills,.tabs,.wtabs,.titlebar,.statusbar,.stiles) :focus-visible,.app.pro .t th:focus-visible{outline-offset:-2px}
+.app.pro.cis :is(.side,.titlebar,.statusbar) :focus-visible{outline-color:#ffb38a}
+
+/* Modo oscuro: consulta activa como en claro y acento con más contraste */
+.app.pro.dk:not(.cis)[data-acc]{--acc:color-mix(in srgb,var(--accbase) 52%,#fff)}
+.app.pro.dk:not(.cis)[data-acc] .pill.on{background:var(--accs);color:var(--acc)}
+
+/* Tema institucional */
+.app.pro.cis{--cmuted:#c3d1e8;--con:#28508a}
+.app.pro.cis .nav button.on svg{color:#ffb38a}
+.app.pro.cis .cisband{align-items:center;margin:0 0 2px}
+.app.pro.cis .cisorg{opacity:1}
+.app.pro.cis .t th .arr{color:var(--org)}
+.app.pro.cis .kpi:nth-child(n){border-top-color:#2563a8}
+.app.pro.cis .kpi.on{border-color:var(--acc)}
+.app.pro.cis .tour-card h3{border-left:0;padding-left:0}
+.app.pro.cis.dk{--bg:#0f1726;--panel:#141e31;--line:#2a3a57;--soft:#1a263d;--text:#e8edf5;--muted:#a3b1c7;--cline:#22355a;--chover:#142747;--con:#1d3560;--cmuted:#a9bddb;--accs:#24406c;--acc:#8fbaf0}
+.app.pro.cis.dk .t tbody tr:nth-child(even) td{background:#131d30}
+.app.pro.cis.dk .t tbody tr:hover td{background:var(--soft)}
+.app.pro.cis.dk .t tbody tr:is(.sel,.msel):nth-child(n) td{background:var(--accs)}
+.app.pro.cis.dk .shell:not(.withpanel) .t tbody tr.sel:not(.msel):nth-child(n) td{background:var(--soft)}
+
+.app.pro .withpanel .listview:has(.selbar) .t tbody tr.sel:not(.msel):nth-child(n) td{background:var(--soft)}
+/* El menú de columnas conserva sus botones normales; con letra grande la barra lateral se ensancha */
+.app.pro .cmdbar .pop{max-height:min(560px,calc(100vh - 330px))}
+.app.pro{--sw:calc(228px*max(1,var(--k,1)))}
+@media (max-width:1250px){.app.pro{--sw:calc(216px*max(1,var(--k,1)))}.app.pro .selbar.float .ft{display:none}.app.pro .selbar.float .fb{padding:0 9px}}
