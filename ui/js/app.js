@@ -10,7 +10,7 @@ import { closeMenu } from './ctxmenu.js';
 import { renderTabs, newTab, closeTab, cycleTab, resetAllTabs } from './tabs.js';
 import { renderCompare } from './compare.js';
 import { renderManual } from './manual.js';
-import { renderAbout } from './about.js';
+import { renderAbout, AUTHOR } from './about.js';
 import { bellButton, startNotify, resetNotify, winNotify } from './notify.js';
 import { startSchedules } from './schedules.js';
 import { createButton } from './create.js';
@@ -18,7 +18,7 @@ import { startUpdates, updateChip, updatesCard } from './updates.js';
 import { prefs, setPref, applyLook, views, ACCENTS } from './prefs.js';
 import { renderFilters, togglePin, migrateSaved } from './filters.js';
 import { renderLockouts } from './lockouts.js';
-import { splash, splashVersion, hideSplash } from './splash.js';
+import { splash, splashVersion, splashAuthor, hideSplash } from './splash.js';
 import { renderLaps } from './laps.js';
 import { renderBitlocker } from './bitlocker.js';
 import { renderSessions, renderHistory } from './sessions.js';
@@ -54,6 +54,7 @@ async function toggleTheme() {
 
 // ---------------------------------------------------------------- arranque
 async function boot() {
+  splashAuthor(AUTHOR);
   splash('Leyendo la configuración…', 15);
   const st = await call('get_state');
   S.cfg = st.config; S.domain = st.domain; S.version = st.version;
@@ -74,13 +75,12 @@ async function boot() {
     hideSplash(400);
   } else {
     S.view = 'inicio';
-    splash('Buscando un controlador de dominio…', 55);
-    connectQuiet(() => {
-      splash(`Conectado a ${(S.domain.server || '').split('.')[0].toUpperCase()} · ${S.domain.channel.includes('LDAPS') ? 'LDAPS' : 'Kerberos'}`, 100);
-      hideSplash(350);
-    }).then(() => { if (!S.domain) { splash(`No se pudo conectar: ${S.connError || 'error desconocido'}`, 100, true); hideSplash(2200); } });
-    // Si el dominio tarda, se entra igualmente: la cabecera sigue mostrando «Conectando…».
-    setTimeout(() => { splash('El dominio tarda en responder; entrando…', 80); hideSplash(600); }, 8000);
+    // La pantalla de arranque dura siempre lo mismo: si el dominio tarda, se entra igualmente y la
+    // conexión sigue por detrás (la barra de estado muestra «Conectando…»).
+    splash('Buscando un controlador de dominio…', 70);
+    connectQuiet(() => splash(`Conectado a ${(S.domain.server || '').split('.')[0].toUpperCase()} · ${S.domain.channel.includes('LDAPS') ? 'LDAPS' : 'Kerberos'}`, 100))
+      .then(() => { if (!S.domain) splash('Sin conexión con el dominio', 100, true); });
+    hideSplash(0, changed); // al quitarse, se repinta: es cuando puede salir el tour guiado
   }
   render();
 }
@@ -610,6 +610,7 @@ const KEYS = [
   ['Ctrl Tab', 'Pasar a la pestaña siguiente (Mayús: anterior)'],
   ['Clic central', 'Abrir la fila en una pestaña nueva'],
   ['Arrastrar filas', 'Sobre una OU del árbol: mover · sobre la ficha de un grupo: añadir'],
+  ['Ctrl +  ·  Ctrl −  ·  Ctrl 0', 'Letra más grande, más pequeña o normal'],
   ['?', 'Mostrar esta ayuda'],
 ];
 
@@ -630,12 +631,31 @@ function showKeys() {
   ov.querySelector('.btn').focus({ preventScroll: true });
 }
 
+/** Ctrl + / Ctrl − / Ctrl 0: tamaño de letra. Funciona también con una ventana abierta. */
+let sizeToast = null;
+function zoomKey(e) {
+  const cur = prefs().fontSize;
+  const next = e.key === '+' || e.key === '=' || e.code === 'NumpadAdd' ? Math.min(cur + 1, 17)
+    : e.key === '-' || e.code === 'NumpadSubtract' ? Math.max(cur - 1, 12)
+    : e.key === '0' || e.code === 'Numpad0' ? 14 : null;
+  if (next == null) return false;
+  setPref('fontSize', next);
+  applyLook(root);
+  const sel = root.querySelector('select[aria-label="Tamaño de letra"]');
+  if (sel) sel.value = String(next);
+  sizeToast?.remove();
+  toast(`Tamaño de letra: ${next} px${next === 14 ? ' (normal)' : next === 17 ? ' (máximo)' : next === 12 ? ' (mínimo)' : ''}`, { ms: 1500 });
+  sizeToast = document.getElementById('toasts').lastElementChild;
+  return true;
+}
+
 const typing = el => el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
 
 document.addEventListener('keydown', e => {
   if (S.view === 'wizard') return;
   const k = e.key;
   const mod = e.ctrlKey || e.metaKey;
+  if (mod && !e.altKey && zoomKey(e)) { e.preventDefault(); return; }
   const overlay = root.querySelector(':scope > .overlay') || document.querySelector('.ctx');
   if (mod && k.toLowerCase() === 'k') { e.preventDefault(); if (!overlay) openPalette(); return; }
   if (mod && k === 'Tab') { e.preventDefault(); if (!overlay) cycleTab(e.shiftKey ? -1 : 1); return; }
@@ -773,9 +793,9 @@ function appearanceCard(line) {
     line('Modo claro u oscuro', mode, 'Como Windows sigue el modo de Windows y cambia a la vez que él.'),
     line('Color de acento', acc, P.look === 'cis' ? 'El tema institucional usa sus propios colores.' : 'Botones, selección y enlaces.'),
     line('Tema', look, 'Institucional usa los colores de los informes del centro y muestra su nombre arriba.'),
-    P.look === 'cis' || S.cfg?.pdfStyle === 'cis' ? line('Nombre del centro', centre, 'Sale en la banda superior de las pantallas (tema institucional) y en la portada y cabecera de los PDF institucionales.') : null,
-    S.cfg?.pdfStyle === 'cis' ? line('Organismo', h('input', { class: 'input', style: { width: '320px' }, value: P.centreOrg || '', placeholder: 'Nombre del organismo', 'aria-label': 'Organismo',
-      onchange: e => setPref('centreOrg', e.target.value.trim()) }), 'Banda inferior de la portada del PDF. Vacío: solo el nombre del centro.') : null,
+    P.look === 'cis' || ['cis', 'portada'].includes(S.cfg?.pdfStyle) ? line('Nombre del centro', centre, 'Sale en la banda superior de las pantallas (tema institucional) y en el membrete o la portada de los PDF institucionales.') : null,
+    ['cis', 'portada'].includes(S.cfg?.pdfStyle) ? line('Organismo', h('input', { class: 'input', style: { width: '320px' }, value: P.centreOrg || '', placeholder: 'Ministerio / Secretaría General', 'aria-label': 'Organismo',
+      onchange: e => setPref('centreOrg', e.target.value.trim()) }), 'Encima del centro en el membrete de los PDF. Separa las líneas con «/». Vacío: solo el nombre del centro.') : null,
     line('Densidad', dens, 'Compacta reduce el espacio entre filas y controles.'),
     line('Tamaño de letra', size),
     line('Avisar de cuentas bloqueadas nuevas', h('div', { class: 'row' }, h('label', { class: 'check' }, on, 'Activado'), mins), 'Aparecen en la campana de la barra superior.'),
@@ -795,7 +815,8 @@ function renderSettings() {
     page: h('input', { class: 'input', type: 'number', min: 50, max: 1000, value: c.pageSize, style: { width: '100px' } }),
     save: h('select', { class: 'select' }, h('option', { value: 'descargas' }, 'Directamente en Descargas'), h('option', { value: 'preguntar' }, 'Preguntar dónde guardar cada vez')),
     open: h('input', { type: 'checkbox', checked: !!c.exportOpen }),
-    pdf: h('select', { class: 'select' }, h('option', { value: 'sencillo' }, 'Sencillo'), h('option', { value: 'cis' }, 'Institucional (portada azul y cabecera del centro)')),
+    openPdf: h('input', { type: 'checkbox', checked: c.pdfOpen !== false }),
+    pdf: h('select', { class: 'select' }, h('option', { value: 'sencillo' }, 'Sencillo'), h('option', { value: 'cis' }, 'Institucional (membrete oficial con escudo)'), h('option', { value: 'portada' }, 'Institucional con portada azul')),
   };
   f.pdf.value = c.pdfStyle;
   f.save.value = c.exportSave || 'descargas';
@@ -808,7 +829,7 @@ function renderSettings() {
     try {
       S.cfg = await call('update_settings', { s: {
         serverOverride: f.server.value, useLdaps: f.ldaps.checked, inactiveDays: +f.inactive.value,
-        maxResults: +f.max.value, pageSize: +f.page.value, pdfStyle: f.pdf.value, exportSave: f.save.value, exportOpen: f.open.checked,
+        maxResults: +f.max.value, pageSize: +f.page.value, pdfStyle: f.pdf.value, exportSave: f.save.value, pdfOpen: f.openPdf.checked, exportOpen: f.open.checked,
       } });
       S.predefined = await call('predefined');
       toast('Ajustes guardados');
@@ -846,8 +867,8 @@ function renderSettings() {
       line('Tamaño de página LDAP', f.page)),
     h('div', { class: 'card' }, h('h3', null, 'Exportación'),
       line('Dónde se guardan', f.save, 'En Descargas no se pregunta nada; si el nombre ya existe se añade (2), (3)…'),
-      line('Al terminar', h('label', { class: 'check' }, f.open, 'Abrir el archivo automáticamente'), 'Siempre sale un aviso con «Abrir» y «Abrir carpeta».'),
-      line('Estilo del PDF', f.pdf, 'Institucional lleva portada con el nombre del centro, cabecera y pie.')),
+      line('Al terminar', h('div', { class: 'row', style: { gap: '18px' } }, h('label', { class: 'check' }, f.openPdf, 'Abrir los PDF'), h('label', { class: 'check' }, f.open, 'Abrir los Excel y CSV')), 'Siempre sale un aviso con «Abrir» y «Abrir carpeta».'),
+      line('Estilo del PDF', f.pdf, 'El institucional lleva el escudo y, en Apariencia, el organismo y el centro. Si no los rellenas, sale solo el escudo.')),
     h('div', null, h('button', { class: 'btn pri', onclick: save }, 'Guardar ajustes')),
     h('div', { class: 'small muted' }, `Consola AD ${S.version}${isDemo() ? ' · modo demostración con datos ficticios' : ''}`));
 }

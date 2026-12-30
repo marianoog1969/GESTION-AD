@@ -20,7 +20,7 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
 - **Ficha** de cada objeto: resumen, grupos, miembros (con rangos para grupos grandes), último inicio por DC y todos los atributos.
 - **Columnas** elegibles por tipo, ordenación, filtro rápido en resultados, paginación LDAP.
 - **Exportación** CSV (UTF-8, `;`, apto para Excel en español), Excel (.xlsx con tabla) y PDF (A4 apaisado).
-  El estilo del PDF es intercambiable (`PdfStyle`); el institucional se añadirá sin tocar la maquetación.
+  El estilo del PDF es intercambiable (`PdfStyle`); hay sencillo, institucional con membrete e institucional con portada.
 - **Registro** local de conexiones, cambio de OU y exportaciones.
 - Modo claro/oscuro.
 
@@ -88,6 +88,7 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   - **Comparar dos objetos**: selecciona dos filas y «Comparar los dos», o «Comparar con…». Muestra campos distintos
     y grupos de cada uno, con botón para igualar los grupos que faltan.
   - **Campana de avisos**: cada pocos minutos (configurable) busca cuentas bloqueadas nuevas en tu ámbito y avisa.
+- **2.0.0**: pantalla de arranque fija de 2 segundos con el autor, PDF institucional con membrete oficial (el de portada azul queda como opción), PDF que se abren al generarse y tamaño de letra con Ctrl +, Ctrl − y Ctrl 0.
 - **1.9.0**: interfaz con menos botones: barra lateral de 12 entradas con contadores y pestañas, una sola fila de botones en las listas (Consultas, Guardados, Vista, Exportar), fechas relativas, ficha con editar y copiar por campo y paso al siguiente, y Salud, LAPS, BitLocker y Bloqueos resumidos.
 - **1.8.2**: repaso de la interfaz: barra de selección que no tapa ventanas ni la ficha, pestañas de la ficha siempre a la vista, contrastes del modo oscuro y del tema institucional, ventanas pequeñas y foco de teclado.
 - **1.8.1**: Acerca de enseña el autor de la herramienta (texto fijo).

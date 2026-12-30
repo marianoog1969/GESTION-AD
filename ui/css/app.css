@@ -1189,3 +1189,6 @@ html.mica .app.pro .wizard{background:var(--bg)}
 .app.pro .stree .tf::placeholder{color:var(--cmuted)}
 @media (max-width:1150px){.app.pro .cmdbar .quickf{flex:1 1 130px}.app.pro .cmdbar{gap:6px}.app.pro .withpanel .top .scopesel .select{width:130px}.app.pro .withpanel .top .btn.pri{padding:0 8px}.app.pro .dpanel .bigbtn svg:first-child{display:none}}
 @media (max-width:1360px){.app.pro .withpanel .cmdbar .btn .lx{display:none}.app.pro .shell:not(.withpanel) .content .t th,.app.pro .shell:not(.withpanel) .content .t td{padding-left:8px;padding-right:8px}}
+.sp-by{font-size:12px;line-height:1.5;color:#93a0b8;margin-top:4px;min-height:54px}
+.hs.of .hs-top{border-bottom-color:#cfcfcf}.hs.of .hs-top b{color:#1a1a1a}.hs.of .hs-bar{display:none}.hs.of .hs-lab{color:#6b6b6b}
+.hs.of .hs-pw{background:#eee;color:#4a4a4a}.hs.of .hs-pw :is(.hs-lab,.small){color:#4a4a4a}.hs.of .hs-pw .mono{color:#1a1a1a}.hs.of .hs-pw .hs-blank{border-bottom-color:#6b6b6b}.hs.of .hs-foot{border-top-color:#cfcfcf}

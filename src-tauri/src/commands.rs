@@ -86,6 +86,7 @@ pub struct SettingsIn {
     cache_on: Option<bool>,
     cache_minutes: Option<u32>,
     export_save: Option<String>,
+    pdf_open: Option<bool>,
     export_open: Option<bool>,
     columns: Option<(String, Vec<String>)>,
 }
@@ -124,6 +125,9 @@ pub async fn update_settings(state: State<'_, AppState>, s: SettingsIn) -> R<App
         }
         if let Some(v) = s.export_save {
             c.export_save = if v == "preguntar" { v } else { "descargas".into() };
+        }
+        if let Some(v) = s.pdf_open {
+            c.pdf_open = v;
         }
         if let Some(v) = s.export_open {
             c.export_open = v;

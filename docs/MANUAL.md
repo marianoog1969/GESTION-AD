@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 30/12/2026 | 2.0.0 | **Pantalla de arranque** de 2 segundos con el autor y la versión: si el dominio tarda, la consola se abre igual y sigue conectando. **PDF institucional con membrete oficial**: escudo, organismo y centro, fondo blanco y tablas en gris, también en la **Hoja de entrega**. El de portada azul sigue disponible en Ajustes. **Los PDF se abren solos** al generarlos (se puede quitar). **Tamaño de letra** con **Ctrl +**, **Ctrl −** y **Ctrl 0**. |
 | 30/12/2026 | 1.9.0 | **Menos botones y más sitio para los datos.** **Barra lateral** corta: 12 entradas en vez de 20, con el número de cuentas bloqueadas y de equipos sin LAPS, el **árbol de OUs** siempre a la vista y Registro, Ajustes y Ayuda al pie. **Listas** con una sola fila de botones: **Consultas** (todas por temas, con buscador), **Guardados**, **Vista** y **Exportar**. **Fechas** como «hace 3 días» (la exacta, al pasar el ratón) y color solo para lo que es un problema. **Ficha**: una fila de pestañas, flechas para pasar al anterior y al siguiente, y **editar o copiar cada campo** en el sitio. **Salud** es una lista que se despliega. **LAPS, BitLocker y Bloqueos** resumen en una línea; en LAPS cada cifra filtra la tabla. Arreglado: la pestaña **Atributos** ya no vuelve sola a Resumen. |
 | 23/12/2026 | 1.8.2 | **Repaso de la interfaz**: la barra de selección ya no tapa las ventanas, la ficha ni los avisos; todas las **pestañas de la ficha** se ven sin desplazar; el botón **Aplicar** de **Columnas** vuelve a verse; mejor contraste en modo oscuro y en el tema institucional (también las filas marcadas); en ventanas pequeñas nada se sale de la pantalla. **Teclado**: las cabeceras se ordenan con **Intro**, el tabulador no sale de la ventana abierta y el foco no se pierde al cambiar de sección o pestaña. |
 | 23/12/2026 | 1.8.1 | **Acerca de** enseña el autor de la herramienta. |
@@ -57,8 +58,8 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 3. Si tus usuarios y tus equipos están en OUs distintas, añade la otra en **Ajustes › Tu ámbito › Añadir OU**.
    «Mi ámbito» buscará en todas.
 
-Al arrancar verás una pantalla de inicio mientras la consola se conecta a un controlador de dominio. Cuando
-termina, se abre **Inicio**.
+Al arrancar verás durante 2 segundos una pantalla con la versión y el autor, y después se abre **Inicio**. Si el
+dominio tarda en responder, la conexión sigue por detrás: la barra de estado pone «Conectando…».
 
 ## Tour guiado
 
@@ -153,7 +154,8 @@ filtrar, **Consultas**, **Guardados**, **Vista** y **Exportar**.
 - **Exportar**: abre un menú con Excel, CSV y PDF de lo que ves, filtro incluido. El archivo se guarda directamente en tu
   carpeta **Descargas** sin preguntar (si el nombre ya existe se añade «(2)», «(3)»…). Sale un aviso con
   **Abrir** (lo abre con Excel o el visor de PDF) y **Abrir carpeta** (abre Descargas con el archivo
-  marcado). En **Ajustes › Exportación** puedes hacer que pregunte dónde guardar o que lo abra solo.
+  marcado). En **Ajustes › Exportación** puedes hacer que pregunte dónde guardar. Los
+  PDF se abren solos al generarlos; ahí mismo puedes quitarlo o hacer que también se abran los Excel y CSV.
 
 ### Filtros guardados
 
@@ -277,7 +279,7 @@ el resto funciona igual. El origen también puede ser un móvil o un servidor de
 ### Hoja de entrega
 
 **Hoja de entrega** (botón **Entrega** en la ficha de un usuario, y también en la ventana de la contraseña generada al crear un usuario o
-restablecerla) prepara una hoja con el estilo del centro: usuario, correo, departamento, cargo, contraseña
+restablecerla) prepara una hoja para firmar (con el membrete oficial si el estilo de PDF es el institucional): usuario, correo, departamento, cargo, contraseña
 provisional, los pasos del primer inicio de sesión y las firmas de quien entrega y quien recibe. **Guardar PDF**
 la guarda en Descargas para imprimirla. Desde la ficha sale sin contraseña, con un recuadro para escribirla a
 mano. La contraseña nunca se guarda en el registro.
@@ -492,15 +494,20 @@ solo se envía a GitHub, y únicamente cuando sin él no se pueden ver las versi
 - **Tu ámbito**: cambiar la OU y añadir o quitar OUs adicionales.
 - **Apariencia y avisos**: modo claro u oscuro (**Como Windows** cambia a la vez que Windows), color de
   acento, tema (**Estándar** o **Institucional**, con los colores de los informes del
-  centro y una banda arriba con el nombre del centro, que escribes tú), densidad compacta, tamaño de letra, avisos de bloqueos y borrar el historial.
+  centro y una banda arriba con el nombre del centro, que escribes tú), densidad compacta, tamaño de letra (de 12 a 17 px, también con **Ctrl +**, **Ctrl −** y **Ctrl 0**), avisos de bloqueos y borrar el historial.
 - **Conexión**: controlador concreto y LDAPS (actívalo si el DC rechaza LDAP sin TLS o para cambiar
   contraseñas).
 - **Consultas**: días para considerar inactiva una cuenta, máximo de resultados y tamaño de página.
 - **Copia local**, **Avisos de Windows** y **Versiones nuevas**: ver sus apartados.
-- **Exportación**: dónde se guardan los archivos (Descargas o preguntar), abrirlos al terminar y estilo del PDF:
-  **Sencillo** o **Institucional** (portada azul con el nombre del centro, cabecera «centro — informe» en cada
-  página, apartados numerados y cifras destacadas, como la memoria anual). Con el institucional aparecen
-  **Nombre del centro** y **Organismo** en Apariencia.
+- **Exportación**: dónde se guardan los archivos (Descargas o preguntar), qué se abre solo al terminar (los PDF, sí de
+  entrada; los Excel y CSV, no) y estilo del PDF:
+  - **Sencillo**: título, datos y tabla.
+  - **Institucional (membrete oficial con escudo)**: escudo a la izquierda, organismo y centro a la derecha, fondo blanco
+    y tablas en gris.
+  - **Institucional con portada azul**: portada, apartados numerados y cifras destacadas, como la memoria anual.
+
+  Con los institucionales aparecen **Nombre del centro** y **Organismo** en Apariencia: rellénalos una vez. En el
+  organismo, separa las líneas del membrete con «/» (por ejemplo, «Ministerio / Secretaría General»).
 
 ## Registro
 
@@ -524,6 +531,7 @@ BitLocker y cada modificación, con su resultado. Los cambios que se pueden reve
 | Menú o Mayús+F10 | Menú de la fila |
 | Ctrl+T, Ctrl+W, Ctrl+Tab | Nueva pestaña, cerrar, siguiente |
 | Ctrl+Z | Deshacer el último cambio |
+| Ctrl + / Ctrl − / Ctrl 0 | Letra más grande, más pequeña o normal |
 | Esc | Quitar la selección, cerrar menús o el panel |
 | ? | Lista de atajos |
 
