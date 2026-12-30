@@ -1,7 +1,7 @@
 // Tabla genérica de las vistas de la fase 2 (LAPS, BitLocker, salud, acciones masivas):
 // filtro rápido, orden por columna, paginación y exportación.
 import { call } from './api.js';
-import { h, icon, chip, toast, errText, fmtDate, askPassword } from './dom.js';
+import { relDate, h, icon, chip, toast, errText, fmtDate, askPassword } from './dom.js';
 import { S } from './state.js';
 import { prefs } from './prefs.js';
 import { rowSelection, keepFocus, sortAttrs } from './rowsel.js';
@@ -15,6 +15,15 @@ const PAGE = 200;
 export function cellOf(col, row) {
   const v = col.get(row);
   return v && typeof v === 'object' ? v : { t: v == null ? '' : String(v) };
+}
+
+/** Botón «Exportar» con el menú de formatos; `run(formato)` hace la exportación. */
+export function exportButton(run) {
+  return h('button', { class: 'btn', title: 'Exportar', 'aria-label': 'Exportar', 'aria-haspopup': 'menu', onclick: async e => {
+    const btn = e.currentTarget, b = btn.getBoundingClientRect();
+    const { showMenu } = await import('./ctxmenu.js');
+    showMenu(b.left, b.bottom + 4, [['xlsx', 'Excel'], ['csv', 'CSV'], ['pdf', 'PDF']].map(([f, l]) => ({ label: `Exportar a ${l}`, icon: 'download', onclick: () => run(f) })), btn);
+  } }, icon('download', 15), h('span', { class: 'lx' }, 'Exportar'), icon('chevd', 13));
 }
 
 /** Nuevo estado de tabla (guárdalo en el estado de la vista para que sobreviva al repintado). */
@@ -58,7 +67,7 @@ export function dataTable(st, columns, rows, opts = {}) {
       const cls = c.mono ? (c.mono === 'code' ? 'mono code' : 'mono') : null;
       if (c.node) return h('td', { class: cls }, c.node(r));
       const v = cellOf(c, r);
-      return h('td', { class: cls, title: v.t || null }, v.tone ? chip(v.t, v.tone) : v.t);
+      return h('td', { class: cls, title: v.t || null }, v.tone ? chip(v.t, v.tone) : (c.rel && relDate(v.t)) || v.t);
     };
     const ob = opts.objects;
     let sel = null;
@@ -103,10 +112,9 @@ export function dataTable(st, columns, rows, opts = {}) {
   const quick = h('input', { class: 'input quickf', placeholder: 'Filtrar en los resultados…', value: st.quick, 'aria-label': 'Filtrar en los resultados', style: { width: '220px' } });
   quick.addEventListener('input', () => { st.quick = quick.value; st.page = 0; draw(); });
   const exportable = opts.exportable !== false;
-  const exp = fmt => h('button', { class: 'btn', onclick: () => exportRows(opts.exportTitle || 'Resultados', opts.exportMeta || [], columns.filter(c => !c.noExport), filteredRows(st, columns, rows), fmt) },
-    icon('download', 15), { csv: 'CSV', xlsx: 'Excel', pdf: 'PDF' }[fmt]);
+  const exp = fmt => exportRows(opts.exportTitle || 'Resultados', opts.exportMeta || [], columns.filter(c => !c.noExport), filteredRows(st, columns, rows), fmt);
   wrap.append(h('div', { class: 'toolbar' }, count, quick, ...(opts.toolbar || []),
-    exportable ? [h('span', { style: { width: '1px', height: '24px', background: 'var(--line)' } }), exp('csv'), exp('xlsx'), exp('pdf')] : []));
+    exportable ? exportButton(exp) : []));
   if (opts.note) wrap.append(opts.note);
   wrap.append(selBox, box, pager);
   draw();
@@ -171,15 +179,15 @@ export async function pool(items, n, fn, onProgress) {
 }
 
 /** Cabecera de una vista: título, explicación y controles a la derecha. */
-export function viewHead(title, text, controls = []) {
-  return h('div', { class: 'card vhead', style: { padding: '14px 16px', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' } },
+export function viewHead(title, text, controls = [], { inline = false } = {}) {
+  return h('div', { class: 'card vhead' + (inline ? ' inline' : ''), 'data-info': text, style: { padding: '14px 16px', display: 'flex', gap: '16px', alignItems: 'center', flexWrap: 'wrap' } },
     h('div', { style: { flex: '1 1 420px' } }, h('b', null, title), h('div', { class: 'small muted' }, text)),
     h('div', { class: 'row' }, ...controls));
 }
 
 /** Indicador numérico. Con `onclick` se puede pulsar; `on` lo marca como elegido. */
 export function kpi(n, label, hint, tone, onclick, on) {
-  return h(onclick ? 'button' : 'div', { class: 'kpi' + (on ? ' on' : ''), style: onclick ? null : { cursor: 'default' }, onclick },
+  return h(onclick ? 'button' : 'div', { class: 'kpi' + (on ? ' on' : ''), title: hint || null, 'aria-pressed': onclick ? String(!!on) : null, style: onclick ? null : { cursor: 'default' }, onclick },
     h('span', { class: 'n', style: tone ? { color: `var(--${tone})` } : null }, String(n)),
     h('span', { class: 'l' }, label), hint ? h('span', { class: 'small muted' }, hint) : null);
 }

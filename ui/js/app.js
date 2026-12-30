@@ -2,9 +2,9 @@ import { call, isDemo } from './api.js';
 import { h, icon, chip, toast, undoLast, initials, errText, spinner, debounce, fmtDate, askConfirm } from './dom.js';
 import { S, KINDS, onChange, changed, listState, resetLists, extraOus, scopeName } from './state.js';
 import { renderWizard } from './wizard.js';
-import { renderList, runPreset, addScopeOu, openView, startCacheRefresh } from './list.js';
+import { renderList, scopeControls, runPreset, addScopeOu, openView, startCacheRefresh } from './list.js';
 import { renderDetail, openDetail, closePanel } from './detail.js';
-import { renderHome } from './home.js';
+import { renderHome, homeCount } from './home.js';
 import { renderOuTree } from './outree.js';
 import { closeMenu } from './ctxmenu.js';
 import { renderTabs, newTab, closeTab, cycleTab, resetAllTabs } from './tabs.js';
@@ -117,7 +117,7 @@ export function render() {
   const shape = `${S.view}|${S.kind}`;
   const sameView = shape === lastShape;
   const panelDn = S.detail?.panel ? S.detail.dn : null;
-  const scrolls = [...root.querySelectorAll('.side, .content, .otree, .tbl-wrap, .dpanel')].map(el => [el.className.split(' ')[0], el.scrollTop, el.scrollLeft, el.dataset.dn || null]);
+  const scrolls = [...root.querySelectorAll('.sscroll, .content, .tbl-wrap, .dpanel')].map(el => [el.className.split(' ')[0], el.scrollTop, el.scrollLeft, el.dataset.dn || null]);
   const winY = scrollY;
   const act = document.activeElement;
   const caret = act?.selectionStart ?? null;
@@ -129,9 +129,9 @@ export function render() {
   const panel = S.view !== 'detail' && S.detail?.panel ? h('aside', { class: 'dpanel', 'aria-label': 'Ficha', 'data-dn': S.detail.dn }, renderDetail()) : null;
   const content = body();
   if (!sameView) content.classList.add('enter');
-  root.replaceChildren(titlebar(), h('div', { class: 'shell withtabs' + (panel ? ' withpanel' : '') }, sidebar(), h('main', null, renderTabs(), topbar(), content), panel), statusbar(), ...keep);
+  root.replaceChildren(titlebar(), h('div', { class: 'shell withtabs' + (panel ? ' withpanel' : '') }, sidebar(), h('main', null, renderTabs(), topbar(content), content), panel), statusbar(), ...keep);
   const seen = {};
-  for (const el of root.querySelectorAll('.side, .content, .otree, .tbl-wrap, .dpanel')) {
+  for (const el of root.querySelectorAll('.sscroll, .content, .tbl-wrap, .dpanel')) {
     const cls = el.className.split(' ')[0];
     const i = seen[cls] = (seen[cls] ?? -1) + 1;
     const prev = scrolls.filter(x => x[0] === cls)[i];
@@ -262,20 +262,31 @@ function openOuMenu(anchor) {
   menu.querySelector('button')?.focus();
 }
 
-function navItem(id, label, ic, opts = {}) {
-  const on = (S.view === 'list' || S.view === 'detail') ? (S.kind === id && !opts.view) : S.view === opts.view;
-  const b = h('button', {
-    class: on ? 'on' : '', disabled: opts.soon, 'data-nav': id,
-    title: opts.soon ? 'Llega en la siguiente fase' : label,
-    onclick: () => {
-      if (S.detail?.panel || S.view === 'detail') S.detail = null;
-      if (opts.view) { S.view = opts.view; render(); return; }
-      S.kind = id; S.view = 'list'; render();
-      const ls = listState(id);
-      if (!ls.result && !ls.loading && S.domain) runPreset(id, firstPreset(id));
-    },
-  }, icon(ic, 18, 1.6), h('span', { class: 'lbl' }, label), opts.soon ? h('span', { class: 'badge' }, 'fase 2') : null);
-  return b;
+// Secciones que comparten entrada en la barra lateral: se cambia de una a otra con pestañas bajo el título.
+const SUBS = [
+  { title: 'LAPS y BitLocker', views: [['laps', 'LAPS'], ['bitlocker', 'BitLocker']] },
+  { title: 'Sesiones', views: [['sesiones', 'Abiertas ahora'], ['historial', 'Historial']] },
+  { title: 'Tareas', views: [['masivas', 'Acciones desde CSV'], ['limpieza', 'Limpieza de equipos'], ['programados', 'Informes programados']] },
+  { title: 'Ayuda', views: [['manual', 'Manual'], ['acerca', 'Acerca de']] },
+];
+const subOf = view => SUBS.find(s => s.views.some(([v]) => v === view));
+
+/** Entrada de la barra lateral. `id`: tipo de lista o vista; `count`: { n, tone, what } con lo pendiente. */
+function navItem(id, label, ic, count = null) {
+  const group = subOf(id);
+  const on = LIST_KINDS.has(id) ? (S.view === 'list' || S.view === 'detail') && S.kind === id : S.view === id || (!!group && group === subOf(S.view));
+  return h('button', {
+    class: on ? 'on' : '', 'data-nav': id, title: count?.n ? `${label}: ${count.n} ${count.what}` : label, 'aria-current': on ? 'page' : null,
+    onclick: () => goSection(id),
+  }, icon(ic, 18, 1.6), h('span', { class: 'lbl' }, label), count?.n ? h('span', { class: 'nb' + (count.tone ? ' ' + count.tone : '') }, String(count.n)) : null);
+}
+
+/** Pestañas de las secciones que comparten entrada. */
+function subNav() {
+  const g = subOf(S.view);
+  if (!g) return null;
+  return h('div', { class: 'subnav', role: 'tablist', 'aria-label': g.title }, g.views.map(([v, l]) =>
+    h('button', { role: 'tab', 'aria-selected': String(v === S.view), class: v === S.view ? 'on' : '', onclick: () => goSection(v) }, l)));
 }
 
 // ---------------------------------------------------------------- barra de título propia
@@ -311,33 +322,31 @@ function sidebar() {
       h('div', { class: 'v' }, S.cfg.managedOuLabel || S.cfg.managedOu || '—'),
       extraOus().length ? h('div', { class: 'v', style: { fontWeight: 400 } }, '+ ' + extraOus().map(o => o.label).join(', ')) : null,
       h('div', { class: 'k', style: { marginTop: '4px' } }, 'Resto del dominio: solo lectura')),
-    h('nav', { class: 'nav', 'aria-label': 'Secciones' },
-      navItem('inicio', 'Inicio', 'home', { view: 'inicio' }),
-      navItem('user', 'Usuarios', 'user'),
-      navItem('computer', 'Equipos', 'computer'),
-      navItem('group', 'Grupos', 'group'),
-      navItem('ou', 'Unidades organizativas', 'ou'),
-      navItem('saved', 'Filtros guardados', 'query', { view: 'saved' }),
-      navItem('dividida', 'Vista dividida', 'columns', { view: 'dividida' }),
-      viewsNav(),
-      h('div', { class: 'sep' }, 'Seguridad y equipos'),
-      navItem('bloqueos', 'Bloqueos y fallos', 'alert', { view: 'bloqueos' }),
-      navItem('laps', 'LAPS', 'laps', { view: 'laps' }),
-      navItem('bitlocker', 'BitLocker', 'lock', { view: 'bitlocker' }),
-      navItem('sesiones', 'Sesiones abiertas', 'monitor', { view: 'sesiones' }),
-      navItem('historial', 'Historial de sesiones', 'clock', { view: 'historial' }),
-      navItem('salud', 'Salud del ámbito', 'health', { view: 'salud' }),
-      navItem('limpieza', 'Limpieza de equipos', 'trash', { view: 'limpieza' }),
-      navItem('masivas', 'Acciones masivas', 'bulk', { view: 'masivas' }),
-      h('div', { class: 'sep' }, 'Herramienta'),
-      navItem('programados', 'Informes programados', 'clock', { view: 'programados' }),
-      navItem('audit', 'Registro', 'log', { view: 'audit' }),
-      navItem('settings', 'Ajustes', 'settings', { view: 'settings' }),
-      navItem('manual', 'Manual', 'book', { view: 'manual' }),
-      navItem('acerca', 'Acerca de', 'info', { view: 'acerca' }),
-    ),
-    renderOuTree({ onManage: switchOu }),
+    h('div', { class: 'sscroll' },
+      h('nav', { class: 'nav', 'aria-label': 'Secciones' },
+        navItem('inicio', 'Inicio', 'home'),
+        navItem('user', 'Usuarios', 'user'),
+        navItem('computer', 'Equipos', 'computer'),
+        navItem('group', 'Grupos', 'group'),
+        viewsNav(),
+        h('div', { class: 'sep' }, 'Vigilancia'),
+        navItem('salud', 'Salud del ámbito', 'health'),
+        navItem('bloqueos', 'Bloqueos y fallos', 'alert', { n: lockedNow(), tone: 'bad', what: 'bloqueadas ahora' }),
+        navItem('laps', 'LAPS y BitLocker', 'laps', { n: homeCount('c_no_laps')?.n, what: 'equipos sin LAPS' }),
+        navItem('sesiones', 'Sesiones', 'monitor'),
+        navItem('masivas', 'Tareas', 'bulk')),
+      renderOuTree({ onManage: switchOu, onList: () => goSection('ou') })),
+    h('nav', { class: 'sfoot', 'aria-label': 'Herramienta' },
+      navItem('audit', 'Registro', 'log'),
+      navItem('settings', 'Ajustes', 'settings'),
+      navItem('manual', 'Ayuda', 'book')),
   );
+}
+
+/** Cuentas bloqueadas para el contador: el dato más reciente entre Inicio y la comprobación periódica. */
+function lockedNow() {
+  const a = homeCount('u_locked'), n = S.notes;
+  return n?.last && n.current && (!a || +n.last > a.at) ? n.current.length : a?.n;
 }
 
 /** Filtros guardados que se han fijado: a un clic desde la barra lateral. */
@@ -359,15 +368,29 @@ function viewsNav() {
 
 function iconWhite(name, size) { const s = icon(name, size); s.setAttribute('stroke', '#fff'); return s; }
 
-function topbar() {
+/** Cabecera de la vista. Los controles generales (ámbito, actualizar…) de `content` suben junto al título. */
+function topbar(content) {
   const titles = { inicio: 'Inicio', manual: 'Manual', acerca: 'Acerca de', compare: 'Comparar', saved: 'Filtros guardados', bloqueos: 'Bloqueos y fallos', audit: 'Registro de actividad', settings: 'Ajustes', laps: 'LAPS', bitlocker: 'BitLocker', sesiones: 'Sesiones abiertas', salud: 'Salud del ámbito', masivas: 'Acciones masivas', limpieza: 'Limpieza de equipos', historial: 'Historial de sesiones', dividida: 'Vista dividida', programados: 'Informes programados' };
   const title = titles[S.view] || (S.view === 'detail' ? (S.detail?.data?.name || 'Ficha') : KINDS[S.kind].label);
+  const vh = content.querySelector('.vhead:not(.inline)');
+  vh?.remove();
   return h('header', { class: 'top' },
     prefs().look === 'cis' ? cisBand() : null,
-    h('h1', null, title),
-    h('span', { class: 'crumb' }, S.view === 'list' || S.view === 'inicio' ? scopeName() : null),
+    h('h1', null, subOf(S.view)?.title || title),
+    vh ? infoButton(vh.dataset.info) : null,
+    h('span', { class: 'crumb' }, S.view === 'inicio' ? scopeName() : null),
     h('span', { class: 'grow' }),
-    S.view === 'list' ? createButton(S.kind) : null);
+    vh ? h('div', { class: 'row' }, ...vh.lastChild.childNodes) : null,
+    S.view === 'list' ? [scopeControls(S.kind), createButton(S.kind)] : null,
+    vh && S.infoOpen === S.view ? h('p', { class: 'vinfo', id: 'vinfo' }, vh.dataset.info) : null,
+    subNav());
+}
+
+/** ⓘ junto al título: explica para qué sirve la vista (al dejar el ratón o al pulsar). */
+function infoButton(text) {
+  const on = S.infoOpen === S.view;
+  return h('button', { class: 'iconbtn sm infob' + (on ? ' on' : ''), title: text, 'aria-label': 'Qué es esto', 'aria-expanded': String(on), 'aria-controls': on ? 'vinfo' : null,
+    onclick: () => { S.infoOpen = on ? null : S.view; render(); } }, icon('info', 15, 1.8));
 }
 
 /** Barra de estado (abajo): con qué controlador se trabaja, dónde se puede escribir y con qué cuenta. */
@@ -426,7 +449,7 @@ function body() {
 let paletteOpen = false;
 
 // Acciones de la paleta: escribe «nuevo usuario», «dividida», «oscuro»… (o empieza por > para ver solo acciones).
-const nav = id => () => document.querySelector(`[data-nav="${id}"]`)?.click();
+const nav = id => () => goSection(id);
 const COMMANDS = [
   ['Nuevo usuario', 'plus', 'alta crear usuario asistente', () => import('./create.js').then(m => m.newUser())],
   ['Nuevo equipo', 'plus', 'alta crear equipo ordenador', () => import('./create.js').then(m => m.newComputer())],
@@ -434,12 +457,16 @@ const COMMANDS = [
   ['Ir a Usuarios', 'user', 'usuarios lista', nav('user')],
   ['Ir a Equipos', 'computer', 'equipos ordenadores lista', nav('computer')],
   ['Ir a Grupos', 'group', 'grupos lista', nav('group')],
+  ['Ir a Unidades organizativas', 'ou', 'unidades organizativas ous lista', nav('ou')],
   ['Vista dividida', 'columns', 'dividida dos listas arrastrar', nav('dividida')],
   ['Salud del ámbito', 'health', 'salud problemas', nav('salud')],
   ['Bloqueos e inicios erróneos', 'alert', 'bloqueos bloqueadas fallos login erroneos contraseña incorrecta origen ordenador', nav('bloqueos')],
   ['Filtros guardados', 'query', 'filtros guardados vistas mis consultas', nav('saved')],
   ['LAPS', 'laps', 'laps contraseñas administrador local', nav('laps')],
   ['BitLocker', 'lock', 'bitlocker claves recuperacion', nav('bitlocker')],
+  ['Sesiones abiertas', 'monitor', 'sesiones abiertas conectados usuarios equipos', nav('sesiones')],
+  ['Historial de sesiones', 'clock', 'historial sesiones quien uso equipo', nav('historial')],
+  ['Informes programados', 'clock', 'informes programados automaticos carpeta', nav('programados')],
   ['Acciones masivas desde CSV', 'bulk', 'masivas csv', nav('masivas')],
   ['Limpieza de equipos', 'trash', 'limpieza obsoletos', nav('limpieza')],
   ['Registro de actividad', 'clock', 'registro auditoria log', nav('audit')],

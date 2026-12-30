@@ -1,19 +1,19 @@
 // Ficha de un objeto: resumen, grupos, miembros, último inicio real y atributos.
 import { call } from './api.js';
-import { h, icon, chip, errText, spinner, initials } from './dom.js';
+import { h, icon, chip, errText, spinner, initials, toast, relDate } from './dom.js';
 import { S, changed } from './state.js';
+import { shownRows } from './list.js';
 import { lapsTab } from './laps.js';
 import { bitlockerTab } from './bitlocker.js';
-import { adminCard } from './admin.js';
 import { computerSessionsTab, userComputersTab } from './sessions.js';
 import { pushHistory, isFavorite, toggleFavorite } from './prefs.js';
 import { dropTarget } from './dnd.js';
-import { groupMembers, unlockObj, resetModal, setEnabledObj, resetComputerModal } from './admin.js';
+import { groupMembers, unlockObj, resetModal, setEnabledObj, resetComputerModal, editModal, setFieldInline } from './admin.js';
 import { askConfirm } from './dom.js';
 import { timelineTab } from './timeline.js';
 import { lockoutSource, accessTab, handoverSheet } from './insight.js';
 import { originBanner } from './lockouts.js';
-import { showMenu } from './ctxmenu.js';
+import { showMenu, moveTo, copyText } from './ctxmenu.js';
 
 /**
  * Abre la ficha de un objeto. Por defecto se abre en el panel lateral, sin salir de la lista;
@@ -103,9 +103,9 @@ function summaryStrip(o, d) {
   if (a && o.inManaged) {
     if (o.kind === 'user') {
       if (a.locked) acts.push(big('unlock', 'Desbloquear', () => unlockObj(o), { pri: true, disabled: !a.canUnlock, title: a.canUnlock ? null : 'Tus permisos no permiten desbloquear esta cuenta' }));
-      acts.push(big('key', 'Restablecer contraseña', () => resetModal(o), { disabled: !a.canReset, title: a.canReset ? null : 'Tus permisos no permiten restablecer la contraseña' }));
+      acts.push(big('key', 'Contraseña…', () => resetModal(o), { disabled: !a.canReset, title: a.canReset ? 'Restablecer la contraseña' : 'Tus permisos no permiten restablecer la contraseña' }));
       acts.push(big('alert', a.locked ? '¿Desde dónde se bloquea?' : 'Inicios erróneos', () => lockoutSource(o), { title: 'Intentos con contraseña incorrecta en todos los controladores y equipo desde el que se hicieron' }));
-      acts.push(big('download', 'Hoja de entrega', () => handoverSheet(o)));
+      acts.push(big('download', 'Entrega', () => handoverSheet(o), { title: 'Hoja de entrega de la cuenta, en PDF' }));
     }
     if (o.kind === 'user' || o.kind === 'computer')
       acts.push(big('power', a.disabled ? 'Habilitar' : 'Deshabilitar', () => setEnabledObj(o, a.disabled), { disabled: !a.canEnable, title: a.canEnable ? null : 'Tus permisos no permiten cambiar el estado' }));
@@ -120,8 +120,13 @@ function summaryStrip(o, d) {
     acts.push(big('plus', 'Nuevo usuario como este…', () => import('./create.js').then(m => m.newUserLike(o))));
     acts.push(big('copy', 'Crear plantilla…', () => import('./create.js').then(m => m.templateFromUser(o)), { title: 'Guarda su OU, campos y grupos como plantilla de alta' }));
   }
-  if (a?.canDelete) acts.push(big('trash', 'Borrar…', () => import('./admin.js').then(m => m.deleteObjects([me])), { danger: true }));
   if (o.kind === 'group' && o.inManaged) acts.push(big('plus', 'Añadir miembros…', () => import('./ctxmenu.js').then(m => m.addMembers({ dn: o.dn, name: o.name }))));
+  if (a && o.inManaged) {
+    const editable = a.fields.some(f => f.writable);
+    acts.push(big('edit', 'Editar campos…', () => editModal(o), { disabled: !editable, title: editable ? null : 'No tienes permiso para editar campos de este objeto' }));
+    acts.push(big('move', 'Mover a otra OU…', () => moveTo([me])));
+  }
+  if (a?.canDelete) acts.push(big('trash', 'Borrar…', () => import('./admin.js').then(m => m.deleteObjects([me])), { danger: true }));
   const locked = o.kind === 'user' && a?.locked ? originBanner(o, val('Cuenta') || '') : null;
   if (!tiles.length && !acts.length) return null;
   return h('div', { class: 'summary' },
@@ -130,12 +135,59 @@ function summaryStrip(o, d) {
     acts.length ? h('div', { class: 'bigacts' }, acts.slice(0, 3).map(x => x.el), acts.length > 3 ? moreBtn(acts.slice(3)) : null) : null);
 }
 
+/** Anterior y siguiente de la lista abierta, sin cerrar la ficha. */
+function siblings(d) {
+  if (S.view !== 'list' || d.stack?.length) return null;
+  const rows = shownRows(S.kind);
+  const i = rows.findIndex(r => r.dn === d.dn);
+  if (i < 0) return null;
+  const go = k => { const ls = S.lists[S.kind]; ls.selected = rows[i + k].dn; openDetail(rows[i + k].dn, d.tab); };
+  const b = (k, label) => h('button', { class: 'iconbtn sib' + (k < 0 ? ' up' : ''), title: label, 'aria-label': label, disabled: !rows[i + k], onclick: () => go(k) }, icon('chevd', 15));
+  return [b(-1, 'Anterior de la lista'), b(1, 'Siguiente de la lista'), h('span', { class: 'small muted' }, `${i + 1} de ${rows.length}`)];
+}
+
+/** Un dato de la ficha: se copia con un botón y, si hay permiso, se edita ahí mismo. */
+function fieldRow(it, o) {
+  const f = o.inManaged ? o.admin?.fields.find(x => x.writable && x.label === it.label) : null;
+  const box = h('span', { class: 'fv' + (f ? ' ed' : '') });
+  const show = () => {
+    const rel = relDate(it.value);
+    box.classList.remove('editing');
+    box.replaceChildren(...[h('span', { class: 'fx' + (it.mono ? ' mono' : ''), ondblclick: f ? edit : null }, rel ? `${it.value} · ${rel.replace(/, .*/, '')}` : it.value),
+      f ? h('button', { class: 'fb2', title: `Editar ${it.label}`, 'aria-label': `Editar ${it.label}`, onclick: edit }, icon('edit', 13)) : null,
+      h('button', { class: 'fb2', title: `Copiar ${it.label}`, 'aria-label': `Copiar ${it.label}`, onclick: () => copyText(it.value, `${it.label}: copiado`) }, icon('copy', 13))].filter(Boolean));
+  };
+  const edit = () => {
+    if (/\n/.test(f.value)) { editModal(o); return; } // varias líneas: en la ventana de campos
+    const input = h('input', { value: f.value, 'aria-label': `${it.label} de ${o.name}` });
+    let done = false;
+    const finish = async save => {
+      if (done) return;
+      done = true;
+      const v = input.value.trim();
+      if (!save || v === f.value.trim()) { show(); return; }
+      input.disabled = true;
+      try { await setFieldInline(o, f.attr, it.label, v, f.value); } catch (e) { toast(`${it.label}: ${errText(e)}`, true); show(); }
+    };
+    input.addEventListener('keydown', e => {
+      e.stopPropagation();
+      if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); box.querySelector('.fb2')?.focus(); }
+    });
+    input.addEventListener('blur', () => finish(true));
+    box.classList.add('editing');
+    box.replaceChildren(input);
+    input.focus(); input.select();
+  };
+  show();
+  return h('div', { class: 'fr' }, h('span', null, it.label), box);
+}
+
 export function renderDetail() {
   const d = S.detail;
   const top = d?.panel
     ? h('div', { class: 'phead' },
       d.stack?.length ? h('button', { class: 'btn sm', onclick: back }, icon('back', 14), 'Atrás') : null,
-      h('span', { class: 'small muted grow' }, d.stack?.length ? '' : 'Vista rápida'),
+      siblings(d), h('span', { class: 'grow' }),
       h('button', { class: 'iconbtn', title: 'Abrir a pantalla completa', 'aria-label': 'Abrir a pantalla completa', onclick: () => openDetail(d.dn, d.tab, { full: true }) }, icon('expand', 16)),
       h('button', { class: 'iconbtn', title: 'Cerrar panel (Esc)', 'aria-label': 'Cerrar panel', onclick: closePanel }, icon('x', 16)))
     : h('div', { class: 'row' }, h('button', { class: 'btn sm', onclick: back }, icon('back', 14), d?.stack?.length ? 'Atrás' : 'Volver'));
@@ -144,13 +196,18 @@ export function renderDetail() {
   if (!d.data) return h('div', null, top, h('div', { class: 'card empty', style: { marginTop: '12px' } }, spinner(), ' Leyendo el objeto…'));
   const o = d.data;
   const writable = o.inManaged && o.writableAttrs.length > 0;
-  const tabs = [['resumen', 'Resumen'], ['grupos', `Miembro de (${o.memberOf.length})`]];
+  const tabs = [['resumen', 'Resumen']];
   if (o.kind === 'group') tabs.push(['miembros', `Miembros (${o.members.length}${o.membersTruncated ? '+' : ''})`]);
-  if (o.kind === 'computer') tabs.push(['laps', 'LAPS'], ['bitlocker', 'BitLocker'], ['sesiones', 'Sesiones e historial']);
-  if (o.kind === 'user') tabs.push(['equipos', 'Equipos con sesión'], ['acceso', 'Acceso efectivo']);
-  if (o.kind === 'user' || o.kind === 'computer') tabs.push(['inicio', 'Último inicio real'], ['historia', 'Historia']);
+  if (o.kind === 'computer') tabs.push(['laps', 'LAPS'], ['bitlocker', 'BitLocker']);
+  tabs.push(['grupos', `${o.kind === 'group' ? 'Miembro de' : 'Grupos'}${o.memberOf.length ? ` (${o.memberOf.length})` : ''}`]);
+  if (o.kind === 'user') tabs.push(['acceso', 'Acceso']);
+  // «Actividad» reúne lo que ha pasado con la cuenta: cambios, equipos o sesiones y el último inicio real.
+  const act = o.kind === 'user' ? [['historia', 'Cambios'], ['equipos', 'Equipos con sesión'], ['inicio', 'Último inicio real']]
+    : o.kind === 'computer' ? [['historia', 'Cambios'], ['sesiones', 'Sesiones'], ['inicio', 'Último inicio real']] : [];
+  const inAct = act.some(x => x[0] === d.tab);
+  if (act.length) tabs.push([inAct ? d.tab : 'historia', 'Actividad']);
+  tabs.push(['atributos', 'Atributos']);
   if (!tabs.some(t => t[0] === d.tab)) d.tab = 'resumen';
-  tabs.push(['atributos', `Atributos (${o.raw.length})`]);
 
   const head = h('div', { class: 'card' + (d.panel ? '' : ' dhero') },
     h('div', { class: 'detail-head' },
@@ -164,7 +221,7 @@ export function renderDetail() {
       h('div', { class: 'row' },
         o.status ? chip(o.status.t, o.status.tone) : null,
         o.inManaged
-          ? chip(writable ? `En tu OU · ${o.writableAttrs.length} atributos modificables` : 'En tu OU · sin permisos de escritura', writable ? 'ok' : 'neu')
+          ? (writable ? null : chip('Sin permiso de escritura', 'neu'))
           : h('span', { class: 'chip neu' }, icon('lock', 12), 'Fuera de tu OU: solo lectura'))),
     summaryStrip(o, d),
     h('div', { class: 'tabs', role: 'tablist' }, tabs.map(([id, label]) => h('button', { role: 'tab', 'aria-selected': d.tab === id ? 'true' : 'false', class: d.tab === id ? 'on' : '', onclick: () => { d.tab = id; changed(); } }, label))));
@@ -172,9 +229,7 @@ export function renderDetail() {
   let bodyEl;
   if (d.tab === 'resumen') {
     bodyEl = h('div', { class: 'grid' }, o.sections.map(s => h('div', { class: 'card' }, h('h3', null, s.title),
-      h('div', { class: 'kv' }, s.items.map(it => h('div', null, h('span', null, it.label), h('span', { class: it.mono ? 'mono' : null }, it.value)))))));
-    const adm = adminCard(o);
-    if (adm) bodyEl.prepend(adm);
+      h('div', { class: 'kv' }, s.items.map(it => fieldRow(it, o))))));
   } else if (d.tab === 'grupos' || d.tab === 'miembros') {
     const isGroups = d.tab === 'grupos';
     const list = isGroups ? o.memberOf : o.members;
@@ -215,6 +270,10 @@ export function renderDetail() {
     bodyEl = timelineTab(o);
   } else {
     bodyEl = rawTab(o);
+  }
+  if (inAct) {
+    bodyEl = h('div', { class: 'actbox' }, h('div', { class: 'seg', role: 'tablist', 'aria-label': 'Actividad' }, act.map(([id, l]) =>
+      h('button', { role: 'tab', 'aria-selected': String(d.tab === id), class: d.tab === id ? 'on' : '', onclick: () => { d.tab = id; changed(); } }, l))), bodyEl);
   }
   const out = h('div', { style: { display: 'flex', flexDirection: 'column', gap: d.panel ? '12px' : '16px' } }, top, head, bodyEl);
   if (o.kind === 'group') {

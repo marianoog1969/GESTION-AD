@@ -160,6 +160,20 @@ export function fmtDate(d = new Date()) {
   return d.toLocaleString('es-ES', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 }
 
+/** «hoy, 9:15», «ayer», «hace 5 días»… para una fecha pasada en el formato de fmtDate; null si no lo es. */
+export function relDate(text) {
+  const m = /^(\d\d)\/(\d\d)\/(\d{4}), (\d{1,2}:\d\d)$/.exec(text || '');
+  if (!m) return null;
+  const now = new Date();
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(+m[3], m[2] - 1, +m[1])) / 86400000);
+  if (days < 0) return null;
+  if (days === 0) return `hoy, ${m[4]}`;
+  if (days === 1) return 'ayer';
+  if (days < 60) return `hace ${days} días`;
+  if (days < 730) return `hace ${Math.round(days / 30.4)} meses`;
+  return `hace ${Math.floor(days / 365.25)} años`;
+}
+
 /** Ventana modal propia (no depende de window.prompt). Devuelve el texto o null. */
 export function askText(title, label, initial = '', placeholder = '') {
   return new Promise(resolve => {

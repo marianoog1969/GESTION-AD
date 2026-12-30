@@ -65,7 +65,7 @@ function stepCard(v, which, title, text, action) {
   if (s.loading) body.append(h('div', { class: 'empty' }, spinner(), ' Buscando equipos…'));
   else if (s.error) body.append(h('div', { class: 'err' }, s.error));
   else if (s.rows) {
-    const columns = s.cols.map((c, i) => ({ id: c.id, label: c.label, mono: c.mono, get: r => r.cells[i] }));
+    const columns = s.cols.map((c, i) => ({ id: c.id, label: c.label, mono: c.mono, rel: true, get: r => r.cells[i] }));
     body.append(dataTable(s.tbl, columns, s.rows, {
       objects: { name: r => r.cells[0]?.t || r.dn, kind: () => 'computer' },
       onOpen: r => openDetail(r.dn),

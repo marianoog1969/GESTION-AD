@@ -4,7 +4,7 @@ Consola AD sirve para consultar Active Directory y administrar la parte del domi
 sesión de Windows: no pide contraseña ni guarda la tuya. Todo lo que está fuera de tu ámbito se puede
 consultar pero no modificar, y verás un candado 🔒 junto a esos objetos.
 
-Este manual también está dentro de la aplicación: pulsa **F1** o entra en **Manual** en la barra lateral.
+Este manual también está dentro de la aplicación: pulsa **F1** o pulsa **Ayuda** al pie de la barra lateral.
 
 ## Novedades por fecha
 
@@ -13,6 +13,7 @@ versiones menores sube la mayor (1.0, 1.1 … 1.9 y después 2.0).
 
 | Fecha | Versión | Novedades |
 |---|---|---|
+| 30/12/2026 | 1.9.0 | **Menos botones y más sitio para los datos.** **Barra lateral** corta: 12 entradas en vez de 20, con el número de cuentas bloqueadas y de equipos sin LAPS, el **árbol de OUs** siempre a la vista y Registro, Ajustes y Ayuda al pie. **Listas** con una sola fila de botones: **Consultas** (todas por temas, con buscador), **Guardados**, **Vista** y **Exportar**. **Fechas** como «hace 3 días» (la exacta, al pasar el ratón) y color solo para lo que es un problema. **Ficha**: una fila de pestañas, flechas para pasar al anterior y al siguiente, y **editar o copiar cada campo** en el sitio. **Salud** es una lista que se despliega. **LAPS, BitLocker y Bloqueos** resumen en una línea; en LAPS cada cifra filtra la tabla. Arreglado: la pestaña **Atributos** ya no vuelve sola a Resumen. |
 | 23/12/2026 | 1.8.2 | **Repaso de la interfaz**: la barra de selección ya no tapa las ventanas, la ficha ni los avisos; todas las **pestañas de la ficha** se ven sin desplazar; el botón **Aplicar** de **Columnas** vuelve a verse; mejor contraste en modo oscuro y en el tema institucional (también las filas marcadas); en ventanas pequeñas nada se sale de la pantalla. **Teclado**: las cabeceras se ordenan con **Intro**, el tabulador no sale de la ventana abierta y el foco no se pierde al cambiar de sección o pestaña. |
 | 23/12/2026 | 1.8.1 | **Acerca de** enseña el autor de la herramienta. |
 | 22/12/2026 | 1.8.0 | **Aspecto profesional**: barra lateral fija con los nombres, buscador en la barra de título, **barra de estado** abajo (controlador, dónde puedes escribir, tu cuenta y la versión) y tablas con más filas a la vista. **Inicio** pasa a ser una lista, **Requiere atención**, con lo pendiente primero. La ficha se acopla a la derecha con las tres acciones más usadas y el resto en **Más**. En las listas, **Exportar** reúne Excel, CSV y PDF. |
@@ -62,7 +63,7 @@ termina, se abre **Inicio**.
 ## Tour guiado
 
 La primera vez que entras, un tour de seis pasos señala las partes clave: tu ámbito, las secciones, el
-buscador, las consultas rápidas, la lista y la ayuda. Avanza con **Siguiente** (o →), vuelve con **Atrás** (o ←)
+buscador, las consultas y la vista, la lista y la ayuda. Avanza con **Siguiente** (o →), vuelve con **Atrás** (o ←)
 y ciérralo con **Esc**. Para verlo otra vez: botón **Ver el tour guiado** en este manual o en la lista de atajos (**?**).
 
 ## La pantalla
@@ -71,7 +72,13 @@ y ciérralo con **Esc**. Para verlo otra vez: botón **Ver el tour guiado** en e
   modo claro u oscuro y los botones de la ventana. Arrástrala para mover la ventana y haz doble clic para
   maximizarla. En Windows 11 deja ver el escritorio difuminado (Mica).
 - **Barra lateral** (izquierda), siempre a la vista: el recuadro «Administras» (pulsa para cambiar de OU), las
-  secciones con su nombre y, debajo, el **árbol de OUs**.
+  secciones, los filtros que hayas fijado y el **árbol de OUs**. Al pie están **Registro**, **Ajustes** y **Ayuda**.
+  - El número rojo de **Bloqueos y fallos** son las cuentas bloqueadas ahora; el gris de **LAPS y BitLocker**, los
+    equipos sin LAPS.
+  - Algunas entradas reúnen varias páginas, con pestañas bajo el título: **LAPS y BitLocker**, **Sesiones** (abiertas
+    ahora e historial), **Tareas** (acciones desde CSV, limpieza de equipos e informes programados) y **Ayuda** (manual y
+    acerca de). Con **Ctrl+K** vas directamente a cualquiera.
+- **ⓘ** junto al título: enseña la explicación de la página.
 - **Pestañas** (sobre la lista): puedes tener varias vistas abiertas a la vez. **Ctrl+T** abre una nueva con la vista
   actual, **Ctrl+W** cierra la pestaña y **Ctrl+Tab** pasa a la siguiente.
 - **Barra de estado** (abajo): el controlador al que estás conectado (el punto verde indica que hay conexión), la OU
@@ -115,29 +122,34 @@ pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis com
 
 ## Listas de usuarios, equipos y grupos
 
-- **Consultas rápidas**: arriba están **Todos** y un botón por tema (en usuarios: *Estado de la cuenta*,
-  *Contraseña*, *Actividad*, *Datos* y *Grupos y privilegios*). Pulsa un tema y elige la consulta en el menú.
-  El botón del tema activo se resalta y muestra el nombre de la consulta.
-- **Filtros por columna**: el botón **Por columna** añade una fila de cuadros bajo las cabeceras. Escribe en
-  el de cualquier columna para quedarte con las filas que lo contienen.
-- **Chips de estado**: pulsa un chip de la tabla (*Bloqueada*, *Deshabilitada*, *No caduca*…) para ver solo las
-  filas con ese estado. El aviso trae **Quitar** para deshacerlo.
-- **Filtro**: con **+ Añadir condición** eliges el campo, el operador y el valor. Con dos condiciones o más puedes elegir si se
-  cumplen *todas* o *alguna*. En «Avanzado» puedes escribir
-  además un filtro LDAP.
-- **Ámbito**: *Mi ámbito*, *Todo el dominio* (solo lectura fuera de tu OU) u *Otra OU*. Con «Otra OU» puedes
+Arriba, junto al título, se elige **dónde se busca** y está el botón de crear. Debajo hay una sola fila: el cuadro de
+filtrar, **Consultas**, **Guardados**, **Vista** y **Exportar**.
+
+- **Dónde se busca**: *Mi ámbito*, *Todo el dominio* (solo lectura fuera de tu OU) u *Otra OU*. Con «Otra OU» puedes
   marcar **Incluir subOU**.
-- **Guardar filtro**: guarda lo que ves (consulta, ámbito, columnas, orden y filtros de la tabla) con un nombre. Ver el
-  apartado **Filtros guardados**.
+- **Consultas**: abre todas las consultas preparadas, por temas (en usuarios: *Estado de la cuenta*, *Contraseña*,
+  *Actividad*, *Datos* y *Grupos y privilegios*) y con un buscador. El botón se resalta y enseña el nombre de la que
+  está puesta.
+- **Condiciones propias**: desde el mismo panel de **Consultas** añades las tuyas: campo, operador y valor. Las
+  condiciones activas salen bajo los botones; la ✕ quita una y **Quitar todo**, todas. Con dos o más eliges si se cumplen
+  *todas* o *alguna*. En «Avanzado» puedes escribir además un filtro LDAP.
+- **Vista**: **Elegir columnas**, **Filtrar por columna** (una fila de cuadros bajo las cabeceras), **Calcular el último
+  inicio real**, **Abrir la vista dividida** y **Agrupar por**.
+- **Estado**: solo lleva color lo que pide atención (rojo bloqueada, ámbar aviso). Pulsa un estado (*Bloqueada*,
+  *Deshabilitada*, *No caduca*…) para ver solo las filas que lo tienen. El aviso trae **Quitar** para deshacerlo.
+- **Fechas**: salen como «hoy», «ayer» o «hace 3 días». Deja el ratón encima para ver la fecha y la hora exactas; al
+  exportar sale siempre la fecha completa.
+- **Guardar filtro**: aparece cuando hay algo que guardar (consulta, ámbito, columnas, orden y filtros de la tabla). Ver
+  el apartado **Filtros guardados**.
 - **Lista vacía**: si no sale nada, la consola explica el motivo (el ámbito, la consulta o los filtros de la
   tabla) y ofrece botones para quitar los filtros, buscar en todo el dominio o añadir una OU a tu ámbito.
-- **Columnas**: elige qué columnas ver. Arrastra el **borde** de una cabecera para cambiar el ancho (doble
+- **Columnas**: en **Vista › Elegir columnas** decides cuáles ver. Arrastra el **borde** de una cabecera para cambiar el ancho (doble
   clic: ancho automático) y la **cabecera** entera para cambiar el orden. Pulsa la cabecera para ordenar
   (con teclado: **Tab** hasta la cabecera e **Intro**; otra vez, orden inverso).
-- **Último inicio real**: pregunta a todos los controladores, porque el dato replicado puede llevar hasta
+- **Último inicio real** (en **Vista**): pregunta a todos los controladores, porque el dato replicado puede llevar hasta
   14 días de retraso. Una ventana muestra cuántos controladores han respondido y permite **Cancelar**.
 - **Acciones de la fila**: al pasar el ratón por una fila aparecen a la derecha **Ver en el panel** y **⋯**
-  (el mismo menú que el clic derecho). El estado se muestra como un punto de color.
+  (el mismo menú que el clic derecho).
 - **Exportar**: abre un menú con Excel, CSV y PDF de lo que ves, filtro incluido. El archivo se guarda directamente en tu
   carpeta **Descargas** sin preguntar (si el nombre ya existe se añade «(2)», «(3)»…). Sale un aviso con
   **Abrir** (lo abre con Excel o el visor de PDF) y **Abrir carpeta** (abre Descargas con el archivo
@@ -147,8 +159,8 @@ pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis com
 
 - **Guardar**: deja la lista como la quieres y pulsa **Guardar filtro**. La ventana enseña qué se guarda y deja elegir
   si se fija en la barra lateral.
-- **Abrir**: con el botón **Filtros guardados** de cada lista, desde la barra lateral (los fijados) o en la página
-  **Filtros guardados**.
+- **Abrir**: con el botón **Guardados** de cada lista, desde la barra lateral (los fijados) o en la página
+  **Filtros guardados**, a la que se llega desde ese mismo botón.
 - **Cambiar**: si tocas algo con un filtro abierto aparece **Modificado**. **Guardar cambios** lo actualiza (se puede
   deshacer) y **Descartar** lo deja como estaba. Las columnas que cambies son solo de ese filtro.
 - **Administrar**: la página **Filtros guardados** enseña cada uno en una tarjeta con sus condiciones. Tiene buscador;
@@ -168,10 +180,10 @@ pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis com
   **Deshabilitar**, **Mover**, **A un grupo** y **Borrar**. **Más** (o el clic derecho) tiene el resto: habilitar,
   quitar de un grupo, comparar dos, copiar y exportar la selección. La ✕ o **Esc** quitan la selección (si había
   elementos ocultos por el filtro, el aviso trae **Deshacer**). Con la ficha abierta o en una ventana pequeña los
-  botones se quedan en iconos: deja el ratón encima para ver qué hace cada uno. Lo mismo pasa con **Por columna**,
-  **Columnas** y **Último inicio real** cuando la ficha está abierta.
+  botones se quedan en iconos: deja el ratón encima para ver qué hace cada uno. Lo mismo pasa con **Vista** y
+  **Exportar** cuando la ficha está abierta en una ventana que no es muy ancha.
 - **La selección se mantiene al cambiar de filtro.** Puedes filtrar (texto, filtros por columna, chips de estado o
-  otra consulta rápida), marcar unos equipos, cambiar el filtro y marcar otros: se van sumando. La barra flotante
+  otra consulta), marcar unos equipos, cambiar el filtro y marcar otros: se van sumando. La barra flotante
   dice cuántos hay en total y cuántos **no se ven** con el filtro actual, y la línea de resultados también
   («3 seleccionados (2 no visibles)»). Las acciones de la barra (deshabilitar, mover, a un grupo, borrar,
   exportar la selección…) se aplican a **todos** los seleccionados, se vean o no; la confirmación los lista.
@@ -179,7 +191,7 @@ pulsar un indicador se abre **Salud del ámbito**, que sí hace el análisis com
   cada uno lo quita y **Vaciar selección** la deja a cero.
 - Un clic normal en una fila abre su vista rápida; si hay seleccionados ocultos por el filtro no se pierden. La
   casilla de la cabecera marca o desmarca solo las filas que se ven.
-- **Agrupar por**: el desplegable junto al filtro agrupa las filas por cualquier columna (departamento, estado,
+- **Agrupar por** (en **Vista**): agrupa las filas por cualquier columna (departamento, estado,
   OU…). Pulsa la cabecera de un grupo para plegarlo o desplegarlo; **Seleccionar grupo** marca todas sus filas.
 - **Tarjeta al pasar el ratón**: deja el ratón un momento sobre una fila y verás un resumen (cuenta, último
   inicio, grupos y OU) sin abrir la ficha.
@@ -215,22 +227,33 @@ Las opciones que tus permisos no permiten salen en gris. Pasa el ratón por enci
 
 Arriba están el nombre, la OU y el estado (verde activa, ámbar aviso, rojo bloqueada o con problema).
 
-Pestañas: **Resumen**, **Miembro de**, **Miembros** (grupos), **LAPS**, **BitLocker**, **Sesiones** (equipos),
-**Equipos con sesión** (usuarios), **Acceso efectivo** (usuarios), **Último inicio real**, **Historia** (usuarios y equipos) y **Atributos** (todos, con buscador).
+Con la ficha en el panel, las flechas **↑ ↓** de arriba pasan al objeto anterior o siguiente de la lista sin cerrarla.
 
-La pestaña **Historia** es una línea de tiempo, de lo más reciente a lo más antiguo: fechas de Active Directory
+**Pestañas**:
+
+- Usuarios: **Resumen**, **Grupos**, **Acceso**, **Actividad** y **Atributos**.
+- Equipos: **Resumen**, **LAPS**, **BitLocker**, **Grupos**, **Actividad** y **Atributos**.
+- Grupos: **Resumen**, **Miembros**, **Miembro de** y **Atributos**.
+
+**Actividad** reúne los **cambios**, las **sesiones** (en un usuario, los equipos con sesión) y el **último inicio
+real**. **Atributos** enseña todos, con buscador.
+
+Los **cambios** son una línea de tiempo, de lo más reciente a lo más antiguo: fechas de Active Directory
 (creación, última modificación, contraseña cambiada, último inicio, bloqueo, último intento fallido) junto con
-los cambios hechos desde esta consola (grupos, campos, movimientos, habilitar o deshabilitar, deshacer).
+los hechos desde esta consola (grupos, campos, movimientos, habilitar o deshabilitar, deshacer).
 
-Bajo el nombre están las tres acciones más usadas (en un usuario, **Restablecer contraseña**, **Inicios erróneos** y
-**Hoja de entrega**; si está bloqueado, **Desbloquear** va la primera). El resto está en **Más**: habilitar o
-deshabilitar, añadir a un grupo, crear otro usuario como este, borrar… Debajo va el **resumen**: último inicio de
-sesión, contraseña (cuándo caduca o si no caduca), caducidad de la cuenta y número de grupos (en equipos: sistema y
-contraseña de equipo; en grupos: tipo, miembros y responsable). El recuadro **Administración** del resumen tiene **Editar campos** y
-**Mover a otra OU…**. La estrella ☆ junto al nombre lo añade a
-favoritos.
+**Editar y copiar un campo**: pasa el ratón por un campo del resumen. El lápiz lo edita ahí mismo (**Intro** guarda,
+**Esc** cancela y el aviso trae **Deshacer**) y el otro botón copia el valor. El lápiz solo sale en los campos que puedes
+cambiar.
 
-La pestaña **Acceso efectivo** muestra todos los grupos del usuario: los directos y los heredados por
+Bajo el nombre están las tres acciones más usadas (en un usuario, **Contraseña…**, **Inicios erróneos** y
+**Entrega**; si está bloqueado, **Desbloquear** va la primera). El resto está en **Más**: **Editar campos…**, **Mover a
+otra OU…**, habilitar o deshabilitar, añadir a un grupo, crear otro usuario como este, borrar… Debajo va el
+**resumen**: último inicio de sesión, contraseña (cuándo caduca o si no caduca), caducidad de la cuenta y número de
+grupos (en equipos: sistema y contraseña de equipo; en grupos: tipo, miembros y responsable). La estrella ☆ junto al
+nombre lo añade a favoritos.
+
+La pestaña **Acceso** (acceso efectivo) muestra todos los grupos del usuario: los directos y los heredados por
 anidamiento, en árbol, con la descripción de cada grupo (que suele decir a qué carpeta o aplicación da acceso).
 El buscador resalta un grupo o recurso («nóminas», «VPN»…). Si un grupo se contiene a sí mismo se marca como
 **anidamiento circular**.
@@ -253,7 +276,7 @@ el resto funciona igual. El origen también puede ser un móvil o un servidor de
 
 ### Hoja de entrega
 
-**Hoja de entrega** (en la ficha de un usuario y en la ventana de la contraseña generada al crear un usuario o
+**Hoja de entrega** (botón **Entrega** en la ficha de un usuario, y también en la ventana de la contraseña generada al crear un usuario o
 restablecerla) prepara una hoja con el estilo del centro: usuario, correo, departamento, cargo, contraseña
 provisional, los pasos del primer inicio de sesión y las firmas de quien entrega y quien recibe. **Guardar PDF**
 la guarda en Descargas para imprimirla. Desde la ficha sale sin contraseña, con un recuadro para escribirla a
@@ -263,15 +286,15 @@ mano. La contraseña nunca se guarda en el registro.
 
 Hay cuatro formas. Elige la que te resulte más cómoda:
 
-1. **Desde la ficha del usuario**: abre el usuario, pulsa **Añadir a un grupo…** (en *Administración* o en
-   la pestaña *Miembro de*), escribe parte del nombre del grupo, elígelo con las flechas o con el ratón y
+1. **Desde la ficha del usuario**: abre el usuario, pulsa **Añadir a un grupo…** (en **Más** o en
+   la pestaña **Grupos**), escribe parte del nombre del grupo, elígelo con las flechas o con el ratón y
    pulsa **Intro**.
 2. **Con el clic derecho**: clic derecho sobre el usuario › **Añadir a un grupo…** › busca el grupo › Intro.
 3. **Varios usuarios a la vez**: selecciónalos con Ctrl+clic o Mayús+clic › **Acciones** › **Añadir a un
    grupo…**
 4. **Arrastrando**: abre la ficha del grupo en el panel lateral y arrastra hasta ella las filas de usuarios.
 
-Para **quitarlo**: en la pestaña **Miembro de** del usuario, botón **Quitar** junto al grupo, o clic derecho ›
+Para **quitarlo**: en la pestaña **Grupos** del usuario, botón **Quitar** junto al grupo, o clic derecho ›
 **Quitar de un grupo…** Desde el grupo: pestaña **Miembros** › **Quitar**, o **Añadir miembros…** para el
 caso contrario.
 
@@ -308,7 +331,7 @@ Arrastra las filas (o la selección) hasta una OU del **árbol** de la barra lat
 
 ## Borrar usuarios y equipos
 
-Tres sitios: clic derecho › **Borrar…**, el botón rojo **Borrar…** de la ficha, o con varias filas marcadas
+Tres sitios: clic derecho › **Borrar…**, **Más › Borrar…** en la ficha, o con varias filas marcadas
 › **Acciones** › **Borrar… (n)**. Para confirmar hay que escribir **BORRAR**.
 
 - Solo dentro de tu ámbito, y solo si tu delegación en esa OU incluye «Eliminar» (o «Eliminar subárbol» para
@@ -320,7 +343,7 @@ Tres sitios: clic derecho › **Borrar…**, el botón rojo **Borrar…** de la 
 
 ## Vista dividida
 
-**Vista dividida** (barra lateral, icono de dos columnas) pone dos listas una junto a otra. Al abrirla se ven los
+**Vista dividida** (en una lista, **Vista › Abrir la vista dividida**, o con Ctrl+K) pone dos listas una junto a otra. Al abrirla se ven los
 **usuarios de tu OU** a la izquierda y los **grupos de tu OU** a la derecha. En cada lado puedes cambiar:
 
 - **OU…**: la unidad organizativa, y el desplegable de tipo (usuarios, equipos o grupos). **Con subOUs** incluye
@@ -339,6 +362,8 @@ Para trabajar:
 
 ## Árbol de OUs
 
+- Está siempre en la barra lateral, con un cuadro para filtrarlo. El botón de lista de su cabecera abre todas las OUs en
+  una tabla.
 - Al pulsar una OU se ve lo que contiene directamente, como en la consola clásica.
 - Con el clic derecho puedes ver los usuarios, equipos o grupos de esa OU, **Administrar esta OU**,
   **Añadir a mi ámbito**, añadirla a favoritos o copiar el DN.
@@ -360,17 +385,18 @@ indica cuál.
 - **Por usuario**: último inicio erróneo, fallos seguidos (vuelve a cero al entrar bien), equipo desde el que se bloqueó
   y **Detalle**.
 - **Por equipo de origen**: qué equipos bloquean cuentas, cuántas veces y a quién.
-- El equipo de origen sale también en Inicio, en la consulta rápida **Bloqueados** y en los avisos.
+- El equipo de origen sale también en Inicio, en la consulta **Bloqueados** y en los avisos.
 
-- **LAPS**: contraseña del administrador local de cada equipo (Windows LAPS y LAPS antiguo). Está oculta
+- **LAPS** (LAPS y BitLocker › LAPS): contraseña del administrador local de cada equipo (Windows LAPS y LAPS antiguo). Está oculta
   hasta que pulsas el ojo y cada consulta queda registrada. Al copiarla, se borra del portapapeles a los
-  30 segundos.
+  30 segundos. La línea de cifras de arriba filtra la tabla: pulsa una para ver solo esos equipos y otra vez para verlos
+  todos.
 - **BitLocker**: claves de recuperación. Puedes buscar por el ID de la clave que muestra la pantalla azul.
-- **Consultas de equipos** (Equipos › consultas rápidas): *Sistema sin soporte* (Windows XP, Vista, 7, 8, 10 y
+- **Consultas de equipos** (Equipos › **Consultas**): *Sistema sin soporte* (Windows XP, Vista, 7, 8, 10 y
   Server 2003/2008/2012, habilitados), *Sin clave BitLocker en AD*, *LAPS caducado*, *Nunca unidos al dominio*
   (cuentas creadas que nunca han iniciado sesión) y *Nombres duplicados* (mismo nombre o nombre DNS, incluidos los
   conflictos de replicación «CNF»). «Sin clave BitLocker» solo es fiable si tienes permiso para leer las claves.
-- **Limpieza de equipos**: equipos sin iniciar sesión en más de N días (90 por defecto). Paso 1: **Deshabilitar los
+- **Limpieza de equipos** (en **Tareas**): equipos sin iniciar sesión en más de N días (90 por defecto). Paso 1: **Deshabilitar los
   marcados**. Paso 2, cuando nadie los eche en falta: **Mover los marcados** a la **OU de bajas** (se elige una vez y
   se recuerda). Todo sale marcado: desmarca lo que no quieras tocar. Cada paso confirma con la lista y se puede
   deshacer desde el aviso.
@@ -378,15 +404,16 @@ indica cuál.
   con el dominio. La contraseña de máquina vuelve a la inicial y después hay que sacar el equipo del dominio y
   volver a unirlo con el mismo nombre. Si aún puedes entrar como administrador local, suele bastar con
   `Test-ComputerSecureChannel -Repair` en el propio equipo.
-- **Historial de sesiones**: cada vez que la consola consulta sesiones (pestaña *Sesiones e historial* de un equipo
+- **Historial de sesiones**: cada vez que la consola consulta sesiones (**Actividad** en la ficha de un equipo
   o «Sesiones abiertas») guarda en este equipo quién estaba, la primera y la última vez y cuántas veces se le ha
-  visto. Se ve en la ficha del equipo, en la del usuario (*Equipos con sesión*) y en **Historial de sesiones**, con
+  visto. Se ve en la ficha del equipo, en la del usuario y en **Sesiones › Historial**, con
   botones para borrar lo antiguo o todo. No registra todos los inicios de sesión, solo lo que la consola ha visto.
 - **Sesiones abiertas**: quién tiene sesión en cada equipo. Necesita ser administrador en los equipos. Se puede **Cancelar** mientras recorre los equipos.
-- **Salud del ámbito**: indicadores de cuentas y equipos que conviene revisar, con su lista y exportación.
+- **Salud del ámbito**: indicadores de cuentas y equipos que conviene revisar, con su número. Pulsa uno para desplegar
+  su lista debajo, con su exportación.
   **Informe PDF** genera el informe completo: resumen con cifras, tabla de indicadores y un apartado por cada
   indicador con objetos afectados (y los sistemas operativos).
-- **Acciones masivas**: desde un CSV o pegando columnas: desbloquear, habilitar o deshabilitar, restablecer
+- **Acciones desde CSV** (en **Tareas**): desde un CSV o pegando columnas: desbloquear, habilitar o deshabilitar, restablecer
   contraseñas, cambiar campos, añadir o quitar de un grupo, crear usuarios o equipos y forzar el cambio de
   LAPS. Primero se comprueba cada línea sin tocar nada y después se aplica. **Cancelar** termina la línea en curso y no aplica las demás.
 
@@ -394,7 +421,7 @@ Las exportaciones con contraseñas o claves solo salen como Excel cifrado con un
 
 ## Informes programados
 
-**Informes programados** (barra lateral, en Herramienta) ejecuta solo una consulta rápida, un filtro guardado
+**Informes programados** (barra lateral, **Tareas**) ejecuta solo una consulta, un filtro guardado
 o el **informe de salud**, cada día, cada semana o cada mes a la hora que elijas, y guarda el
 archivo (PDF institucional, PDF sencillo, Excel o CSV) en una carpeta, también de red (**Elegir…**). El archivo se
 llama como el informe más la fecha y la hora. Puedes pedir que no se genere archivo si la consulta sale vacía.
@@ -443,7 +470,7 @@ molesta: el resultado de la última comprobación está en **Ajustes › Version
 
 ### Acerca de
 
-**Acerca de**, al final de la barra lateral (o en Ctrl+K), enseña el autor de la herramienta, la versión instalada, el botón **Buscar actualización**,
+**Acerca de**, en **Ayuda** (o con Ctrl+K), enseña el autor de la herramienta, la versión instalada, el botón **Buscar actualización**,
 el enlace a las versiones de GitHub y los datos de esta instalación (dominio, controlador, cuenta y OU), con **Copiar
 datos** para pegarlos en un correo.
 

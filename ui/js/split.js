@@ -81,7 +81,7 @@ function paneCard(side) {
   else if (!p.rows && !p.error) body = h('div', { class: 'empty' }, spinner(), ' Leyendo…');
   else if (p.error) body = h('div', { class: 'err' }, p.error);
   else {
-    const cols = p.columns.map((c, i) => ({ id: c.id, label: c.label, mono: c.mono, get: r => r.cells[i] }));
+    const cols = p.columns.map((c, i) => ({ id: c.id, label: c.label, mono: c.mono, rel: true, get: r => r.cells[i] }));
     body = dataTable(p.st, cols, p.rows, {
       exportable: false, objects: { kind: r => r.kind, name: r => r.cells[0].t },
       onOpen: r => openDetail(r.dn),

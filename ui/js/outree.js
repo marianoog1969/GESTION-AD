@@ -50,8 +50,8 @@ function expandTo(t, dn) {
   while (p && p.includes('=')) { t.open.add(low(p)); p = parentOf(p); }
 }
 
-/** Sección del árbol para la barra lateral. `onManage(o)`: pasar a administrar esa OU. */
-export function renderOuTree({ onManage }) {
+/** Sección del árbol para la barra lateral. `onManage(o)`: pasar a administrar esa OU. `onList()`: verlas en una tabla. */
+export function renderOuTree({ onManage, onList }) {
   const t = T();
   if (!t.list && !t.loading && !t.error && S.domain) setTimeout(loadTree);
   const managed = low(S.cfg?.managedOu);
@@ -61,6 +61,7 @@ export function renderOuTree({ onManage }) {
   box.append(h('div', { class: 'sh' },
     h('button', { 'aria-label': t.collapsed ? 'Mostrar árbol' : 'Ocultar árbol', 'aria-expanded': t.collapsed ? 'false' : 'true', onclick: () => { t.collapsed = !t.collapsed; changed(); } }, icon(t.collapsed ? 'chev' : 'chevd', 13)),
     h('span', { class: 'grow' }, 'Árbol de OUs'),
+    h('button', { title: 'Ver las OUs en una lista', 'aria-label': 'Ver las OUs en una lista', onclick: onList }, icon('log', 12)),
     h('button', { title: 'Volver a leer las OUs', 'aria-label': 'Volver a leer las OUs', onclick: () => loadTree(true) }, icon('refresh', 12))));
   if (t.collapsed) return box;
   if (t.error) { box.append(h('div', { class: 'small', style: { color: '#ff8f86', padding: '0 12px' } }, t.error)); return box; }

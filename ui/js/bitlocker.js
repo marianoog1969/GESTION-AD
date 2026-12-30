@@ -79,7 +79,7 @@ export function renderBitlocker() {
     h('option', { value: 'managed' }, `Mi ámbito (${scopeName()})`), h('option', { value: 'domain' }, 'Todo el dominio'));
   scopeSel.value = v.scope.type;
   wrap.append(viewHead('Equipos y claves guardadas en AD', 'Qué equipos tienen copia de su clave de recuperación en el directorio.',
-    [h('span', { class: 'small muted' }, 'Ámbito'), scopeSel, h('button', { class: 'btn', onclick: load }, icon('refresh', 14), 'Actualizar')]));
+    [h('span', { class: 'small muted' }, 'Ámbito'), scopeSel, h('button', { class: 'btn', onclick: load }, icon('refresh', 14), 'Actualizar')], { inline: true }));
   if (v.loading) { wrap.append(h('div', { class: 'card empty' }, spinner(), ' Leyendo equipos y claves…')); return wrap; }
   if (v.error) { wrap.append(h('div', { class: 'err' }, v.error)); return wrap; }
   if (!v.data) return wrap;

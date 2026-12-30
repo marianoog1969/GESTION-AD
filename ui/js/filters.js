@@ -125,13 +125,15 @@ function fillSaveBar(box, kind) {
   const ls = listState(kind);
   const n = views().filter(v => v.kind === kind).length;
   const dirty = isDirty(kind);
+  // «Guardar filtro» solo sale cuando hay algo que guardar; siempre está también en el menú.
+  const ls0 = ls.spec, custom = ls0.conditions.length || ls0.post || ls0.rawFilter || ls.quick?.trim() || Object.keys(live(ls.colf)).length;
   box.replaceChildren(...[
     h('button', { class: 'btn sm' + (ls.view ? ' on' : ''), 'aria-haspopup': 'menu', title: 'Abrir, guardar o administrar tus filtros', onclick: e => openMenu(kind, e.currentTarget) },
-      icon(ls.view ? 'star' : 'query', 14), ls.view ? ls.view.name : `Filtros guardados${n ? ` (${n})` : ''}`, icon('chevd', 13)),
+      icon('star', 14), ls.view ? ls.view.name : `Guardados${n ? ` (${n})` : ''}`, icon('chevd', 13)),
     dirty ? chip('Modificado', 'warn') : null,
     dirty ? h('button', { class: 'btn sm pri', title: `Actualiza «${ls.view.name}» con lo que ves ahora`, onclick: () => saveChanges(kind) }, icon('save', 14), 'Guardar cambios') : null,
     dirty ? h('button', { class: 'btn sm ghost', title: `Volver a «${ls.view.name}» tal como estaba`, onclick: () => openView(ls.view) }, 'Descartar') : null,
-    ls.view ? null : h('button', { class: 'btn sm', title: 'Guarda la consulta, el ámbito, las columnas, el orden y los filtros de la tabla', onclick: () => saveAs(kind) }, icon('save', 14), 'Guardar filtro'),
+    ls.view || !custom || !ls.result ? null : h('button', { class: 'btn sm ghost', title: 'Guarda la consulta, el ámbito, las columnas, el orden y los filtros de la tabla', onclick: () => saveAs(kind) }, icon('save', 14), 'Guardar filtro'),
   ].filter(Boolean));
 }
 export function refreshSaveBar(kind) {

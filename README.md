@@ -88,6 +88,7 @@ Rust + Tauri 2. Se conecta al dominio de la sesión de Windows con Kerberos: no 
   - **Comparar dos objetos**: selecciona dos filas y «Comparar los dos», o «Comparar con…». Muestra campos distintos
     y grupos de cada uno, con botón para igualar los grupos que faltan.
   - **Campana de avisos**: cada pocos minutos (configurable) busca cuentas bloqueadas nuevas en tu ámbito y avisa.
+- **1.9.0**: interfaz con menos botones: barra lateral de 12 entradas con contadores y pestañas, una sola fila de botones en las listas (Consultas, Guardados, Vista, Exportar), fechas relativas, ficha con editar y copiar por campo y paso al siguiente, y Salud, LAPS, BitLocker y Bloqueos resumidos.
 - **1.8.2**: repaso de la interfaz: barra de selección que no tapa ventanas ni la ficha, pestañas de la ficha siempre a la vista, contrastes del modo oscuro y del tema institucional, ventanas pequeñas y foco de teclado.
 - **1.8.1**: Acerca de enseña el autor de la herramienta (texto fijo).
 - **1.8.0**: aspecto profesional: marco acoplado (barra lateral con nombres, buscador en la barra de título, barra de estado), tablas densas, Inicio como lista «Requiere atención», ficha con tres acciones y «Más», y Exportar en un menú.

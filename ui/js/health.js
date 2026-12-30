@@ -2,7 +2,7 @@
 import { call } from './api.js';
 import { h, icon, errText, spinner, toast, fmtDate } from './dom.js';
 import { S, changed, scopeName } from './state.js';
-import { dataTable, tableState, viewHead, kpi, afterExport, pdfExtras } from './table.js';
+import { dataTable, tableState, viewHead, afterExport, pdfExtras } from './table.js';
 import { openDetail } from './detail.js';
 
 const V = () => (S.health ||= { scope: { type: 'managed' }, data: null, loading: false, error: null, sel: null, tbl: tableState(), at: null });
@@ -24,7 +24,7 @@ export function renderHealth() {
     h('option', { value: 'managed' }, `Mi ámbito (${scopeName()})`), h('option', { value: 'domain' }, 'Todo el dominio'));
   scopeSel.value = v.scope.type;
   const wrap = h('div', { style: { display: 'flex', flexDirection: 'column', gap: '16px' } },
-    viewHead('Salud del ámbito', 'Cuentas y equipos que conviene revisar. Pulsa un indicador para ver la lista, abrir cada ficha o exportarla.',
+    viewHead('Salud del ámbito', 'Cuentas y equipos que conviene revisar. Pulsa una línea para ver la lista, abrir cada ficha o exportarla.',
       [h('span', { class: 'small muted' }, 'Ámbito'), scopeSel, h('button', { class: 'btn', onclick: load, disabled: v.loading }, icon('refresh', 14), 'Actualizar'),
         h('button', { class: 'btn', disabled: !v.data, title: 'Un PDF con el resumen y un apartado por cada indicador con algo que revisar', onclick: () => exportHealthPdf(v.data) }, icon('download', 14), 'Informe PDF')]));
   if (v.loading) { wrap.append(h('div', { class: 'card empty' }, spinner(), ' Analizando usuarios, equipos y grupos…')); return wrap; }
@@ -32,22 +32,27 @@ export function renderHealth() {
   if (!v.data) { wrap.append(h('div', { class: 'card empty' }, 'Esperando la conexión con el dominio…')); return wrap; }
   const d = v.data;
   const all = d.sections.flatMap(s => s.metrics);
-  wrap.append(h('div', { class: 'kpis' },
-    kpi(d.attention, 'Indicadores con algo que revisar', `de ${all.filter(m => m.tone !== 'neu').length}`, d.attention ? 'warn' : 'ok'),
-    ...d.sections.map(s => kpi(s.total, s.title, null))));
+  wrap.append(h('div', { class: 'hsum' }, h('b', null, `${d.attention} de ${all.filter(m => m.tone !== 'neu').length}`), ' comprobaciones tienen algo que revisar',
+    h('span', { class: 'muted' }, ` · ${d.sections.map(s => `${s.total} ${s.title.toLowerCase()}`).join(', ')}`)));
   if (d.truncated) wrap.append(h('div', { class: 'note' }, 'Algún listado se ha recortado por el límite de resultados de Ajustes: los recuentos pueden ser menores que los reales.'));
 
-  for (const s of d.sections) {
-    wrap.append(h('div', { class: 'card', style: { padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '12px' } },
-      h('div', { class: 'row' }, h('b', null, s.title), h('span', { class: 'small muted' }, `${s.total} en total`)),
-      h('div', { class: 'kpis' }, s.metrics.map(m => {
-        const pct = m.of ? Math.round(m.count * 100 / m.of) : 0;
-        return kpi(m.count, m.label, `${m.hint}${m.count && m.of ? ` · ${pct} %` : ''}`, m.tone === 'neu' ? null : m.tone,
-          () => { v.sel = v.sel === m.id ? null : m.id; v.tbl = tableState(); changed(); }, v.sel === m.id);
-      }))));
-    const m = s.metrics.find(x => x.id === v.sel);
-    if (m) wrap.append(metricTable(v, m, d));
-  }
+  // Una tabla: en cada bloque, primero lo que tiene algo pendiente y, dentro, lo más grave.
+  const rank = m => (m.count ? 0 : 10) + ({ bad: 0, warn: 1, neu: 2 }[m.tone] ?? 3);
+  const line = m => {
+    const pct = m.of ? Math.round(m.count * 100 / m.of) : null;
+    const on = v.sel === m.id;
+    const go = () => { v.sel = on ? null : m.id; v.tbl = tableState(); changed(); };
+    return [h('tr', { class: `sev-${!m.count ? 'zero' : m.tone === 'neu' ? 'none' : m.tone}${on ? ' open' : ''}`, tabindex: 0, 'data-dn': `metric:${m.id}`, 'aria-expanded': String(on), title: m.hint, onclick: go,
+      onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); go(); } } },
+      h('td', null, h('i', { class: 'sevm', 'aria-hidden': 'true' }), h('b', null, m.label), h('span', { class: 'muted hh' }, m.hint)),
+      h('td', { class: 'qn now' }, String(m.count)),
+      h('td', { class: 'hb' }, pct == null ? null : [h('span', { class: 'hbar', 'aria-hidden': 'true' }, h('i', { style: { width: `${pct}%` } })), h('span', { class: 'muted' }, `${pct} %`)]),
+      h('td', { class: 'go' }, m.count || on ? h('span', { class: 'hgo' + (on ? ' up' : '') }, on ? 'Cerrar' : 'Ver lista', icon('chevd', 13)) : h('span', { class: 'muted' }, 'Nada pendiente'))),
+    on ? h('tr', { class: 'hopen' }, h('td', { colspan: 4 }, metricTable(v, m, d))) : null];
+  };
+  wrap.append(h('table', { class: 't htab' }, d.sections.map(s => h('tbody', null,
+    h('tr', { class: 'hsec' }, h('th', { colspan: 4, scope: 'rowgroup' }, s.title, h('span', { class: 'muted' }, ` ${s.total}`))),
+    [...s.metrics].sort((a, b) => rank(a) - rank(b)).map(line)))));
 
   if (d.os.length) {
     const max = Math.max(...d.os.map(x => x[1]));
@@ -64,11 +69,10 @@ function metricTable(v, m, d) {
   const cols = [
     { id: 'name', label: 'Nombre', get: x => x.name },
     { id: 'acc', label: 'Cuenta', mono: true, get: x => x.account },
-    { id: 'detail', label: m.detailLabel, get: x => x.detail },
+    { id: 'detail', label: m.detailLabel, rel: true, get: x => x.detail },
     { id: 'ou', label: 'OU', get: x => ouPath(x.dn) },
   ];
-  return h('div', { class: 'card', style: { padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: '10px' } },
-    h('div', { class: 'row' }, h('b', { class: 'grow' }, `${m.label} (${m.count})`), h('button', { class: 'btn sm ghost', onclick: () => { v.sel = null; changed(); } }, 'Cerrar')),
+  return h('div', { class: 'hlist' },
     m.count ? dataTable(v.tbl, cols, m.items, { onOpen: x => openDetail(x.dn), objects: { kind: () => ({ u: 'user', c: 'computer', g: 'group' })[m.id[0]] || null, name: x => x.name }, exportTitle: `Salud · ${m.label}`, exportMeta: [['Ámbito', d.base], ['Criterio', m.hint]] })
       : h('div', { class: 'empty' }, 'Nada que revisar aquí.'));
 }

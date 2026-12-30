@@ -1,7 +1,7 @@
 // Listados: consultas rápidas, constructor de filtros, tabla y exportación.
 import { call, listen } from './api.js';
-import { afterExport, pdfExtras } from './table.js';
-import { h, icon, chip, toast, errText, spinner, fmtDate, askText, progressDialog, initials } from './dom.js';
+import { afterExport, exportButton, pdfExtras } from './table.js';
+import { h, icon, chip, toast, errText, spinner, fmtDate, relDate, askText, progressDialog, initials } from './dom.js';
 import { S, KINDS, listState, visibleColumns, changed, extraOus, scopeName } from './state.js';
 import { pickOu } from './oupicker.js';
 import { openDetail } from './detail.js';
@@ -206,46 +206,73 @@ export function presetLabel(p) {
   return p.id.endsWith('inactivos') || p.id === 'u_pwd_antigua' ? `${p.label} +${S.cfg.inactiveDays} días` : p.label;
 }
 
-/** «Todos» y un botón desplegable por tema. El tema de la consulta activa se marca y muestra cuál es. */
-function presetBar(kind) {
-  const ls = listState(kind);
+/** Consultas del tipo repartidas por temas: { all, groups: [[tema, consultas]] }. Las que no tienen tema van a «Otras». */
+function presetGroups(kind) {
   const presets = presetsFor(kind);
-  if (!presets.length) return h('button', { class: 'pill' + (!ls.spec.conditions.length ? ' on' : ''), onclick: () => runPreset(kind, null) }, 'Todas');
-  const byId = new Map(presets.map(p => [p.id, p]));
-  const all = presets.find(p => p.id.endsWith('_todos'));
+  const all = presets.find(p => p.id.endsWith('_todos')) || null;
   const used = new Set(all ? [all.id] : []);
   const groups = (PRESET_GROUPS[kind] || []).map(([name, ids]) => {
-    const items = ids.map(id => byId.get(id)).filter(Boolean);
+    const items = ids.map(id => presets.find(p => p.id === id)).filter(Boolean);
     items.forEach(p => used.add(p.id));
     return [name, items];
   });
-  const rest = presets.filter(p => !used.has(p.id));
-  if (rest.length) groups.push(['Otras', rest]);
-  const out = [];
-  if (all) out.push(h('button', { class: 'pill' + (ls.presetId === all.id ? ' on' : ''), onclick: () => runPreset(kind, all) }, all.label));
-  for (const [name, items] of groups) {
-    if (!items.length) continue;
-    const active = items.find(p => p.id === ls.presetId);
-    const btn = h('button', {
-      class: 'pill pdrop' + (active ? ' on' : ''), 'aria-haspopup': 'menu',
-      title: active ? `${name}: ${presetLabel(active)}` : `Consultas de ${name.toLowerCase()}`,
-      onclick: e => {
-        const r = e.currentTarget.getBoundingClientRect();
-        showMenu(r.left, r.bottom + 4, [{ header: name }, ...items.map(p => ({
-          label: presetLabel(p), icon: p.id === ls.presetId ? 'check' : 'query', onclick: () => runPreset(kind, p),
-        }))]);
-      },
-    }, active ? presetLabel(active) : name, icon('chevd', 14, 2));
-    out.push(btn);
-  }
-  return out;
+  groups.push(['Otras', presets.filter(p => !used.has(p.id))]);
+  return { all, groups: groups.filter(g => g[1].length) };
+}
+
+/** Un botón con todas las consultas; si hay una activa, enseña cuál es. */
+function queryButton(kind) {
+  const ls = listState(kind);
+  const { all, groups } = presetGroups(kind);
+  if (!groups.length) return h('button', { class: 'btn', onclick: () => { ls.editing = !ls.editing; changed(); } }, icon('plus', 15), 'Añadir condición');
+  const active = groups.flatMap(g => g[1]).find(p => p.id === ls.presetId);
+  return h('button', { class: 'btn qmb' + (active ? ' on' : ''), 'aria-haspopup': 'dialog', title: active ? `Consulta: ${presetLabel(active)}` : 'Consultas preparadas y condiciones propias',
+    onclick: e => openQueries(kind, e.currentTarget, all, groups) },
+  icon('query', 15), h('span', { class: 'qn1' }, active ? presetLabel(active) : 'Consultas'), icon('chevd', 13));
+}
+
+/** Panel de consultas: por temas y con buscador. */
+function openQueries(kind, btn, all, groups) {
+  const ls = listState(kind);
+  const r = btn.getBoundingClientRect();
+  const close = () => { ov.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); document.querySelector('main .qmb')?.focus(); } };
+  const pick = p => { close(); runPreset(kind, p); };
+  const item = p => h('button', { class: p.id === ls.presetId ? 'on' : '', onclick: () => pick(p) }, presetLabel(p));
+  const none = h('div', { class: 'small muted', hidden: true, style: { padding: '8px' } }, 'Ninguna consulta coincide.');
+  const cols = h('div', { class: 'qcols' }, groups.map(([name, items]) => h('div', { role: 'group', 'aria-label': name }, h('b', null, name), items.map(item))));
+  const norm = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const input = h('input', { class: 'input', placeholder: 'Buscar una consulta…', 'aria-label': 'Buscar una consulta' });
+  input.addEventListener('input', () => {
+    const words = norm(input.value).split(/\s+/).filter(Boolean);
+    for (const g of cols.children) {
+      const name = norm(g.firstChild.textContent);
+      let any = false;
+      for (const b of g.querySelectorAll('button')) { b.hidden = !words.every(w => name.includes(w) || norm(b.textContent).includes(w)); any ||= !b.hidden; }
+      g.hidden = !any;
+    }
+    none.hidden = [...cols.children].some(g => !g.hidden);
+  });
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); cols.querySelector('div:not([hidden]) > button:not([hidden])')?.click(); } });
+  const panel = h('div', { class: 'card qmenu', role: 'dialog', 'aria-label': 'Consultas' },
+    h('div', { class: 'row' }, input,
+      all ? h('button', { class: 'btn' + (ls.presetId === all.id ? ' on' : ''), onclick: () => pick(all) }, all.label) : null,
+      h('span', { class: 'grow' }),
+      h('button', { class: 'btn', onclick: () => { close(); ls.editing = true; changed(); } }, icon('plus', 14), 'Condición propia…')), cols, none);
+  const ov = h('div', { class: 'overlay clear', onclick: e => { if (e.target === ov) close(); } }, panel);
+  document.getElementById('app').append(ov);
+  panel.style.left = `${Math.max(8, Math.min(r.left, innerWidth - panel.offsetWidth - 12))}px`;
+  panel.style.top = `${r.bottom + 4}px`;
+  panel.style.maxHeight = `${innerHeight - r.bottom - 40}px`;
+  document.addEventListener('keydown', onKey, true);
+  input.focus();
 }
 
 // ------------------------------------------------------------------ vista
 export function renderList(kind) {
   const ls = listState(kind);
   if (ls.stale && !ls.loading) { ls.stale = false; setTimeout(() => runQuery(kind)); }
-  return h('div', { class: 'listview' }, filterCard(kind), resultsBlock(kind));
+  return h('div', { class: 'listview' }, resultsBlock(kind));
 }
 
 /** Comprobaciones que no son una condición normal: se muestran con este texto. */
@@ -255,9 +282,9 @@ export const POST_LABELS = {
   privileged: 'Cuenta protegida (adminCount = 1)', onlyPrimaryGroup: 'Sin grupos aparte del principal',
 };
 
-function filterCard(kind) {
-  const ls = listState(kind);
-  const spec = ls.spec;
+/** Dónde se busca: va junto al título de la lista. */
+export function scopeControls(kind) {
+  const spec = listState(kind).spec;
   const scopeSel = h('select', { class: 'select', 'aria-label': 'Ámbito', onchange: async e => {
     const v = e.target.value;
     if (v === 'custom') {
@@ -269,8 +296,19 @@ function filterCard(kind) {
   } },
   h('option', { value: 'managed' }, `Mi ámbito (${scopeName()}) y subOU`),
   h('option', { value: 'domain' }, 'Todo el dominio (lectura)'),
-  h('option', { value: 'custom' }, spec.scope.type === 'custom' ? `Otra OU: ${spec.scope.dn}` : 'Otra OU…'));
+  h('option', { value: 'custom' }, spec.scope.type === 'custom' ? `Otra OU: ${spec.scope.dn.split(/(?<!\\),/)[0].replace(/^\w+=/, '')}` : 'Otra OU…'));
   scopeSel.value = spec.scope.type;
+  scopeSel.title = spec.scope.type === 'custom' ? spec.scope.dn : 'Dónde se busca';
+  return h('div', { class: 'row scopesel' },
+    spec.scope.type === 'custom' ? h('label', { class: 'check small', title: 'Si no se marca, solo los objetos que están directamente en esa OU (como en la consola clásica)' },
+      h('input', { type: 'checkbox', checked: spec.scope.subtree !== false, onchange: e => { spec.scope = { ...spec.scope, subtree: e.target.checked }; runQuery(kind); } }), 'Incluir subOU') : null,
+    scopeSel);
+}
+
+/** Condiciones de la consulta y su editor. Sin condiciones no ocupa sitio. */
+function filterCard(kind) {
+  const ls = listState(kind);
+  const spec = ls.spec;
 
   const matchSel = h('select', { class: 'select', 'aria-label': 'Tipo de coincidencia', onchange: e => { spec.matchAll = e.target.value === 'all'; ls.presetId = null; runQuery(kind); } },
     h('option', { value: 'all' }, 'todas'), h('option', { value: 'any' }, 'alguna'));
@@ -281,22 +319,19 @@ function filterCard(kind) {
   const postLabel = POST_LABELS[spec.post] || null;
 
   const raw = spec.rawFilter ? h('span', { class: 'cond' }, 'LDAP ', h('b', { class: 'mono' }, spec.rawFilter), h('button', { 'aria-label': 'Quitar filtro LDAP', onclick: () => { spec.rawFilter = ''; runQuery(kind); } }, '×')) : null;
-  const card = h('div', { class: 'filter' },
-    h('div', { class: 'qbar' },
-      h('div', { class: 'pills' }, presetBar(kind))),
-    h('div', { class: 'cbar' },
+  const any = conds.length || postLabel || raw;
+  if (!any && !ls.editing) return null;
+  const all = presetGroups(kind).all;
+  return h('div', { class: 'filter' },
+    any ? h('div', { class: 'cbar' },
       // «Todas / alguna» solo importa cuando hay varias condiciones.
       spec.conditions.length > 1 ? [h('span', { class: 'small muted' }, 'Cumplen'), matchSel] : null,
       conds,
-      postLabel ? h('span', { class: 'cond', style: { paddingRight: '12px' } }, h('b', null, postLabel)) : null,
+      postLabel ? h('span', { class: 'cond', style: { paddingRight: '10px' } }, h('b', null, postLabel)) : null,
       raw,
       h('button', { class: 'btn sm ghost', onclick: () => { ls.editing = !ls.editing; changed(); } }, icon('plus', 13), 'Añadir condición'),
-      h('span', { class: 'grow' }), scopeSel,
-      spec.scope.type === 'custom' ? h('label', { class: 'check small', title: 'Si no se marca, solo los objetos que están directamente en esa OU (como en la consola clásica)' },
-        h('input', { type: 'checkbox', checked: spec.scope.subtree !== false, onchange: e => { spec.scope = { ...spec.scope, subtree: e.target.checked }; runQuery(kind); } }), 'Incluir subOU') : null,
-      saveBar(kind)),
+      h('button', { class: 'btn sm ghost', title: 'Vuelve a la lista completa', onclick: () => { ls.editing = false; runPreset(kind, all); } }, 'Quitar todo')) : null,
     ls.editing ? conditionEditor(kind) : null);
-  return card;
 }
 
 function conditionEditor(kind) {
@@ -393,9 +428,29 @@ function viewRows(ls) {
 
 function activeColf(ls) { return Object.entries(ls.colf || {}).filter(([, v]) => (v || '').trim()); }
 
+/** Filas que se ven ahora en la lista, en su orden (para pasar de una ficha a la siguiente). */
+export function shownRows(kind) {
+  const ls = S.lists[kind];
+  if (!ls?.result) return [];
+  const { cols, rows } = viewRows(ls);
+  sortByGroup(ls, cols, rows);
+  return rows;
+}
+
+/** Con «Agrupar por», las filas van por grupos; dentro de cada uno se respeta el orden elegido. */
+function sortByGroup(ls, cols, rows) {
+  const gcol = ls.groupBy ? cols.find(c => c.id === ls.groupBy) : null;
+  if (!gcol) return null;
+  const gkey = row => (row.cells[gcol.i]?.t || '').trim() || '(vacío)';
+  const pos = new Map(rows.map((r, i) => [r, i]));
+  rows.sort((a, b) => gkey(a).localeCompare(gkey(b), 'es') || pos.get(a) - pos.get(b));
+  return { gcol, gkey };
+}
+
 function resultsBlock(kind) {
   const ls = listState(kind);
   const wrap = h('div', { class: 'results' });
+  if (ls.loading || ls.error || !ls.result) add(wrap, h('div', { class: 'cmdbar' }, queryButton(kind), saveBar(kind)), filterCard(kind));
   if (ls.loading) { wrap.append(skeleton()); return wrap; }
   if (ls.error) { wrap.append(h('div', { class: 'err' }, ls.error)); return wrap; }
   if (!ls.result) { wrap.append(h('div', { class: 'card empty' }, S.domain ? 'Elige una consulta rápida o añade condiciones.' : 'Esperando la conexión con el dominio…')); return wrap; }
@@ -411,29 +466,21 @@ function resultsBlock(kind) {
   const quick = h('input', { class: 'input quickf', placeholder: 'Filtrar en los resultados…', value: ls.quick, 'aria-label': 'Filtrar en los resultados' });
   quick.addEventListener('input', () => { ls.quick = quick.value; ls.page = 0; draw(); });
 
-  const nColf = activeColf(ls).length;
-  const colfBtn = h('button', { class: 'btn' + (ls.showColf ? ' on' : ''), 'aria-pressed': String(!!ls.showColf), title: 'Por columna: mostrar u ocultar una fila para filtrar bajo cada cabecera', 'aria-label': 'Filtrar por columna',
-    onclick: () => { ls.showColf = !ls.showColf; if (!ls.showColf) ls.colf = {}; draw(); colfBtn.classList.toggle('on', !!ls.showColf); colfBtn.setAttribute('aria-pressed', String(!!ls.showColf)); } },
-    icon('query', 15), h('span', { class: 'lb' }, 'Por columna'), nColf ? ` (${nColf})` : null);
-
-  const realBtn = ['user', 'computer'].includes(kind)
-    ? h('button', { class: 'btn', 'aria-label': 'Último inicio real', disabled: ls.realLoading, title: 'Último inicio real: lastLogon no se replica, se pregunta a cada controlador de dominio', onclick: () => realLastLogon(kind) },
-      ls.realLoading ? spinner() : icon('clock', 15), h('span', { class: 'lb' }, 'Último inicio real'), ls.realLL ? ' ✓' : null)
-    : null;
-
-  const colsBtn = h('div', { style: { position: 'relative' } },
-    h('button', { class: 'btn', title: 'Elegir las columnas', 'aria-label': 'Columnas', 'aria-expanded': String(!!ls.showCols), onclick: () => { ls.showCols = !ls.showCols; changed(); } }, icon('columns', 15), h('span', { class: 'lb' }, 'Columnas')),
-    ls.showCols ? columnsPopover(kind) : null);
-
-  const expBtn = h('button', { class: 'btn', title: 'Exportar', 'aria-label': 'Exportar', 'aria-haspopup': 'menu', onclick: e => {
+  const setColf = on => { ls.showColf = on; if (!on) ls.colf = {}; draw(); viewBtn.classList.toggle('on', on || !!ls.groupBy); };
+  const setGroup = id => { ls.groupBy = id; ls.collapsed = new Set(); ls.page = 0; draw(); viewBtn.classList.toggle('on', !!id || !!ls.showColf); };
+  // Todo lo que cambia cómo se ve la tabla está en un solo menú.
+  const viewBtn = h('button', { class: 'btn' + (ls.showColf || ls.groupBy ? ' on' : ''), 'aria-label': 'Vista', 'aria-haspopup': 'menu', title: 'Columnas, filtro por columna, agrupar y vista dividida', onclick: e => {
     const b = e.currentTarget.getBoundingClientRect();
-    showMenu(b.left, b.bottom + 4, [['xlsx', 'Excel'], ['csv', 'CSV'], ['pdf', 'PDF']].map(([f, l]) => ({ label: `Exportar a ${l}`, icon: 'download', onclick: () => doExport(kind, f) })));
-  } }, icon('download', 15), h('span', { class: 'lx' }, 'Exportar'), icon('chevd', 13));
-
-  const groupSel = h('select', { class: 'select', 'aria-label': 'Agrupar por', title: 'Agrupar las filas por una columna', 
-    onchange: e => { ls.groupBy = e.target.value || null; ls.collapsed = new Set(); ls.page = 0; draw(); } },
-    h('option', { value: '' }, 'Sin agrupar'), r.columns.map(c => h('option', { value: c.id }, `Agrupar por ${c.label.toLowerCase()}`)));
-  groupSel.value = ls.groupBy || '';
+    showMenu(b.left, b.bottom + 4, [
+      { label: 'Elegir columnas…', icon: 'columns', onclick: () => { ls.showCols = true; changed(); } },
+      { label: ls.showColf ? 'Ocultar el filtro por columna' : 'Filtrar por columna', icon: ls.showColf ? 'check' : 'query', title: 'Una fila bajo las cabeceras para filtrar cada columna', onclick: () => setColf(!ls.showColf) },
+      ['user', 'computer'].includes(kind) ? { label: 'Calcular el último inicio real', icon: ls.realLL ? 'check' : 'clock', disabled: ls.realLoading, title: 'lastLogon no se replica: se pregunta a cada controlador de dominio', onclick: () => realLastLogon(kind) } : null,
+      { label: 'Abrir la vista dividida', icon: 'compare', title: 'Dos listas una junto a otra', onclick: () => { S.detail = null; S.view = 'dividida'; changed(); } },
+      'sep', { header: 'Agrupar por' },
+      { label: 'Sin agrupar', icon: ls.groupBy ? 'chev' : 'check', onclick: () => setGroup(null) },
+      ...r.columns.map(c => ({ label: c.label, icon: ls.groupBy === c.id ? 'check' : 'chev', onclick: () => setGroup(c.id) })),
+    ], e.currentTarget);
+  } }, icon('columns', 15), h('span', { class: 'lx' }, 'Vista'), icon('chevd', 13));
 
   // Copia local: de dónde sale la lista y si ya se ha comprobado con AD.
   const cs = ls.cache;
@@ -444,7 +491,9 @@ function resultsBlock(kind) {
       cs.changes == null ? `Al día · ${agoText(cs.at)}` : cs.changes ? `Al día · ${cs.changes} ${cs.changes === 1 ? 'cambio aplicado' : 'cambios aplicados'}` : 'Al día · sin cambios');
 
   add(wrap,
-    h('div', { class: 'cmdbar' }, quick, groupSel, colfBtn, colsBtn, realBtn, h('span', { class: 'grow' }), expBtn),
+    h('div', { class: 'cmdbar' }, quick, queryButton(kind), saveBar(kind), h('span', { class: 'grow' }),
+      h('div', { style: { position: 'relative' } }, viewBtn, ls.showCols ? columnsPopover(kind) : null), exportButton(f => doExport(kind, f))),
+    filterCard(kind),
     r.truncated ? h('div', { class: 'note' }, `Se han traído los primeros ${r.rows.length} resultados (límite de Ajustes). Afina el filtro para ver el resto.`) : null,
     selBox, tableBox, h('div', { class: 'tfoot' }, countLine, cacheChip, h('span', { class: 'grow' }), pager));
   draw();
@@ -472,6 +521,12 @@ function drawTable(kind, box, pager, countLine, selBox) {
   const ls = listState(kind);
   keepFocus(ls, box, () => drawTableInner(kind, box, pager, countLine, selBox));
   refreshSaveBar(kind);
+}
+
+/** Ruta de OU sin el principio común de la OU que administras. */
+function shortOu(path) {
+  const base = (S.cfg?.managedOu || '').split(/(?<!\\),/).filter(p => /^ou=/i.test(p)).map(p => p.slice(3)).reverse().join(' › ');
+  return base && path?.startsWith(`${base} › `) ? path.slice(base.length + 3) : path || '';
 }
 
 function drawTableInner(kind, box, pager, countLine, selBox) {
@@ -509,12 +564,7 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
     return;
   }
   // Agrupar por una columna: filas ordenadas por grupo (dentro de cada grupo se respeta el orden elegido).
-  const gcol = ls.groupBy ? cols.find(c => c.id === ls.groupBy) : null;
-  const gkey = row => (row.cells[gcol.i]?.t || '').trim() || '(vacío)';
-  if (gcol) {
-    const pos = new Map(rows.map((r, i) => [r, i]));
-    rows.sort((a, b) => gkey(a).localeCompare(gkey(b), 'es') || pos.get(a) - pos.get(b));
-  }
+  const { gcol, gkey } = sortByGroup(ls, cols, rows) || {};
   ls.collapsed ||= new Set();
   const pages = Math.ceil(rows.length / PAGE);
   ls.page = Math.min(ls.page, pages - 1);
@@ -576,7 +626,8 @@ function drawTableInner(kind, box, pager, countLine, selBox) {
   const td = (c, cell, row, first) => {
     const w = sizeStyle(wOf(c));
     if (c.id === '__origen') return h('td', { style: w }, originNode(cell?.sam));
-    let content = cell?.tone ? chip(cell.t, cell.tone) : (cell?.t || '');
+    // Fechas como «hace 3 días» y la OU sin la parte que ya se sabe; al dejar el ratón sale el dato completo.
+    let content = cell?.tone ? chip(cell.t, cell.tone) : (c.id === 'ou' ? shortOu(cell?.t) : relDate(cell?.t) || cell?.t || '');
     if (cell?.tone && !first) {
       // Chip de estado: al pulsarlo se filtra la lista por ese valor.
       const base = cell.t.split(' · ')[0];
@@ -779,7 +830,7 @@ function columnsPopover(kind) {
     runQuery(kind);
   };
   return h('div', { class: 'card pop' },
-    h('div', { style: { fontWeight: 600, marginBottom: '4px' } }, 'Columnas visibles'),
+    h('div', { class: 'row', style: { fontWeight: 600, marginBottom: '4px' } }, h('span', { class: 'grow' }, 'Columnas visibles'), h('button', { class: 'iconbtn sm', title: 'Cerrar', 'aria-label': 'Cerrar', onclick: () => { listState(kind).showCols = false; changed(); } }, icon('x', 13))),
     boxes.map(b => h('label', { class: 'check' }, b.el, b.c.label)),
     h('div', { class: 'row', style: { marginTop: '8px' } }, h('button', { class: 'btn sm pri', onclick: apply }, 'Aplicar'), h('button', { class: 'btn sm ghost', onclick: reset }, 'Por defecto')),
     h('button', { class: 'btn sm ghost', style: { marginTop: '4px' }, onclick: () => { resetColWidths(kind); listState(kind).showCols = false; changed(); } }, 'Anchos automáticos'),

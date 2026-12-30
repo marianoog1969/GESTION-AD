@@ -26,7 +26,7 @@ const ending = o => (o.kind === 'user' ? 'a' : 'o');
 
 /** Desbloquea una cuenta. `o`: { dn, name }. */
 export async function unlockObj(o) {
-  try { await call('admin_unlock', { dn: o.dn }); toast(`${o.name} desbloqueada`); await reload(); return true; }
+  try { await call('admin_unlock', { dn: o.dn }); toast(`${o.name} desbloqueada`); await reload(); import('./notify.js').then(m => m.check()); return true; }
   catch (e) { toast(`Desbloquear ${o.name}: ${errText(e)}`, true); return false; }
 }
 
@@ -126,23 +126,6 @@ export async function deleteObjects(items) {
   await reload();
 }
 
-export function adminCard(o) {
-  const a = o.admin;
-  const card = h('div', { class: 'card', style: { alignSelf: 'start' } }, h('h3', null, 'Administración'));
-  if (!a) return null;
-  if (!o.inManaged) {
-    card.append(h('div', { class: 'small muted', style: { padding: '12px 16px' } }, 'Este objeto está fuera de tu ámbito: solo lectura.'));
-    return card;
-  }
-  // Desbloquear, contraseña, habilitar y grupos están arriba, en el resumen de la ficha.
-  const btns = [];
-  const editable = a.fields.filter(f => f.writable);
-  btns.push(h('button', { class: 'btn', disabled: !editable.length, title: editable.length ? null : 'No tienes permiso para editar campos de este objeto', onclick: () => editModal(o) }, icon('edit', 14), 'Editar campos'));
-  btns.push(h('button', { class: 'btn', onclick: () => import('./ctxmenu.js').then(m => m.moveTo([{ dn: o.dn, name: o.name, kind: o.kind, inManaged: o.inManaged }])) }, icon('move', 14), 'Mover a otra OU…'));
-  card.append(h('div', { class: 'actions' }, btns),
-    h('div', { class: 'small muted', style: { padding: '0 16px 12px' } }, 'Cada cambio queda en el Registro. Si AD lo rechaza verás el motivo.'));
-  return card;
-}
 
 export function modal(title, body, okLabel, onOk) {
   const msg = h('div', { class: 'small', style: { color: 'var(--bad)', minHeight: '16px' } });

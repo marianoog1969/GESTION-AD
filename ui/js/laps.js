@@ -44,16 +44,19 @@ export function renderLaps() {
   if (!v.data) { wrap.append(h('div', { class: 'card empty' }, 'Esperando la conexión con el dominio…')); return wrap; }
   const d = v.data;
   const n = k => d.rows.filter(r => r.kind === k).length;
+  // Pulsar una cifra deja solo esos equipos; pulsarla otra vez los enseña todos.
+  const pick = k => { v.only = v.only === k ? null : k; v.tbl.page = 0; changed(); };
+  const rows = !v.only ? d.rows : d.rows.filter(r => v.only === 'expired' ? r.state.tone === 'warn' : r.kind === v.only);
   const expired = d.rows.filter(r => r.state.tone === 'warn').length;
   const schemaNote = !d.schemaWindows && !d.schemaLegacy
     ? h('div', { class: 'err' }, 'El esquema del dominio no tiene atributos de LAPS: ninguna variante está desplegada.')
     : null;
   wrap.append(h('div', { class: 'kpis' },
-    kpi(d.rows.length, 'Equipos'),
-    kpi(n('windows'), 'Con Windows LAPS', d.schemaWindows ? null : 'esquema sin Windows LAPS'),
-    kpi(n('legacy'), 'Con LAPS heredado', d.schemaLegacy ? null : 'esquema sin LAPS heredado'),
-    kpi(n('none'), 'Sin LAPS', null, n('none') ? 'bad' : null),
-    kpi(expired, 'Caducadas sin renovar', 'el equipo no ha rotado la contraseña', expired ? 'warn' : null)));
+    kpi(d.rows.length, 'Todos', 'Todos los equipos del ámbito', null, () => pick(null), !v.only),
+    kpi(n('windows'), 'Con Windows LAPS', d.schemaWindows ? null : 'esquema sin Windows LAPS', null, () => pick('windows'), v.only === 'windows'),
+    kpi(n('legacy'), 'Con LAPS heredado', d.schemaLegacy ? null : 'esquema sin LAPS heredado', null, () => pick('legacy'), v.only === 'legacy'),
+    kpi(n('none'), 'Sin LAPS', null, n('none') ? 'bad' : null, () => pick('none'), v.only === 'none'),
+    kpi(expired, 'Caducadas sin renovar', 'el equipo no ha rotado la contraseña', expired ? 'warn' : null, () => pick('expired'), v.only === 'expired')));
   if (schemaNote) wrap.append(schemaNote);
 
   const cols = [
@@ -65,7 +68,7 @@ export function renderLaps() {
     { id: 'pw', label: 'Contraseña', noExport: true, get: () => '', node: r => r.kind === 'none' ? h('span', { class: 'muted small' }, '—') : pwCell(r) },
   ];
   const revealAll = async () => {
-    const list = filteredRows(v.tbl, cols, d.rows).filter(r => r.kind !== 'none');
+    const list = filteredRows(v.tbl, cols, rows).filter(r => r.kind !== 'none');
     if (!list.length) return toast('No hay equipos con LAPS en la lista', true);
     if (!(await askConfirm(`Se leerán las contraseñas de ${list.length} equipos y se exportarán a un Excel cifrado. Cada lectura queda en el Registro. ¿Continuar?`, 'Continuar'))) return;
     v.revealing = { done: 0, total: list.length }; changed();
@@ -77,7 +80,7 @@ export function renderLaps() {
       { id: 'dn', label: 'DN', get: r => r.dn }];
     exportRows('Contraseñas LAPS', [['Ámbito', d.base]], ecols, list, 'xlsx', true);
   };
-  wrap.append(dataTable(v.tbl, cols, d.rows, {
+  wrap.append(dataTable(v.tbl, cols, rows, {
     onOpen: r => openDetail(r.dn, 'laps'),
     objects: { kind: () => 'computer', name: r => r.name },
     exportTitle: 'Estado LAPS', exportMeta: [['Ámbito', d.base]],

@@ -66,6 +66,13 @@ function metricOf(v, id) {
   return { m: s || null, old: true, part };
 }
 
+/** Recuento más reciente de un indicador, para la barra lateral: { n, at } o null si aún no se conoce. */
+export function homeCount(id) {
+  const s = readSnap();
+  const m = s?.metrics?.[id];
+  return m ? { n: m.count, at: +new Date(s.at) } : null;
+}
+
 /** Va a «Salud del ámbito» con la lista del indicador abierta. */
 function goMetric(id) {
   const cur = S.health;
@@ -75,7 +82,7 @@ function goMetric(id) {
   S.view = 'salud';
   S.detail = null;
   changed();
-  requestAnimationFrame(() => document.querySelector('.kpi.on')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  requestAnimationFrame(() => document.querySelector('.htab tr.open')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
 }
 
 /** Modo demostración: inventa dos semanas de recuentos para que se vean los minigráficos. */

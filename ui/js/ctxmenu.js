@@ -114,7 +114,7 @@ export function anchorPoint(el) {
   return [r.left + 24, r.top + Math.min(r.height, 30)];
 }
 
-async function copy(text, msg) {
+export async function copyText(text, msg) {
   try { await navigator.clipboard.writeText(text); toast(msg); }
   catch { toast('No se pudo copiar al portapapeles', true); }
 }
@@ -167,8 +167,8 @@ export function objectMenu(x, y, dn, from = null) {
     if (o.kind === 'user' || o.kind === 'computer') out.push({ label: 'Borrar…', icon: 'trash', danger: true, disabled: !inScope || !a.canDelete, title: why || null, onclick: () => deleteObjects([me]) });
     out.push({ label: isFavorite(o.dn) ? 'Quitar de favoritos' : 'Añadir a favoritos', icon: 'star', onclick: () => { const on = toggleFavorite(me); toast(on ? `${o.name} añadido a favoritos` : `${o.name} quitado de favoritos`); changed(); } });
     out.push('sep',
-      { label: 'Copiar nombre', icon: 'copy', onclick: () => copy(o.name, 'Nombre copiado') },
-      { label: 'Copiar DN', icon: 'copy', onclick: () => copy(o.dn, 'DN copiado') });
+      { label: 'Copiar nombre', icon: 'copy', onclick: () => copyText(o.name, 'Nombre copiado') },
+      { label: 'Copiar DN', icon: 'copy', onclick: () => copyText(o.dn, 'DN copiado') });
     return out;
   });
   return showMenu(x, y, items, from);
@@ -204,7 +204,7 @@ export function selectionItems(rows, kind, extra = []) {
       if (g) groupMembers(rows, { dn: g.dn, name: g.name }, false);
     } });
   if (rows.length === 2 && kind && kind !== 'ou') list.push({ label: 'Comparar los dos', icon: 'compare', onclick: () => import('./compare.js').then(m => m.openCompare(rows[0].dn, rows[1].dn)) });
-  list.push('sep', { label: 'Copiar nombres', icon: 'copy', onclick: () => copy(rows.map(r => r.name).join('\n'), `${rows.length} nombres copiados`) },
-    { label: 'Copiar DN', icon: 'copy', onclick: () => copy(rows.map(r => r.dn).join('\n'), `${rows.length} DN copiados`) }, ...extra);
+  list.push('sep', { label: 'Copiar nombres', icon: 'copy', onclick: () => copyText(rows.map(r => r.name).join('\n'), `${rows.length} nombres copiados`) },
+    { label: 'Copiar DN', icon: 'copy', onclick: () => copyText(rows.map(r => r.dn).join('\n'), `${rows.length} DN copiados`) }, ...extra);
   return list;
 }
