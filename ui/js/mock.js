@@ -175,7 +175,7 @@ const FIELDS = [
 ];
 const K = { user: 'u', computer: 'c', group: 'g', ou: 'o' };
 
-let cfg = { managedOu: null, managedOuLabel: null, serverOverride: null, useLdaps: false, pageSize: 500, maxResults: 20000, inactiveDays: 90, theme: 'system', pdfStyle: 'sencillo', cacheOn: true, cacheMinutes: 5, exportSave: 'descargas', exportOpen: false, columns: {}, recentOus: [], extraOus: {} };
+let cfg = { managedOu: null, managedOuLabel: null, serverOverride: null, useLdaps: false, pageSize: 500, maxResults: 20000, inactiveDays: 90, theme: 'system', pdfStyle: 'sencillo', cacheOn: true, cacheMinutes: 5, exportSave: 'descargas', pdfOpen: true, exportOpen: false, columns: {}, recentOus: [], extraOus: {} };
 try { Object.assign(cfg, JSON.parse(localStorage.getItem('consola-ad-demo-cfg') || '{}')); } catch { /* sin almacenamiento */ }
 const persist = () => { try { localStorage.setItem('consola-ad-demo-cfg', JSON.stringify(cfg)); } catch { /* nada */ } };
 let saved = [];
@@ -315,7 +315,7 @@ async function bulkProcess(table, plan, execute, progress) {
 const logAudit = (action, target, detail = '', undo = null) => audit.unshift({ id: Math.max(0, ...audit.map(a => a.id)) + 1, ts: new Date().toISOString(), user: domain.identity, action, target, detail, undo });
 
 const handlers = {
-  get_state: () => ({ config: cfg, domain: null, version: '1.9.0' }),
+  get_state: () => ({ config: cfg, domain: null, version: '2.0.0' }),
   connect: async () => { await wait(400); return domain; },
   update_settings: ({ s }) => {
     for (const [k, v] of Object.entries(s)) if (k === 'columns') cfg.columns[v[0]] = v[1]; else if (v !== undefined && v !== null) cfg[k] = v;
@@ -774,7 +774,7 @@ handlers.win_notify = async ({ title, body }) => { (await import('./app.js')).wi
 // ---- Versiones nuevas
 handlers.demo_release = async () => {
   await wait(300);
-  return { version: '2.0.0', name: 'Consola AD 2.0.0', date: new Date().toISOString(), url: 'https://github.com/marianoog1969/gestion-ad/releases/tag/v2.0.0',
+  return { version: '2.1.0', name: 'Consola AD 2.1.0', date: new Date().toISOString(), url: 'https://github.com/marianoog1969/gestion-ad/releases/tag/v2.1.0',
     notes: 'Versión de ejemplo de la demostración.\n\nAquí se ven las notas que escribas al publicar la versión en GitHub.' };
 };
 let demoToken = null;

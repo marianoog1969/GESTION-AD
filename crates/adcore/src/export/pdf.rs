@@ -2,8 +2,10 @@
 //!
 //! El aspecto lo decide un [`PdfStyle`]: el sencillo y el institucional (CIS) comparten la
 //! maquetación (apartados, cifras destacadas, tabla paginada) y cambian cabecera, pie y portada.
+//! El institucional tiene dos variantes: con membrete oficial y con portada azul.
 
-use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
+use pdf_writer::types::Predictor;
+use pdf_writer::{Content, Filter, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 
 use super::metrics::{HELV, HELV_BOLD};
 use super::{ExportTable, Kpi};
@@ -26,11 +28,13 @@ pub struct Canvas {
     pub c: Content,
     pub width: f32,
     pub height: f32,
+    /// La página lleva el escudo.
+    shield: bool,
 }
 
 impl Canvas {
     fn new(width: f32, height: f32) -> Self {
-        Self { c: Content::new(), width, height }
+        Self { c: Content::new(), width, height, shield: false }
     }
 
     pub fn fill_rect(&mut self, x: f32, y: f32, w: f32, h: f32, color: Rgb) {
@@ -45,6 +49,16 @@ impl Canvas {
         self.c.move_to(x1, self.height - y);
         self.c.line_to(x2, self.height - y);
         self.c.stroke();
+    }
+
+    /// Escudo con la esquina superior izquierda en (x, y) y el alto pedido.
+    pub fn draw_shield(&mut self, x: f32, y: f32, h: f32) {
+        let w = h * SHIELD_W as f32 / SHIELD_H as f32;
+        self.shield = true;
+        self.c.save_state();
+        self.c.transform([w, 0.0, 0.0, h, x, self.height - y - h]);
+        self.c.x_object(Name(b"Escudo"));
+        self.c.restore_state();
     }
 
     /// Texto con la línea base en `y` (medido desde arriba).
@@ -102,6 +116,8 @@ pub struct Block<'a> {
     pub rows: &'a [Vec<String>],
     /// El apartado principal de un informe de una sola tabla: el título ya va arriba.
     pub only: bool,
+    /// La tabla principal del informe (lleva el mismo título que el documento).
+    pub main: bool,
 }
 
 pub trait PdfStyle {
@@ -392,9 +408,153 @@ impl PdfStyle for CisStyle {
     }
 }
 
+// Escudo de España en escala de grises, sin entrelazado ni transparencia. Los datos comprimidos de un
+// PNG así se copian tal cual al PDF (FlateDecode con predictor PNG), sin descodificar la imagen.
+const SHIELD: &[u8] = include_bytes!("../../assets/escudo.png");
+const SHIELD_W: i32 = 231;
+const SHIELD_H: i32 = 261;
+
+/// Junta los bloques IDAT de un PNG.
+fn png_idat(png: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = 8;
+    while i + 8 <= png.len() {
+        let len = u32::from_be_bytes([png[i], png[i + 1], png[i + 2], png[i + 3]]) as usize;
+        let end = (i + 8 + len).min(png.len());
+        if &png[i + 4..i + 8] == b"IDAT" {
+            out.extend_from_slice(&png[i + 8..end]);
+        }
+        i = end + 4;
+    }
+    out
+}
+
+/// Líneas del membrete: las del organismo (separadas por «/» o «·») y las del centro.
+fn letterhead_lines(org: Option<&str>, centre: Option<&str>) -> (Vec<String>, Vec<String>) {
+    let org = org.unwrap_or("").split(['/', '·', '\n']).map(|l| l.trim().to_uppercase()).filter(|l| !l.is_empty()).take(3).collect();
+    let centre = match centre.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(c) => {
+            let (kind, name, city) = centre_parts(c);
+            let first = kind.map(|k| format!("{k} {name}")).unwrap_or(name);
+            std::iter::once(first).chain(city).collect()
+        }
+        None => Vec::new(),
+    };
+    (org, centre)
+}
+
+/// Alto del escudo y, por tanto, del membrete.
+const LETTERHEAD_H: f32 = 62.0;
+
+/// Membrete oficial: escudo a la izquierda y organismo y centro alineados a la derecha.
+fn draw_letterhead(cv: &mut Canvas, org: Option<&str>, centre: Option<&str>, m: f32, y: f32) {
+    cv.draw_shield(m, y, LETTERHEAD_H);
+    let (org, centre) = letterhead_lines(org, centre);
+    let right = cv.width - m;
+    let max = cv.width - 2.0 * m - 80.0;
+    let mut ly = y + 9.0;
+    for l in &org {
+        cv.text_right(right, ly, 9.0, false, hex(GRIS_TEXTO), &fit(l, max, 9.0, false));
+        ly += 11.5;
+    }
+    if !org.is_empty() {
+        ly += 4.0;
+    }
+    for l in &centre {
+        cv.text_right(right, ly, 9.0, true, hex(0x1a1a1a), &fit(l, max, 9.0, true));
+        ly += 11.5;
+    }
+}
+
+/// Estilo institucional con membrete oficial: fondo blanco, sin líneas de color y tablas en gris.
+pub struct OfficialStyle;
+
+impl PdfStyle for OfficialStyle {
+    fn palette(&self) -> Palette {
+        Palette {
+            text: hex(0x1a1a1a),
+            muted: hex(0x6b6b6b),
+            header_bg: hex(0xe4e4e4),
+            header_fg: hex(0x1a1a1a),
+            zebra: hex(0xf6f6f6),
+            line: hex(0xcfcfcf),
+            body_size: 8.0,
+            header_size: 8.0,
+            upper_headers: false,
+        }
+    }
+
+    fn header_height(&self, first: bool, _t: &ExportTable) -> f32 {
+        if first {
+            LETTERHEAD_H + 58.0
+        } else {
+            22.0
+        }
+    }
+
+    fn draw_header(&self, cv: &mut Canvas, t: &ExportTable, _page: usize, first: bool, m: f32) {
+        let p = self.palette();
+        let w = cv.width - 2.0 * m;
+        if first {
+            draw_letterhead(cv, t.centre_org.as_deref(), t.centre.as_deref(), m, m - 8.0);
+            let y = m + LETTERHEAD_H + 20.0;
+            cv.text(m, y, 17.0, true, p.text, &fit(&t.title, w, 17.0, true));
+            cv.text(m, y + 17.0, 10.0, false, p.muted, &fit(&main_subtitle(t), w, 10.0, false));
+        } else {
+            cv.text(m, m + 6.0, 8.5, true, p.muted, &fit(&t.title, w, 8.5, true));
+        }
+    }
+
+    fn draw_footer(&self, cv: &mut Canvas, t: &ExportTable, page: usize, pages: usize, m: f32) {
+        let p = self.palette();
+        let y = cv.height - m + 14.0;
+        cv.hline(m, cv.width - m, y - 10.0, 0.4, p.line);
+        let left = [t.centre.as_deref().map(str::trim), meta(t, "Dominio"), meta(t, "Fecha"), Some("datos internos")]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · ");
+        cv.text(m, y, 7.5, false, p.muted, &fit(&left, cv.width - 2.0 * m - 90.0, 7.5, false));
+        cv.text_right(cv.width - m, y, 7.5, false, p.muted, &format!("Pág. {page} de {pages}"));
+    }
+
+    fn section_height(&self, b: &Block) -> f32 {
+        if b.main {
+            0.0
+        } else {
+            34.0
+        }
+    }
+
+    fn draw_section(&self, cv: &mut Canvas, b: &Block, x: f32, y: f32) {
+        if b.main {
+            return;
+        }
+        let p = self.palette();
+        let w = cv.width - 2.0 * x;
+        cv.text(x, y + 12.0, 13.0, true, p.text, &fit(b.title, w, 13.0, true));
+        cv.text(x, y + 25.0, 8.5, false, p.muted, &fit(&b.subtitle, w, 8.5, false));
+    }
+
+    fn kpi_height(&self) -> f32 {
+        62.0
+    }
+
+    fn draw_kpis(&self, cv: &mut Canvas, kpis: &[Kpi], x: f32, y: f32, w: f32) {
+        let p = self.palette();
+        let tone = |t: &str| match t {
+            "bad" => hex(ROJO),
+            _ => hex(0x4a4a4a),
+        };
+        kpi_cards(cv, kpis, x, y, w, self.kpi_height() - 10.0, p.zebra, p.muted, &tone, 18.0);
+    }
+}
+
 pub fn style_by_name(name: &str) -> Box<dyn PdfStyle> {
     match name {
-        "cis" => Box::new(CisStyle),
+        "cis" => Box::new(OfficialStyle),
+        "portada" => Box::new(CisStyle),
         _ => Box::new(SimpleStyle),
     }
 }
@@ -492,10 +652,10 @@ pub fn render(t: &ExportTable, style: &dyn PdfStyle) -> Vec<u8> {
     let only = t.sections.is_empty();
     let mut blocks: Vec<Block> = Vec::new();
     if !t.headers.is_empty() || only {
-        blocks.push(Block { index: 0, title: &t.title, subtitle: main_subtitle(t), kpis: &t.kpis, headers: &t.headers, rows: &t.rows, only });
+        blocks.push(Block { index: 0, title: &t.title, subtitle: main_subtitle(t), kpis: &t.kpis, headers: &t.headers, rows: &t.rows, only, main: true });
     }
     for s in &t.sections {
-        blocks.push(Block { index: blocks.len(), title: &s.title, subtitle: s.subtitle.clone(), kpis: &s.kpis, headers: &s.headers, rows: &s.rows, only: false });
+        blocks.push(Block { index: blocks.len(), title: &s.title, subtitle: s.subtitle.clone(), kpis: &s.kpis, headers: &s.headers, rows: &s.rows, only: false, main: false });
     }
     // Sin tabla principal, las cifras generales van en el primer apartado.
     if t.headers.is_empty() && !only && !t.kpis.is_empty() {
@@ -592,7 +752,9 @@ fn finish(pages: Vec<Canvas>, pw: f32, ph: f32, title: &str) -> Vec<u8> {
     let f2 = Ref::new(4);
     let f3 = Ref::new(5);
     let info = Ref::new(6);
-    let mut next = 7;
+    let shield = Ref::new(7);
+    let with_shield = pages.iter().any(|p| p.shield);
+    let mut next = 8;
     let mut page_ids = Vec::new();
     let mut contents = Vec::new();
     for cv in pages {
@@ -600,12 +762,12 @@ fn finish(pages: Vec<Canvas>, pw: f32, ph: f32, title: &str) -> Vec<u8> {
         let cid = Ref::new(next + 1);
         next += 2;
         page_ids.push(pid);
-        contents.push((pid, cid, cv.c.finish().into_vec()));
+        contents.push((pid, cid, cv.shield, cv.c.finish().into_vec()));
     }
 
     pdf.catalog(catalog).pages(tree);
     pdf.pages(tree).kids(page_ids.iter().copied()).count(page_ids.len() as i32);
-    for (pid, cid, data) in &contents {
+    for (pid, cid, has_shield, data) in &contents {
         let mut page = pdf.page(*pid);
         page.media_box(Rect::new(0.0, 0.0, pw, ph));
         page.parent(tree);
@@ -616,9 +778,21 @@ fn finish(pages: Vec<Canvas>, pw: f32, ph: f32, title: &str) -> Vec<u8> {
         fonts.pair(Name(b"F2"), f2);
         fonts.pair(Name(b"F3"), f3);
         fonts.finish();
+        if *has_shield {
+            res.x_objects().pair(Name(b"Escudo"), shield);
+        }
         res.finish();
         page.finish();
         pdf.stream(*cid, data);
+    }
+    if with_shield {
+        let data = png_idat(SHIELD);
+        let mut img = pdf.image_xobject(shield, &data);
+        img.filter(Filter::FlateDecode);
+        img.width(SHIELD_W).height(SHIELD_H).bits_per_component(8);
+        img.color_space().device_gray();
+        img.decode_parms().predictor(Predictor::PngOptimum).colors(1).bits_per_component(8).columns(SHIELD_W);
+        img.finish();
     }
     pdf.type1_font(f1).base_font(Name(b"Helvetica")).encoding_predefined(Name(b"WinAnsiEncoding"));
     pdf.type1_font(f2).base_font(Name(b"Helvetica-Bold")).encoding_predefined(Name(b"WinAnsiEncoding"));
@@ -639,6 +813,11 @@ pub struct Handover {
     /// Contraseña provisional; vacía si se escribe a mano.
     pub password: String,
     pub centre: Option<String>,
+    #[serde(default)]
+    pub centre_org: Option<String>,
+    /// Con membrete oficial (el estilo de PDF elegido es el institucional).
+    #[serde(default)]
+    pub letterhead: bool,
     pub given_by: String,
     pub date: String,
 }
@@ -649,18 +828,30 @@ pub fn handover(hv: &Handover) -> Vec<u8> {
     let (pw, ph) = (595.28_f32, 841.89_f32);
     let m = 50.0;
     let mut cv = Canvas::new(pw, ph);
+    let official = hv.letterhead;
     let centre = hv.centre.clone().filter(|c| !c.trim().is_empty()).unwrap_or_else(|| "Consola AD".into());
     let dark = hex(0x1a1a1a);
+    // Con membrete todo va en negro y gris; sin él, con los colores del estilo con portada.
+    let accent = if official { hex(GRIS_TEXTO) } else { hex(NARANJA) };
     // Cabecera.
-    cv.text(m, m, 8.5, false, hex(GRIS_TEXTO), &fit(&centre, pw / 2.0, 8.5, false));
-    cv.text_right(pw - m, m, 8.5, true, hex(AZUL_PRIMARIO), "ENTREGA DE CREDENCIALES");
-    cv.hline(m, pw - m, m + 7.0, 0.8, hex(AZUL_PRIMARIO));
-    // Título.
-    cv.text(m + 12.0, m + 40.0, 8.0, false, hex(AZUL_CLARO), &spaced("CUENTA DE USUARIO"));
-    cv.fill_rect(m, m + 46.0, 4.0, 32.0, hex(NARANJA));
-    cv.text(m + 12.0, m + 72.0, 24.0, true, dark, &fit(&hv.name, pw - 2.0 * m - 12.0, 24.0, true));
+    let top;
+    if official {
+        draw_letterhead(&mut cv, hv.centre_org.as_deref(), hv.centre.as_deref(), m, m - 6.0);
+        cv.text(m, m + 98.0, 17.0, true, dark, "ENTREGA DE CREDENCIALES");
+        cv.text(m, m + 115.0, 11.0, false, hex(GRIS_TEXTO), &fit(&hv.name, pw - 2.0 * m, 11.0, false));
+        top = m + 148.0;
+    } else {
+        cv.text(m, m, 8.5, false, hex(GRIS_TEXTO), &fit(&centre, pw / 2.0, 8.5, false));
+        cv.text_right(pw - m, m, 8.5, true, hex(AZUL_PRIMARIO), "ENTREGA DE CREDENCIALES");
+        cv.hline(m, pw - m, m + 7.0, 0.8, hex(AZUL_PRIMARIO));
+        // Título.
+        cv.text(m + 12.0, m + 40.0, 8.0, false, hex(AZUL_CLARO), &spaced("CUENTA DE USUARIO"));
+        cv.fill_rect(m, m + 46.0, 4.0, 32.0, hex(NARANJA));
+        cv.text(m + 12.0, m + 72.0, 24.0, true, dark, &fit(&hv.name, pw - 2.0 * m - 12.0, 24.0, true));
+        top = m + 112.0;
+    }
     // Datos.
-    let mut y = m + 112.0;
+    let mut y = top;
     for (k, v) in [("Usuario", hv.account.as_str()), ("Correo", hv.mail.as_str()), ("Departamento", hv.department.as_str()), ("Cargo", hv.title.as_str())] {
         cv.text(m, y, 10.0, false, hex(GRIS_CLARO), k);
         cv.text(m + 120.0, y, 10.5, true, dark, &fit(if v.is_empty() { "—" } else { v }, pw - 2.0 * m - 120.0, 10.5, true));
@@ -668,14 +859,15 @@ pub fn handover(hv: &Handover) -> Vec<u8> {
     }
     // Contraseña provisional.
     y += 12.0;
-    cv.fill_rect(m, y, pw - 2.0 * m, 96.0, hex(AZUL_FONDO));
-    cv.text(m + 18.0, y + 22.0, 9.0, false, hex(0xc6d3ea), "Contraseña provisional");
+    let (box_bg, box_fg, pw_fg) = if official { (hex(0xeeeeee), hex(GRIS_TEXTO), dark) } else { (hex(AZUL_FONDO), hex(0xc6d3ea), hex(0xffb38a)) };
+    cv.fill_rect(m, y, pw - 2.0 * m, 96.0, box_bg);
+    cv.text(m + 18.0, y + 22.0, 9.0, false, box_fg, "Contraseña provisional");
     if hv.password.is_empty() {
-        cv.hline(m + 18.0, pw - m - 18.0, y + 56.0, 1.0, hex(0xc6d3ea));
+        cv.hline(m + 18.0, pw - m - 18.0, y + 56.0, 1.0, box_fg);
     } else {
-        cv.text(m + 18.0, y + 54.0, 24.0, true, hex(0xffb38a), &fit(&hv.password, pw - 2.0 * m - 36.0, 24.0, true));
+        cv.text(m + 18.0, y + 54.0, 24.0, true, pw_fg, &fit(&hv.password, pw - 2.0 * m - 36.0, 24.0, true));
     }
-    cv.text(m + 18.0, y + 80.0, 8.5, false, hex(0xc6d3ea), "Windows te pedirá cambiarla la primera vez que inicies sesión.");
+    cv.text(m + 18.0, y + 80.0, 8.5, false, box_fg, "Windows te pedirá cambiarla la primera vez que inicies sesión.");
     y += 126.0;
     // Instrucciones.
     cv.text(m, y, 11.0, true, dark, "Primer inicio de sesión");
@@ -688,7 +880,7 @@ pub fn handover(hv: &Handover) -> Vec<u8> {
     .iter()
     .enumerate()
     {
-        cv.text(m, y, 10.0, true, hex(NARANJA), &format!("{}.", i + 1));
+        cv.text(m, y, 10.0, true, accent, &format!("{}.", i + 1));
         cv.text(m + 16.0, y, 10.0, false, hex(GRIS_TEXTO), &fit(l, pw - 2.0 * m - 16.0, 10.0, false));
         y += 18.0;
     }
@@ -702,7 +894,7 @@ pub fn handover(hv: &Handover) -> Vec<u8> {
         cv.text(x, y + 13.0, 8.5, false, hex(GRIS_TEXTO), &fit(v, w, 8.5, false));
     }
     // Pie.
-    cv.hline(m, pw - m, ph - m - 10.0, 0.5, hex(AZUL_CLARO));
+    cv.hline(m, pw - m, ph - m - 10.0, 0.5, if official { hex(BORDE) } else { hex(AZUL_CLARO) });
     cv.text_f(m, ph - m + 2.0, 8.0, Font::Italic, hex(GRIS_CLARO), "Documento con datos personales. Destrúyelo después del primer inicio de sesión.");
     finish(vec![cv], pw, ph, &format!("Entrega de credenciales · {}", hv.name))
 }

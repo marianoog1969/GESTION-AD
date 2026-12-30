@@ -4,8 +4,8 @@ import { h, icon, toast } from './dom.js';
 import { S, changed } from './state.js';
 import { updateStatus, checkUpdates, newVersion, showUpdate, openReleases } from './updates.js';
 
-/** Autoría de la herramienta: fija, no depende de Ajustes ni se usa en los PDF. */
-const AUTHOR = ['Servicio de Informática', 'CIS Guillermo Miranda - Murcia'];
+/** Autoría de la herramienta: fija, no depende de Ajustes ni se usa en los PDF. Sale también en la pantalla de arranque. */
+export const AUTHOR = ['Servicio de Informática', 'CIS Guillermo Miranda - Murcia'];
 
 export function renderAbout() {
   const d = S.domain;

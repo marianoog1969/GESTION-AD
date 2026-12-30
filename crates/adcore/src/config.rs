@@ -29,11 +29,13 @@ pub struct AppConfig {
     pub cache_on: bool,
     /// Cada cuántos minutos se refresca en segundo plano la lista abierta.
     pub cache_minutes: u32,
-    /// Estilo de PDF: "sencillo" o "cis" (institucional).
+    /// Estilo de PDF: "sencillo", "cis" (institucional, con membrete oficial) o "portada" (institucional con portada azul).
     pub pdf_style: String,
     /// Dónde se guardan las exportaciones: "descargas" (directo, sin preguntar) o "preguntar".
     pub export_save: String,
-    /// Abrir el archivo en cuanto se exporta.
+    /// Abrir los PDF en cuanto se generan.
+    pub pdf_open: bool,
+    /// Abrir también los Excel y CSV en cuanto se exportan.
     pub export_open: bool,
     /// Columnas visibles elegidas por tipo de objeto.
     pub columns: BTreeMap<String, Vec<String>>,
@@ -70,6 +72,7 @@ impl Default for AppConfig {
             cache_minutes: 5,
             pdf_style: "sencillo".into(),
             export_save: "descargas".into(),
+            pdf_open: true,
             export_open: false,
             columns: BTreeMap::new(),
             recent_ous: Vec::new(),

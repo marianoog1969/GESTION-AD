@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::Result;
 
-pub use pdf::{handover, CisStyle, Handover, PdfStyle, SimpleStyle};
+pub use pdf::{handover, CisStyle, Handover, OfficialStyle, PdfStyle, SimpleStyle};
 
 /// Tabla lista para exportar: cabeceras y filas de texto.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -150,7 +150,8 @@ mod tests {
             headers: vec!["Equipo".into(), "Último inicio".into()],
             rows: (0..70).map(|i| vec![format!("PC-{i:03}"), "01/01/2026".into()]).collect(),
         }];
-        for style in ["cis", "sencillo"] {
+        t.centre_org = Some("Ministerio de Ejemplo / Secretaría General".into());
+        for style in ["cis", "portada", "sencillo"] {
             let p = dir.join(format!("informe-{style}.pdf"));
             export(&t, Format::Pdf, &p, style).unwrap();
             let b = std::fs::read(&p).unwrap();
@@ -178,6 +179,8 @@ mod tests {
         assert!(b.starts_with(b"%PDF"));
         let b = handover(&Handover { name: "Sin contraseña".into(), ..Default::default() });
         assert!(b.len() > 500);
+        let b = handover(&Handover { name: "Con membrete".into(), centre: Some("CIS «Nombre» — Ciudad".into()), letterhead: true, ..Default::default() });
+        assert!(b.windows(7).any(|w| w == b"/Escudo"));
     }
 
     #[test]

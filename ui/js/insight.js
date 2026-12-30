@@ -190,8 +190,9 @@ export function handoverSheet(o, password = '') {
   const P = prefs();
   const v = (label) => { for (const s of o.sections || []) for (const it of s.items) if (it.label === label) return it.value; return ''; };
   const ov = h('div', { class: 'overlay', onclick: e => { if (e.target === ov) ov.remove(); } });
-  const sheet = h('div', { class: 'hs' },
-    h('div', { class: 'hs-top' }, h('span', null, P.centre || 'Consola AD'), h('b', null, 'ENTREGA DE CREDENCIALES')),
+  const official = S.cfg?.pdfStyle === 'cis'; // con membrete oficial (el escudo lo pone el PDF)
+  const sheet = h('div', { class: 'hs' + (official ? ' of' : '') },
+    h('div', { class: 'hs-top' }, h('span', null, [official ? P.centreOrg : null, P.centre || 'Consola AD'].filter(Boolean).join(' · ')), h('b', null, 'ENTREGA DE CREDENCIALES')),
     h('div', { class: 'hs-tit' }, h('span', { class: 'hs-bar' }), h('div', null, h('div', { class: 'hs-lab wide' }, 'CUENTA DE USUARIO'), h('h2', null, o.name))),
     h('div', { class: 'hs-grid' },
       ...[['Usuario', `CORP\\${v('Cuenta') || 'usuario'}`], ['Correo', v('Correo')], ['Departamento', v('Departamento')], ['Cargo', v('Cargo')]].flatMap(([k, x]) => [h('span', null, k), h('b', { class: 'mono' }, x || '—')])),
@@ -208,7 +209,7 @@ export function handoverSheet(o, password = '') {
       h('button', { class: 'btn pri', onclick: async () => {
         try {
           const sheet = { name: o.name, account: `${(S.domain?.identity || '').split('\\')[0] || ''}${v('Cuenta') ? '\\' + v('Cuenta') : ''}`, mail: v('Correo') || '', department: v('Departamento') || '', title: v('Cargo') || '',
-            password, centre: P.centre || null, givenBy: S.domain?.identity || '', date: fmtDate().split(',')[0] };
+            password, centre: P.centre || null, centreOrg: P.centreOrg || null, letterhead: official, givenBy: S.domain?.identity || '', date: fmtDate().split(',')[0] };
           const path = await call('handover_pdf', { dn: o.dn, sheet });
           if (path) { ov.remove(); afterExport(path); }
         } catch (e) { toast(errText(e), true); }
